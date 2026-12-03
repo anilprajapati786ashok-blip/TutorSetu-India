@@ -1,0 +1,578 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
+import '../services/api_service.dart';
+
+class TeacherContentStudioScreen extends StatefulWidget {
+  final int initialTab;
+  const TeacherContentStudioScreen({super.key, this.initialTab = 0});
+
+  @override
+  State<TeacherContentStudioScreen> createState() => _TeacherContentStudioScreenState();
+}
+
+class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabCtrl;
+  bool _loading = true;
+  List<dynamic> _materials = [];
+  List<dynamic> _tests = [];
+  List<dynamic> _comments = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _tabCtrl = TabController(length: 3, vsync: this, initialIndex: widget.initialTab);
+    _loadAll();
+  }
+
+  @override
+  void dispose() {
+    _tabCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAll() async {
+    setState(() => _loading = true);
+    final mats = await TeacherApiService.getMyStudyMaterials();
+    final tests = await TeacherApiService.getMyMockTests();
+    final comments = await TeacherApiService.getStudentComments();
+    if (mounted) {
+      setState(() {
+        _materials = mats;
+        _tests = tests;
+        _comments = comments;
+        _loading = false;
+      });
+    }
+  }
+
+  void _showPublishNoteModal() {
+    final titleCtrl = TextEditingController();
+    final subjectCtrl = TextEditingController(text: 'Mathematics');
+    final classCtrl = TextEditingController(text: 'Class 10');
+    final priceCtrl = TextEditingController(text: '49');
+    final summaryCtrl = TextEditingController();
+    String categoryName = 'Class 1-12';
+    String docType = 'Notes';
+    bool isFree = true;
+    String? pdfUrl;
+    String? pdfName;
+    String? thumbUrl;
+    String? thumbName;
+    bool uploading = false;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Publish Notes / Syllabus / PYQ', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                const SizedBox(height: 12),
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title (e.g., Class 10 Trigonometry PYQs)')),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: categoryName,
+                        decoration: const InputDecoration(labelText: 'Exam Category'),
+                        items: const [
+                          DropdownMenuItem(value: 'Class 1-12', child: Text('Class 1-12')),
+                          DropdownMenuItem(value: 'JEE', child: Text('JEE (Mains/Adv)')),
+                          DropdownMenuItem(value: 'NEET', child: Text('NEET UG')),
+                          DropdownMenuItem(value: 'UPSC', child: Text('UPSC / PSC')),
+                          DropdownMenuItem(value: 'One-Day Exams', child: Text('One-Day Exams')),
+                        ],
+                        onChanged: (v) => setModalState(() => categoryName = v ?? 'Class 1-12'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: docType,
+                        decoration: const InputDecoration(labelText: 'Type'),
+                        items: const [
+                          DropdownMenuItem(value: 'Notes', child: Text('Notes')),
+                          DropdownMenuItem(value: 'PYQ', child: Text('PYQ')),
+                          DropdownMenuItem(value: 'Worksheet', child: Text('Worksheet')),
+                          DropdownMenuItem(value: 'FormulaSheet', child: Text('Formula Sheet')),
+                        ],
+                        onChanged: (v) => setModalState(() => docType = v ?? 'Notes'),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: subjectCtrl, decoration: const InputDecoration(labelText: 'Subject'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: classCtrl, decoration: const InputDecoration(labelText: 'Class / Sub-Category'))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(controller: summaryCtrl, decoration: const InputDecoration(labelText: 'Syllabus / Topic Summary (Optional)')),
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Publish as FREE Resource'),
+                  value: isFree,
+                  activeThumbColor: TutorSetuTeacherTheme.successGreen,
+                  onChanged: (v) => setModalState(() => isFree = v),
+                ),
+                if (!isFree)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price (₹)')),
+                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: uploading
+                          ? null
+                          : () async {
+                              final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf'], withData: true);
+                              if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                              final f = picked.files.first;
+                              setModalState(() => uploading = true);
+                              final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                              setModalState(() {
+                                uploading = false;
+                                pdfUrl = res['url']?.toString();
+                                pdfName = f.name;
+                              });
+                            },
+                      icon: const Icon(Icons.picture_as_pdf),
+                      label: Text(pdfName ?? 'Upload PDF'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: uploading
+                          ? null
+                          : () async {
+                              final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
+                              if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                              final f = picked.files.first;
+                              setModalState(() => uploading = true);
+                              final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                              setModalState(() {
+                                uploading = false;
+                                thumbUrl = res['url']?.toString();
+                                thumbName = f.name;
+                              });
+                            },
+                      icon: const Icon(Icons.image_outlined),
+                      label: Text(thumbName ?? 'Thumbnail Image'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  onPressed: () async {
+                    if (titleCtrl.text.trim().isEmpty) return;
+                    Navigator.pop(ctx);
+                    await TeacherApiService.publishStudyMaterial({
+                      'title': titleCtrl.text.trim(),
+                      'subject': subjectCtrl.text.trim(),
+                      'classGrade': classCtrl.text.trim(),
+                      'category': docType,
+                      'categoryName': categoryName,
+                      'subCategoryName': classCtrl.text.trim(),
+                      'fileUrl': pdfUrl ?? 'https://tutorsetu.in/materials/sample.pdf',
+                      'thumbnailUrl': thumbUrl,
+                      'price': isFree ? 0 : (double.tryParse(priceCtrl.text) ?? 49),
+                      'isFree': isFree,
+                      'syllabusSummary': summaryCtrl.text.trim(),
+                    });
+                    _loadAll();
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Published to Student App!')));
+                  },
+                  child: const Text('Publish Study Material'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showCreateTestModal() {
+    final titleCtrl = TextEditingController();
+    final subjectCtrl = TextEditingController(text: 'Mathematics');
+    final classCtrl = TextEditingController(text: 'Class 10');
+    final durCtrl = TextEditingController(text: '30');
+    final marksCtrl = TextEditingController(text: '50');
+    final priceCtrl = TextEditingController(text: '99');
+    String categoryName = 'Class 1-12';
+    bool isFree = true;
+    String? thumbUrl;
+    String? thumbName;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Create Digital Mock Test / Test Series', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                const SizedBox(height: 12),
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Test Title (e.g., JEE Mains Physics Mock #1)')),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: categoryName,
+                  decoration: const InputDecoration(labelText: 'Exam Category'),
+                  items: const [
+                    DropdownMenuItem(value: 'Class 1-12', child: Text('Class 1-12')),
+                    DropdownMenuItem(value: 'JEE', child: Text('JEE')),
+                    DropdownMenuItem(value: 'NEET', child: Text('NEET')),
+                    DropdownMenuItem(value: 'UPSC', child: Text('UPSC')),
+                    DropdownMenuItem(value: 'One-Day Exams', child: Text('One-Day Exams')),
+                  ],
+                  onChanged: (v) => setModalState(() => categoryName = v ?? 'Class 1-12'),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: subjectCtrl, decoration: const InputDecoration(labelText: 'Subject'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: classCtrl, decoration: const InputDecoration(labelText: 'Class / Track'))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: durCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (Mins)'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: marksCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total Marks'))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Offer Test for FREE'),
+                  value: isFree,
+                  activeThumbColor: TutorSetuTeacherTheme.successGreen,
+                  onChanged: (v) => setModalState(() => isFree = v),
+                ),
+                if (!isFree)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Test Series Price (₹)')),
+                  ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
+                    if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                    final f = picked.files.first;
+                    final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                    setModalState(() {
+                      thumbUrl = res['url']?.toString();
+                      thumbName = f.name;
+                    });
+                  },
+                  icon: const Icon(Icons.image_outlined),
+                  label: Text(thumbName ?? 'Upload Thumbnail Image (Optional)'),
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  onPressed: () async {
+                    if (titleCtrl.text.trim().isEmpty) return;
+                    Navigator.pop(ctx);
+                    await TeacherApiService.createMockTest({
+                      'title': titleCtrl.text.trim(),
+                      'subject': subjectCtrl.text.trim(),
+                      'classGrade': classCtrl.text.trim(),
+                      'categoryName': categoryName,
+                      'subCategoryName': classCtrl.text.trim(),
+                      'durationMinutes': int.tryParse(durCtrl.text) ?? 30,
+                      'totalMarks': double.tryParse(marksCtrl.text) ?? 50,
+                      'thumbnailUrl': thumbUrl,
+                      'price': isFree ? 0 : (double.tryParse(priceCtrl.text) ?? 99),
+                      'isFree': isFree,
+                    });
+                    _loadAll();
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mock Test created! Tap "+ Add MCQ" to add questions.')));
+                  },
+                  child: const Text('Create Mock Test'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showAddQuestionModal(int testId, String testTitle) {
+    final qCtrl = TextEditingController();
+    final aCtrl = TextEditingController();
+    final bCtrl = TextEditingController();
+    final cCtrl = TextEditingController();
+    final dCtrl = TextEditingController();
+    String correct = 'A';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Add MCQ to $testTitle', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: qCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Question Text')),
+                const SizedBox(height: 8),
+                TextField(controller: aCtrl, decoration: const InputDecoration(labelText: 'Option A')),
+                const SizedBox(height: 6),
+                TextField(controller: bCtrl, decoration: const InputDecoration(labelText: 'Option B')),
+                const SizedBox(height: 6),
+                TextField(controller: cCtrl, decoration: const InputDecoration(labelText: 'Option C')),
+                const SizedBox(height: 6),
+                TextField(controller: dCtrl, decoration: const InputDecoration(labelText: 'Option D')),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: correct,
+                  decoration: const InputDecoration(labelText: 'Correct Option'),
+                  items: const [
+                    DropdownMenuItem(value: 'A', child: Text('Option A')),
+                    DropdownMenuItem(value: 'B', child: Text('Option B')),
+                    DropdownMenuItem(value: 'C', child: Text('Option C')),
+                    DropdownMenuItem(value: 'D', child: Text('Option D')),
+                  ],
+                  onChanged: (v) => setDlgState(() => correct = v ?? 'A'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                if (qCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx);
+                await TeacherApiService.addMockTestQuestion(testId, {
+                  'questionText': qCtrl.text.trim(),
+                  'optionA': aCtrl.text.trim(),
+                  'optionB': bCtrl.text.trim(),
+                  'optionC': cCtrl.text.trim(),
+                  'optionD': dCtrl.text.trim(),
+                  'correctOption': correct,
+                  'marks': 1.0,
+                });
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('MCQ Question added to test!')));
+              },
+              child: const Text('Save Question'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showReplyCommentDialog(Map<String, dynamic> c) {
+    final replyCtrl = TextEditingController(text: (c['teacherReply'] ?? '').toString());
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Reply to ${c['userName']}'),
+        content: TextField(controller: replyCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Your Reply')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await TeacherApiService.replyToComment(((c['id'] ?? 1) as num).toInt(), replyCtrl.text.trim());
+              _loadAll();
+            },
+            child: const Text('Send Reply'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ResponsiveWebContainer(
+      allowWideGrid: true,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Content & Test Series Studio'),
+          actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAll)],
+          bottom: TabBar(
+            controller: _tabCtrl,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: TutorSetuTeacherTheme.saffronOrange,
+            tabs: const [
+              Tab(text: 'Notes & PYQs'),
+              Tab(text: 'Mock Tests'),
+              Tab(text: 'Student Comments'),
+            ],
+          ),
+        ),
+        body: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : TabBarView(
+                controller: _tabCtrl,
+                children: [
+                  _buildNotesTab(),
+                  _buildTestsTab(),
+                  _buildCommentsTab(),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildNotesTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _showPublishNoteModal,
+              icon: const Icon(Icons.upload_file),
+              label: const Text('+ Publish New Notes / Syllabus / PYQ'),
+            ),
+          ),
+        ),
+        Expanded(
+          child: _materials.isEmpty
+              ? const Center(child: Text('No notes published yet. Tap above to publish your first PDF!'))
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  itemCount: _materials.length,
+                  itemBuilder: (_, i) {
+                    final m = _materials[i];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          leading: const CircleAvatar(
+                            backgroundColor: TutorSetuTeacherTheme.orangeLight,
+                            child: Icon(Icons.picture_as_pdf, color: TutorSetuTeacherTheme.saffronOrange),
+                          ),
+                          title: Text((m['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                          subtitle: Text('${m['subject']} • ${m['classGrade']} • ${m['isFreeTier'] == true ? 'FREE' : '₹${m['price']}'}'),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTestsTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(14),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _showCreateTestModal,
+              icon: const Icon(Icons.quiz_outlined),
+              label: const Text('+ Create Digital Mock Test / Test Series'),
+            ),
+          ),
+        ),
+        Expanded(
+          child: _tests.isEmpty
+              ? const Center(child: Text('No mock tests created yet.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  itemCount: _tests.length,
+                  itemBuilder: (_, i) {
+                    final t = Map<String, dynamic>.from(_tests[i] as Map);
+                    final tid = ((t['id'] ?? 1) as num).toInt();
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          title: Text((t['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                          subtitle: Text('${t['subject']} • ${t['durationMinutes']} mins • ${t['isFree'] == true ? 'FREE' : '₹${t['price']}'}'),
+                          trailing: OutlinedButton(
+                            onPressed: () => _showAddQuestionModal(tid, (t['title'] ?? 'Test').toString()),
+                            child: const Text('+ Add MCQ'),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCommentsTab() {
+    if (_comments.isEmpty) {
+      return const Center(child: Text('No student comments yet.'));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.all(14),
+      itemCount: _comments.length,
+      itemBuilder: (_, i) {
+        final c = Map<String, dynamic>.from(_comments[i] as Map);
+        return Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text((c['userName'] ?? 'Student').toString(), style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                    Chip(label: Text((c['itemType'] ?? 'Batch').toString(), style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text((c['commentText'] ?? '').toString(), style: const TextStyle(fontSize: 13.5)),
+                if (c['teacherReply'] != null && c['teacherReply'].toString().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(color: TutorSetuTeacherTheme.iceBackground, borderRadius: BorderRadius.circular(8)),
+                    child: Text('Your Reply: ${c['teacherReply']}', style: const TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.navyBlue, fontWeight: FontWeight.w600)),
+                  ),
+                ],
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () => _showReplyCommentDialog(c),
+                    icon: const Icon(Icons.reply, size: 16),
+                    label: const Text('Reply'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

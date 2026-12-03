@@ -1,0 +1,11 @@
+node_modules/
+plesk-stage/
+plesk-uploads/
+apks/
+backend-dotnet/bin/
+backend-dotnet/obj/
+backend-dotnet/publish/
+backend-dotnet/appsettings.json
+backend-dotnet/appsettings.Production.json
+*.zip
+*.apk

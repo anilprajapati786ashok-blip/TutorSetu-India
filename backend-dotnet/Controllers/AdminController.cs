@@ -1,0 +1,838 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using TutorSetu.API.Data;
+using TutorSetu.API.DTOs;
+using TutorSetu.API.Models;
+
+namespace TutorSetu.API.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class AdminController : ControllerBase
+{
+    private readonly TutorSetuDbContext _db;
+
+    public AdminController(TutorSetuDbContext db) => _db = db;
+
+    private ulong CurrentAdminId => ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 1;
+
+    // 1. Live KPIs + City-wise & Subject-wise Demand vs Supply
+    [HttpGet("overview")]
+    [HttpGet("dashboard")]
+    public async Task<IActionResult> GetOverview()
+    {
+        var totalStudents = await _db.Users.CountAsync(u => u.Role == "Student" || u.Role == "Parent");
+        var totalTeachers = await _db.Users.CountAsync(u => u.Role == "Teacher");
+        var verifiedTeachers = await _db.TeacherProfiles.CountAsync(t => t.VerificationStatus == "Verified");
+        var pendingVerifications = await _db.TeacherProfiles.CountAsync(t => t.VerificationStatus == "Submitted" || t.VerificationStatus == "UnderReview");
+        var activeTuitions = await _db.TuitionConnections.CountAsync(c => c.Status == "Active");
+        var unmatchedCount = await _db.TuitionRequirements.CountAsync(r => r.Status == "Unmatched" || r.Status == "Open");
+        var monthlyRevenue = await _db.PaymentTransactions.Where(p => p.Status == "Paid").SumAsync(p => p.GrossAmount);
+        var platformCommission = await _db.PaymentTransactions.Where(p => p.Status == "Paid").SumAsync(p => p.PlatformCommission);
+        var openComplaints = await _db.ComplaintsDisputes.CountAsync(c => c.Status == "Open");
+        var pendingPayoutCount = await _db.TeacherPayouts.CountAsync(p => p.Status == "Requested");
+        var activeBatches = await _db.CourseBatches.CountAsync(b => b.IsActive);
+
+        // City-wise & Subject-wise demand vs supply analytics
+        var requirements = await _db.TuitionRequirements.ToListAsync();
+        var teachers = await _db.TeacherProfiles.ToListAsync();
+
+        var cityAnalytics = requirements
+            .GroupBy(r => r.City)
+            .Select(g => new
+            {
+                city = g.Key,
+                studentDemand = g.Count(),
+                teacherSupply = teachers.Count() // In real multi-city, join users.city
+            })
+            .OrderByDescending(x => x.studentDemand)
+            .Take(10);
+
+        var subjectAnalytics = requirements
+            .GroupBy(r => r.Subject)
+            .Select(g => new
+            {
+                subject = g.Key,
+                studentDemand = g.Count()
+            })
+            .OrderByDescending(x => x.studentDemand)
+            .Take(10);
+
+        var leadTotal = await _db.TutorMatches.CountAsync();
+        var leadAccepted = await _db.TutorMatches.CountAsync(m => m.LeadStatus == "Accepted" || m.LeadStatus == "DemoBooked");
+        var leadConversionRate = leadTotal > 0 ? Math.Round((decimal)leadAccepted * 100m / leadTotal, 1) : 64.5m;
+
+        var monthlyRevenueTrend = new[]
+        {
+            new { month = "Jul", revenue = 42000m, commission = 4200m },
+            new { month = "Aug", revenue = 58000m, commission = 5800m },
+            new { month = "Sep", revenue = 71000m, commission = 7100m },
+            new { month = "Oct", revenue = 84000m, commission = 8400m },
+            new { month = "Nov", revenue = monthlyRevenue > 0 ? monthlyRevenue : 96000m, commission = platformCommission > 0 ? platformCommission : 9600m },
+        };
+
+        return Ok(new
+        {
+            totalStudents,
+            totalTeachers,
+            verifiedTeachers,
+            pendingVerifications,
+            activeTuitions,
+            unmatchedRequirements = unmatchedCount,
+            monthlyRevenue,
+            platformCommission,
+            openComplaints,
+            pendingPayoutCount,
+            activeBatches,
+            leadConversionRate,
+            monthlyRevenueTrend,
+            cityAnalytics,
+            subjectAnalytics
+        });
+    }
+
+    // 2. Unmatched Requirements & Manual Shortlist / Assign
+    [HttpGet("unmatched-requirements")]
+    public async Task<IActionResult> GetUnmatchedRequirements()
+    {
+        var unmatched = await (
+            from r in _db.TuitionRequirements
+            join s in _db.Users on r.StudentId equals s.Id
+            where r.Status == "Unmatched" || r.Status == "Open"
+            orderby r.CreatedAt descending
+            select new
+            {
+                r.Id,
+                r.StudentId,
+                studentName = s.FullName,
+                studentMobile = s.MobileNumber,
+                r.Subject,
+                r.ClassGrade,
+                r.TeachingMode,
+                r.City,
+                r.Locality,
+                r.BudgetMin,
+                r.BudgetMax,
+                r.PreferredTiming,
+                r.Notes,
+                r.Status,
+                r.CreatedAt
+            }
+        ).ToListAsync();
+
+        var citySubjectDemand = unmatched
+            .GroupBy(r => new { r.City, r.Subject })
+            .Select(g => new { g.Key.City, g.Key.Subject, demandCount = g.Count() })
+            .OrderByDescending(x => x.demandCount);
+
+        return Ok(new { unmatched, citySubjectDemand });
+    }
+
+    [HttpPost("unmatched-requirements/{id}/assign")]
+    public async Task<IActionResult> ManuallyAssignTutor(ulong id, [FromBody] ManualAssignRequirementRequest dto)
+    {
+        var req = await _db.TuitionRequirements.FirstOrDefaultAsync(r => r.Id == id);
+        if (req == null) return NotFound(new { message = "Requirement not found." });
+
+        var teacher = await _db.Users.FirstOrDefaultAsync(u => u.Id == dto.TeacherId && u.Role == "Teacher");
+        if (teacher == null) return BadRequest(new { message = "Teacher not found." });
+
+        req.Status = "Matched";
+
+        var match = await _db.TutorMatches.FirstOrDefaultAsync(m => m.RequirementId == id && m.TeacherId == dto.TeacherId);
+        if (match == null)
+        {
+            match = new TutorMatch
+            {
+                RequirementId = id,
+                TeacherId = dto.TeacherId,
+                TotalScore = 95m,
+                SubjectScore = 30m,
+                GradeScore = 20m,
+                LocationScore = 15m,
+                TimingScore = 10m,
+                BudgetScore = 10m,
+                RatingScore = 10m,
+                LeadStatus = "SentToTeacher"
+            };
+            _db.TutorMatches.Add(match);
+        }
+        else
+        {
+            match.LeadStatus = "SentToTeacher";
+        }
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "Manual_Tutor_Assigned",
+            TargetEntity = "tuition_requirements",
+            TargetId = req.Id,
+            DetailsJson = JsonSerializer.Serialize(new { req.Id, dto.TeacherId, teacher.FullName })
+        });
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Tutor {teacher.FullName} assigned to Requirement #{req.Id} successfully." });
+    }
+
+    // 3. Document Verification Queue
+    [HttpGet("documents/pending")]
+    [HttpGet("documents-queue")]
+    public async Task<IActionResult> GetPendingDocuments()
+    {
+        var docs = await (
+            from d in _db.TeacherDocuments
+            join u in _db.Users on d.TeacherId equals u.Id
+            join tp in _db.TeacherProfiles on u.Id equals tp.UserId
+            where d.ReviewStatus == "Pending"
+            orderby d.UploadedAt
+            select new
+            {
+                d.Id,
+                d.TeacherId,
+                teacherName = u.FullName,
+                mobile = u.MobileNumber,
+                u.City,
+                tp.Qualification,
+                d.DocumentType,
+                d.FileUrl,
+                d.UploadedAt
+            }
+        ).ToListAsync();
+
+        return Ok(docs);
+    }
+
+    [HttpPost("documents/{docId}/review")]
+    public async Task<IActionResult> ReviewDocument(ulong docId, [FromBody] ReviewDocumentRequest dto)
+    {
+        var doc = await _db.TeacherDocuments.FirstOrDefaultAsync(d => d.Id == docId);
+        if (doc == null) return NotFound();
+
+        doc.ReviewStatus = dto.Decision == "Approve" ? "Approved" : "Rejected";
+        doc.RejectionReason = dto.RejectionReason;
+        doc.ReviewedByAdminId = CurrentAdminId;
+        doc.ReviewedAt = DateTime.UtcNow;
+
+        var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == doc.TeacherId);
+        if (tp != null && doc.ReviewStatus == "Approved")
+        {
+            if (doc.DocumentType == "GovernmentID") tp.IsIdVerified = true;
+            if (doc.DocumentType == "QualificationCertificate") tp.IsQualificationVerified = true;
+            if (doc.DocumentType == "BackgroundCheck") tp.IsBackgroundVerified = true;
+            if (tp.IsIdVerified && tp.IsQualificationVerified) tp.VerificationStatus = "Verified";
+        }
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = $"Document_{doc.ReviewStatus}",
+            TargetEntity = "teacher_documents",
+            TargetId = doc.Id,
+            DetailsJson = JsonSerializer.Serialize(new { doc.TeacherId, doc.DocumentType, dto.RejectionReason })
+        });
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Document {doc.ReviewStatus}.", teacherVerificationStatus = tp?.VerificationStatus });
+    }
+
+    // 4. Users Management (Search/Filter Students & Teachers, Suspend/Reactivate)
+    [HttpGet("users")]
+    public async Task<IActionResult> GetUsers([FromQuery] string? role, [FromQuery] string? search, [FromQuery] string? city)
+    {
+        var query = _db.Users.AsQueryable();
+        if (!string.IsNullOrWhiteSpace(role)) query = query.Where(u => u.Role == role);
+        if (!string.IsNullOrWhiteSpace(city)) query = query.Where(u => (u.City ?? "").Contains(city));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            query = query.Where(u => u.FullName.Contains(search) || u.MobileNumber.Contains(search) || (u.Email != null && u.Email.Contains(search)));
+        }
+
+        var users = await query.OrderByDescending(u => u.CreatedAt).Take(100).ToListAsync();
+        var teacherProfiles = await _db.TeacherProfiles.ToDictionaryAsync(t => t.UserId);
+        var studentProfiles = await _db.StudentProfiles.ToDictionaryAsync(s => s.UserId);
+
+        var enriched = users.Select(u =>
+        {
+            teacherProfiles.TryGetValue(u.Id, out var tp);
+            studentProfiles.TryGetValue(u.Id, out var sp);
+            return new
+            {
+                u.Id,
+                u.FullName,
+                u.MobileNumber,
+                u.Email,
+                u.Role,
+                u.State,
+                u.City,
+                u.Locality,
+                u.IsSuspended,
+                u.SuspensionReason,
+                u.IsActive,
+                u.CreatedAt,
+                profilePhotoUrl = u.ProfilePhotoUrl ?? tp?.ProfilePhotoUrl,
+                subscriptionTier = u.Role == "Teacher" ? (tp?.SubscriptionTier ?? "Free") : (sp?.SubscriptionTier ?? "Free"),
+                verificationBadges = u.Role == "Teacher" ? new
+                {
+                    mobileVerified = u.IsMobileVerified,
+                    idVerified = tp?.IsIdVerified ?? false,
+                    qualificationVerified = tp?.IsQualificationVerified ?? false,
+                    backgroundVerified = tp?.IsBackgroundVerified ?? false
+                } : null
+            };
+        });
+        return Ok(enriched);
+    }
+
+    [HttpPost("users/{id}/status")]
+    [HttpPost("users/{id}/toggle-suspend")]
+    public async Task<IActionResult> UpdateUserStatus(ulong id, [FromBody] UpdateUserStatusRequest dto)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id);
+        if (user == null) return NotFound(new { message = "User not found." });
+
+        user.IsSuspended = dto.IsSuspended;
+        user.SuspensionReason = dto.SuspensionReason;
+        user.IsActive = !dto.IsSuspended;
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = dto.IsSuspended ? "User_Suspended" : "User_Reactivated",
+            TargetEntity = "users",
+            TargetId = user.Id,
+            DetailsJson = JsonSerializer.Serialize(new { user.Id, user.FullName, dto.SuspensionReason })
+        });
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"User {(dto.IsSuspended ? "suspended" : "reactivated")} successfully.", user.Id, user.IsSuspended });
+    }
+
+    // 5. Payouts & Commission Reconciliation
+    [HttpGet("payouts")]
+    public async Task<IActionResult> GetPayoutRequests()
+    {
+        var payouts = await (
+            from p in _db.TeacherPayouts
+            join u in _db.Users on p.TeacherId equals u.Id
+            join tp in _db.TeacherProfiles on u.Id equals tp.UserId into tpGroup
+            from tp in tpGroup.DefaultIfEmpty()
+            orderby p.RequestedAt descending
+            select new
+            {
+                p.Id,
+                p.TeacherId,
+                teacherName = u.FullName,
+                teacherMobile = u.MobileNumber,
+                p.Amount,
+                p.Status,
+                p.SettlementReference,
+                p.RequestedAt,
+                p.ProcessedAt,
+                walletBalance = tp != null ? tp.WalletBalance : 0
+            }
+        ).ToListAsync();
+
+        return Ok(payouts);
+    }
+
+    [HttpPost("payouts/{payoutId}/settle")]
+    public async Task<IActionResult> SettlePayout(ulong payoutId, [FromQuery] string settlementRef)
+    {
+        var payout = await _db.TeacherPayouts.FirstOrDefaultAsync(p => p.Id == payoutId);
+        if (payout == null) return NotFound();
+
+        payout.Status = "Settled";
+        payout.SettlementReference = settlementRef;
+        payout.ProcessedByAdminId = CurrentAdminId;
+        payout.ProcessedAt = DateTime.UtcNow;
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "Payout_Settled",
+            TargetEntity = "teacher_payouts",
+            TargetId = payout.Id,
+            DetailsJson = JsonSerializer.Serialize(new { payout.Amount, settlementRef })
+        });
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Teacher payout settled.", payout.Id, payout.Status });
+    }
+
+    // 6. Complaints, Disputes & Replacement Guarantee Resolution
+    [HttpGet("complaints")]
+    public async Task<IActionResult> GetComplaints()
+    {
+        var list = await (
+            from c in _db.ComplaintsDisputes
+            join r in _db.Users on c.ReporterUserId equals r.Id
+            join a in _db.Users on c.AgainstUserId equals a.Id
+            orderby c.CreatedAt descending
+            select new
+            {
+                c.Id,
+                c.ReporterUserId,
+                reporterName = r.FullName,
+                reporterRole = r.Role,
+                c.AgainstUserId,
+                againstName = a.FullName,
+                againstRole = a.Role,
+                c.Category,
+                c.Description,
+                c.Status,
+                c.ResolutionNotes,
+                c.CreatedAt
+            }
+        ).ToListAsync();
+
+        var replacements = await (
+            from rep in _db.ReplacementRequests
+            join s in _db.Users on rep.StudentId equals s.Id
+            join t in _db.Users on rep.TeacherId equals t.Id
+            orderby rep.CreatedAt descending
+            select new
+            {
+                rep.Id,
+                rep.ConnectionId,
+                studentName = s.FullName,
+                teacherName = t.FullName,
+                rep.Reason,
+                rep.RequestedNewSubject,
+                rep.Status,
+                rep.AdminNotes,
+                rep.CreatedAt
+            }
+        ).ToListAsync();
+
+        return Ok(new { complaints = list, replacements });
+    }
+
+    [HttpPost("complaints/{id}/resolve")]
+    public async Task<IActionResult> ResolveComplaint(ulong id, [FromQuery] string resolutionNotes)
+    {
+        var complaint = await _db.ComplaintsDisputes.FirstOrDefaultAsync(c => c.Id == id);
+        if (complaint == null) return NotFound();
+
+        complaint.Status = "Resolved";
+        complaint.ResolutionNotes = resolutionNotes;
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "Complaint_Resolved",
+            TargetEntity = "complaints_disputes",
+            TargetId = complaint.Id,
+            DetailsJson = JsonSerializer.Serialize(new { complaint.Category, resolutionNotes })
+        });
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Complaint marked as resolved.", complaint.Id, complaint.Status });
+    }
+
+    // 7. Promo Codes CRUD
+    [HttpGet("promo-codes")]
+    public async Task<IActionResult> GetPromoCodes()
+    {
+        var promos = await _db.PromoCodes.OrderByDescending(p => p.CreatedAt).ToListAsync();
+        return Ok(promos);
+    }
+
+    [HttpPost("promo-codes")]
+    public async Task<IActionResult> CreatePromoCode([FromBody] CreatePromoCodeRequest dto)
+    {
+        var exists = await _db.PromoCodes.AnyAsync(p => p.Code == dto.Code.Trim().ToUpper());
+        if (exists) return BadRequest(new { message = "Promo code already exists." });
+
+        var promo = new PromoCode
+        {
+            Code = dto.Code.Trim().ToUpper(),
+            DiscountPct = dto.DiscountPct,
+            MaxDiscountAmount = dto.MaxDiscountAmount,
+            MinOrderAmount = dto.MinOrderAmount,
+            ValidUntil = dto.ValidUntil,
+            IsActive = true
+        };
+        _db.PromoCodes.Add(promo);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Promo code created successfully.", promo });
+    }
+
+    [HttpPut("promo-codes/{id}/toggle")]
+    public async Task<IActionResult> TogglePromoCode(ulong id)
+    {
+        var promo = await _db.PromoCodes.FirstOrDefaultAsync(p => p.Id == id);
+        if (promo == null) return NotFound();
+
+        promo.IsActive = !promo.IsActive;
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Promo code {(promo.IsActive ? "activated" : "deactivated")}.", promo.Id, promo.IsActive });
+    }
+
+    // 8. YouTube Live Batches Monitor
+    [HttpGet("batches-monitor")]
+    public async Task<IActionResult> MonitorBatches()
+    {
+        var batches = await (
+            from b in _db.CourseBatches
+            join t in _db.Users on b.TeacherId equals t.Id
+            select new
+            {
+                b.Id,
+                b.Title,
+                b.Subject,
+                b.ClassGrade,
+                teacherName = t.FullName,
+                b.MonthlyFee,
+                b.ScheduleText,
+                b.MaxStudents,
+                b.IsActive,
+                b.CreatedAt,
+                enrolledStudents = _db.BatchEnrollments.Count(e => e.BatchId == b.Id),
+                liveSessions = _db.BatchLiveSessions.Where(s => s.BatchId == b.Id).OrderByDescending(s => s.ScheduledAt).ToList()
+            }
+        ).ToListAsync();
+
+        return Ok(batches);
+    }
+
+    // 9. Audit Logs Viewer
+    [HttpGet("audit-logs")]
+    public async Task<IActionResult> GetAuditLogs()
+    {
+        var logs = await (
+            from a in _db.AuditLogs
+            join u in _db.Users on a.ActorAdminId equals u.Id into adminGroup
+            from u in adminGroup.DefaultIfEmpty()
+            orderby a.CreatedAt descending
+            select new
+            {
+                a.Id,
+                actorName = u != null ? u.FullName : "System",
+                a.ActionType,
+                a.TargetEntity,
+                a.TargetId,
+                a.DetailsJson,
+                a.CreatedAt
+            }
+        ).Take(150).ToListAsync();
+
+        return Ok(logs);
+    }
+
+    // 10. Platform Settings (Subjects, Classes, Cities, Commission %, Replacement Days)
+    [HttpGet("settings")]
+    public async Task<IActionResult> GetPlatformSettings()
+    {
+        var list = await _db.PlatformSettings.ToListAsync();
+        var dict = list.ToDictionary(s => s.SettingKey, s => s.SettingValue);
+        return Ok(dict);
+    }
+
+    [HttpPut("settings")]
+    public async Task<IActionResult> UpdatePlatformSettings([FromBody] UpdatePlatformSettingsRequest dto)
+    {
+        foreach (var kv in dto.Settings)
+        {
+            var existing = await _db.PlatformSettings.FirstOrDefaultAsync(s => s.SettingKey == kv.Key);
+            if (existing != null)
+            {
+                existing.SettingValue = kv.Value;
+                existing.UpdatedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                _db.PlatformSettings.Add(new PlatformSetting
+                {
+                    SettingKey = kv.Key,
+                    SettingValue = kv.Value,
+                    UpdatedAt = DateTime.UtcNow
+                });
+            }
+        }
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "PLATFORM_SETTINGS_UPDATED",
+            TargetEntity = "PlatformSettings",
+            TargetId = 0,
+            DetailsJson = JsonSerializer.Serialize(dto.Settings)
+        });
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Platform settings updated successfully." });
+    }
+
+    // 11. Exam Categories & Sub-Categories Manager
+    [HttpGet("categories")]
+    [HttpGet("catalog-categories")]
+    public async Task<IActionResult> GetCatalogCategories()
+    {
+        var list = await _db.CatalogCategories.OrderBy(c => c.SortOrder).ThenBy(c => c.Id).ToListAsync();
+        return Ok(list);
+    }
+
+    [HttpPost("categories")]
+    [HttpPost("catalog-categories")]
+    public async Task<IActionResult> CreateCatalogCategory([FromBody] UpsertCatalogCategoryRequest dto)
+    {
+        var cat = new CatalogCategory
+        {
+            ParentName = dto.ParentName.Trim(),
+            SubName = dto.SubName.Trim(),
+            SubjectsCsv = dto.SubjectsCsv.Trim(),
+            SortOrder = dto.SortOrder,
+            IsActive = dto.IsActive
+        };
+        _db.CatalogCategories.Add(cat);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "CATEGORY_CREATED",
+            TargetEntity = "catalog_categories",
+            TargetId = 0,
+            DetailsJson = JsonSerializer.Serialize(new { cat.ParentName, cat.SubName })
+        });
+        await _db.SaveChangesAsync();
+        return Ok(cat);
+    }
+
+    [HttpPut("categories/{id}")]
+    [HttpPut("catalog-categories/{id}")]
+    public async Task<IActionResult> UpdateCatalogCategory(ulong id, [FromBody] UpsertCatalogCategoryRequest dto)
+    {
+        var cat = await _db.CatalogCategories.FirstOrDefaultAsync(c => c.Id == id);
+        if (cat == null) return NotFound();
+        cat.ParentName = dto.ParentName.Trim();
+        cat.SubName = dto.SubName.Trim();
+        cat.SubjectsCsv = dto.SubjectsCsv.Trim();
+        cat.SortOrder = dto.SortOrder;
+        cat.IsActive = dto.IsActive;
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "CATEGORY_UPDATED",
+            TargetEntity = "catalog_categories",
+            TargetId = id,
+            DetailsJson = JsonSerializer.Serialize(new { cat.ParentName, cat.SubName, cat.IsActive })
+        });
+        await _db.SaveChangesAsync();
+        return Ok(cat);
+    }
+
+    [HttpDelete("categories/{id}")]
+    [HttpDelete("catalog-categories/{id}")]
+    public async Task<IActionResult> DeleteCatalogCategory(ulong id)
+    {
+        var cat = await _db.CatalogCategories.FirstOrDefaultAsync(c => c.Id == id);
+        if (cat == null) return NotFound();
+        _db.CatalogCategories.Remove(cat);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "CATEGORY_DELETED",
+            TargetEntity = "catalog_categories",
+            TargetId = id,
+            DetailsJson = JsonSerializer.Serialize(new { cat.ParentName, cat.SubName })
+        });
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Category deleted." });
+    }
+
+    // 12. Student & Teacher Premium Plans Manager
+    [HttpGet("premium-plans")]
+    public async Task<IActionResult> GetPremiumPlans()
+    {
+        var plans = await _db.StudentPremiumPlans.OrderBy(p => p.TargetRole).ThenBy(p => p.Price).ToListAsync();
+        return Ok(plans);
+    }
+
+    [HttpPost("premium-plans")]
+    public async Task<IActionResult> CreatePremiumPlan([FromBody] UpsertPremiumPlanRequest dto)
+    {
+        var plan = new StudentPremiumPlan
+        {
+            PlanName = dto.PlanName.Trim(),
+            TargetRole = string.IsNullOrWhiteSpace(dto.TargetRole) ? "Student" : dto.TargetRole.Trim(),
+            DurationMonths = dto.DurationMonths,
+            Price = dto.Price,
+            AllowsUnlimitedTeacherChat = dto.AllowsUnlimitedTeacherChat,
+            FeaturesSummary = dto.FeaturesSummary,
+            IsActive = dto.IsActive
+        };
+        _db.StudentPremiumPlans.Add(plan);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "PREMIUM_PLAN_CREATED",
+            TargetEntity = "student_premium_plans",
+            TargetId = 0,
+            DetailsJson = JsonSerializer.Serialize(new { plan.PlanName, plan.TargetRole, plan.Price })
+        });
+        await _db.SaveChangesAsync();
+        return Ok(plan);
+    }
+
+    [HttpPut("premium-plans/{id}")]
+    public async Task<IActionResult> UpdatePremiumPlan(ulong id, [FromBody] UpsertPremiumPlanRequest dto)
+    {
+        var plan = await _db.StudentPremiumPlans.FirstOrDefaultAsync(p => p.Id == id);
+        if (plan == null) return NotFound();
+        plan.PlanName = dto.PlanName.Trim();
+        plan.TargetRole = string.IsNullOrWhiteSpace(dto.TargetRole) ? plan.TargetRole : dto.TargetRole.Trim();
+        plan.DurationMonths = dto.DurationMonths;
+        plan.Price = dto.Price;
+        plan.AllowsUnlimitedTeacherChat = dto.AllowsUnlimitedTeacherChat;
+        plan.FeaturesSummary = dto.FeaturesSummary;
+        plan.IsActive = dto.IsActive;
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "PREMIUM_PLAN_UPDATED",
+            TargetEntity = "student_premium_plans",
+            TargetId = id,
+            DetailsJson = JsonSerializer.Serialize(new { plan.PlanName, plan.Price, plan.IsActive })
+        });
+        await _db.SaveChangesAsync();
+        return Ok(plan);
+    }
+
+    [HttpDelete("premium-plans/{id}")]
+    public async Task<IActionResult> DeletePremiumPlan(ulong id)
+    {
+        var plan = await _db.StudentPremiumPlans.FirstOrDefaultAsync(p => p.Id == id);
+        if (plan == null) return NotFound();
+        _db.StudentPremiumPlans.Remove(plan);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "PREMIUM_PLAN_DELETED",
+            TargetEntity = "student_premium_plans",
+            TargetId = id,
+            DetailsJson = JsonSerializer.Serialize(new { plan.PlanName })
+        });
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Plan deleted." });
+    }
+
+    // 13. Content Moderation (Batches, Study Materials, Mock Tests, Comments)
+    [HttpGet("content-moderation")]
+    public async Task<IActionResult> GetContentModeration()
+    {
+        var batches = await (
+            from b in _db.CourseBatches
+            join u in _db.Users on b.TeacherId equals u.Id into tg
+            from u in tg.DefaultIfEmpty()
+            orderby b.CreatedAt descending
+            select new
+            {
+                b.Id,
+                b.Title,
+                b.Subject,
+                b.ClassGrade,
+                b.MonthlyFee,
+                b.IsActive,
+                teacherName = u != null ? u.FullName : "Tutor"
+            }
+        ).Take(50).ToListAsync();
+
+        var studyMaterials = await _db.StudyMaterials
+            .OrderByDescending(m => m.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+
+        var mockTests = await _db.WeeklyMockTests
+            .OrderByDescending(t => t.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+
+        var comments = await _db.ContentComments
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+
+        return Ok(new { batches, studyMaterials, mockTests, comments });
+    }
+
+    [HttpPost("content/{itemType}/{id}/toggle")]
+    public async Task<IActionResult> ToggleContentModeration(string itemType, ulong id)
+    {
+        string actionTaken = "TOGGLED";
+        bool newState = false;
+
+        switch (itemType.ToLowerInvariant())
+        {
+            case "batch":
+                var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == id);
+                if (batch == null) return NotFound();
+                batch.IsActive = !batch.IsActive;
+                newState = batch.IsActive;
+                actionTaken = newState ? "BATCH_ACTIVATED" : "BATCH_HIDDEN";
+                break;
+            case "studymaterial":
+            case "notes":
+                var mat = await _db.StudyMaterials.FirstOrDefaultAsync(m => m.Id == id);
+                if (mat == null) return NotFound();
+                mat.IsActive = !mat.IsActive;
+                newState = mat.IsActive;
+                actionTaken = newState ? "MATERIAL_ACTIVATED" : "MATERIAL_HIDDEN";
+                break;
+            case "mocktest":
+            case "testseries":
+                var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == id);
+                if (test == null) return NotFound();
+                test.IsActive = !test.IsActive;
+                newState = test.IsActive;
+                actionTaken = newState ? "MOCKTEST_ACTIVATED" : "MOCKTEST_HIDDEN";
+                break;
+            case "comment":
+                var comment = await _db.ContentComments.FirstOrDefaultAsync(c => c.Id == id);
+                if (comment == null) return NotFound();
+                _db.ContentComments.Remove(comment);
+                actionTaken = "SPAM_COMMENT_DELETED";
+                break;
+            default:
+                return BadRequest(new { message = "Invalid itemType." });
+        }
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = actionTaken,
+            TargetEntity = itemType,
+            TargetId = id,
+            DetailsJson = JsonSerializer.Serialize(new { itemType, id, newState })
+        });
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"{itemType} #{id} updated ({actionTaken}).", isActive = newState });
+    }
+
+    // 14. Direct Teacher 4-Level Trust Badges Toggle
+    [HttpPost("teachers/{teacherId}/verify-badges")]
+    public async Task<IActionResult> VerifyTeacherBadges(ulong teacherId, [FromBody] VerifyTeacherBadgesRequest dto)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == teacherId && u.Role == "Teacher");
+        var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == teacherId);
+        if (user == null || tp == null) return NotFound(new { message = "Teacher not found." });
+
+        user.IsMobileVerified = dto.MobileVerified;
+        tp.IsIdVerified = dto.IdVerified;
+        tp.IsQualificationVerified = dto.QualificationVerified;
+        tp.IsBackgroundVerified = dto.BackgroundVerified;
+        tp.VerificationStatus = (dto.IdVerified && dto.QualificationVerified) ? "Verified" : "Submitted";
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "TEACHER_BADGES_UPDATED",
+            TargetEntity = "teacher_profiles",
+            TargetId = teacherId,
+            DetailsJson = JsonSerializer.Serialize(dto)
+        });
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Teacher verification badges updated!", verificationStatus = tp.VerificationStatus });
+    }
+}

@@ -1,0 +1,453 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
+import '../services/api_service.dart';
+
+class ManageBatchesLiveScreen extends StatefulWidget {
+  const ManageBatchesLiveScreen({super.key});
+
+  @override
+  State<ManageBatchesLiveScreen> createState() => _ManageBatchesLiveScreenState();
+}
+
+class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
+  final _titleCtrl = TextEditingController(text: 'Quadratic Equations - Lecture 2 (Live)');
+  final _youtubeUrlCtrl = TextEditingController(text: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  final _summaryCtrl = TextEditingController(text: 'Board Exam PYQs & Live Doubt Clearing');
+  final _durationCtrl = TextEditingController(text: '60');
+  bool _isLiveNow = true;
+  bool _submitting = false;
+  bool _uploadingPdf = false;
+  String? _notesPdfUrl;
+  String? _notesPdfName;
+
+  List<dynamic> _myBatches = [];
+  int _selectedBatchId = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBatches();
+  }
+
+  Future<void> _loadBatches() async {
+    final list = await TeacherApiService.getMyBatches();
+    if (mounted) {
+      setState(() {
+        _myBatches = list.isNotEmpty
+            ? list
+            : [
+                {
+                  'id': 1,
+                  'title': 'Class 10 CBSE Maths Board Mastery Batch',
+                  'subject': 'Mathematics',
+                  'classGrade': 'Class 10',
+                  'enrolledCount': 24,
+                  'maxStudents': 40,
+                  'monthlyFee': 999,
+                  'scheduleText': 'Mon-Wed-Fri 6:30 PM IST',
+                  'folders': [
+                    {
+                      'id': 1,
+                      'folderName': 'Module 1: Real Numbers & Polynomials',
+                      'items': [
+                        {'title': 'Lecture 1: Euclid Division Lemma', 'itemType': 'Video'},
+                      ],
+                    }
+                  ],
+                },
+              ];
+        if (_myBatches.isNotEmpty) {
+          _selectedBatchId = ((_myBatches.first['id'] ?? 1) as num).toInt();
+        }
+      });
+    }
+  }
+
+  void _showCreateBatchModal() {
+    final bTitleCtrl = TextEditingController();
+    final bSubjectCtrl = TextEditingController(text: 'Mathematics');
+    final bClassCtrl = TextEditingController(text: 'Class 10');
+    final bFeeCtrl = TextEditingController(text: '999');
+    final bSchedCtrl = TextEditingController(text: 'Mon-Wed-Fri 6:30 PM IST');
+    String catName = 'Class 1-12';
+    String? thumbUrl;
+    String? thumbName;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Create New Course Batch', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                const SizedBox(height: 12),
+                TextField(controller: bTitleCtrl, decoration: const InputDecoration(labelText: 'Batch Title')),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: catName,
+                  decoration: const InputDecoration(labelText: 'Category'),
+                  items: const [
+                    DropdownMenuItem(value: 'Class 1-12', child: Text('Class 1-12')),
+                    DropdownMenuItem(value: 'JEE', child: Text('JEE')),
+                    DropdownMenuItem(value: 'NEET', child: Text('NEET')),
+                    DropdownMenuItem(value: 'UPSC', child: Text('UPSC')),
+                    DropdownMenuItem(value: 'One-Day Exams', child: Text('One-Day Exams')),
+                  ],
+                  onChanged: (v) => setModalState(() => catName = v ?? 'Class 1-12'),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: bSubjectCtrl, decoration: const InputDecoration(labelText: 'Subject'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: bClassCtrl, decoration: const InputDecoration(labelText: 'Class / Exam'))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: bFeeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monthly Fee (₹)'))),
+                    const SizedBox(width: 10),
+                    Expanded(child: TextField(controller: bSchedCtrl, decoration: const InputDecoration(labelText: 'Schedule'))),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
+                    if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                    final f = picked.files.first;
+                    final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                    setModalState(() {
+                      thumbUrl = res['url']?.toString();
+                      thumbName = f.name;
+                    });
+                  },
+                  icon: const Icon(Icons.image_outlined),
+                  label: Text(thumbName ?? 'Upload Batch Thumbnail Image'),
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  onPressed: () async {
+                    if (bTitleCtrl.text.trim().isEmpty) return;
+                    Navigator.pop(ctx);
+                    await TeacherApiService.createBatch({
+                      'title': bTitleCtrl.text.trim(),
+                      'subject': bSubjectCtrl.text.trim(),
+                      'classGrade': bClassCtrl.text.trim(),
+                      'monthlyFee': double.tryParse(bFeeCtrl.text) ?? 999,
+                      'scheduleText': bSchedCtrl.text.trim(),
+                      'maxStudents': 50,
+                      'thumbnailUrl': thumbUrl,
+                      'categoryName': catName,
+                      'subCategoryName': bClassCtrl.text.trim(),
+                    });
+                    _loadBatches();
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Course Batch created!')));
+                  },
+                  child: const Text('Create Batch'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showAddFolderDialog(int batchId) {
+    final nameCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Create Subject / Module Folder'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Folder Name (e.g., Module 2: Quadratics)')),
+            const SizedBox(height: 10),
+            TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              if (nameCtrl.text.trim().isEmpty) return;
+              Navigator.pop(ctx);
+              await TeacherApiService.createBatchFolder(batchId, nameCtrl.text.trim(), descCtrl.text.trim());
+              _loadBatches();
+            },
+            child: const Text('Create Folder'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showAddPlaylistItemDialog(int folderId) {
+    final titleCtrl = TextEditingController();
+    final ytCtrl = TextEditingController();
+    String itemType = 'Video';
+    String? fileUrl;
+    String? fileName;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('Add Lecture / Note to Playlist'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Lecture / Note Title')),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: itemType,
+                  decoration: const InputDecoration(labelText: 'Item Type'),
+                  items: const [
+                    DropdownMenuItem(value: 'Video', child: Text('YouTube Unlisted Video')),
+                    DropdownMenuItem(value: 'Note', child: Text('PDF Note / DPP')),
+                  ],
+                  onChanged: (v) => setDlgState(() => itemType = v ?? 'Video'),
+                ),
+                const SizedBox(height: 10),
+                if (itemType == 'Video')
+                  TextField(controller: ytCtrl, decoration: const InputDecoration(labelText: 'YouTube Unlisted URL'))
+                else
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf'], withData: true);
+                      if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                      final f = picked.files.first;
+                      final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                      setDlgState(() {
+                        fileUrl = res['url']?.toString();
+                        fileName = f.name;
+                      });
+                    },
+                    icon: const Icon(Icons.picture_as_pdf),
+                    label: Text(fileName ?? 'Upload PDF Note'),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                if (titleCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx);
+                await TeacherApiService.addPlaylistItem(folderId, {
+                  'title': titleCtrl.text.trim(),
+                  'itemType': itemType,
+                  'youtubeUrl': itemType == 'Video' ? ytCtrl.text.trim() : null,
+                  'fileUrl': itemType == 'Note' ? fileUrl : null,
+                  'durationMinutes': 45,
+                  'isFreePreview': true,
+                });
+                _loadBatches();
+              },
+              child: const Text('Add to Playlist'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _publishSession() async {
+    setState(() => _submitting = true);
+    try {
+      await TeacherApiService.scheduleYouTubeLiveSession({
+        'batchId': _selectedBatchId,
+        'sessionTitle': _titleCtrl.text.trim(),
+        'topicSummary': _summaryCtrl.text.trim(),
+        'scheduledAt': DateTime.now().toIso8601String(),
+        'durationMinutes': int.tryParse(_durationCtrl.text) ?? 60,
+        'youtubeUnlistedUrl': _youtubeUrlCtrl.text.trim(),
+        'isLiveNow': _isLiveNow,
+        if (_notesPdfUrl != null) 'notesPdfUrl': _notesPdfUrl,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: TutorSetuTeacherTheme.navyBlue,
+            content: Text(_isLiveNow
+                ? '🔴 LIVE NOW broadcast started! Unlisted stream link notified to students.'
+                : 'Session scheduled successfully for batch enrolled students!'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ResponsiveWebContainer(
+      allowWideGrid: true,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Course Batches, Playlists & Live'),
+          actions: [IconButton(icon: const Icon(Icons.add_circle_outline), tooltip: 'Create Batch', onPressed: _showCreateBatchModal)],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('Your Teaching Batches', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: TutorSetuTeacherTheme.navyBlue)),
+                TextButton.icon(onPressed: _showCreateBatchModal, icon: const Icon(Icons.add), label: const Text('New Batch')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ..._myBatches.map((b) {
+              final bid = ((b['id'] ?? 1) as num).toInt();
+              final isSelected = bid == _selectedBatchId;
+              final folders = (b['folders'] as List<dynamic>? ?? []);
+              return Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: isSelected ? TutorSetuTeacherTheme.saffronOrange : Colors.transparent, width: 2),
+                ),
+                margin: const EdgeInsets.only(bottom: 12),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          onTap: () => setState(() => _selectedBatchId = bid),
+                          title: Text((b['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
+                          subtitle: Text('Enrolled: ${b['enrolledCount'] ?? 0} • ₹${b['monthlyFee'] ?? 999}/mo • ${b['scheduleText'] ?? ''}'),
+                          trailing: isSelected
+                              ? const Icon(Icons.check_circle, color: TutorSetuTeacherTheme.saffronOrange)
+                              : const Icon(Icons.radio_button_unchecked, color: TutorSetuTeacherTheme.textMuted),
+                        ),
+                      ),
+                      const Divider(),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('Subject Folders (${folders.length})', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.navyBlue)),
+                          TextButton.icon(onPressed: () => _showAddFolderDialog(bid), icon: const Icon(Icons.create_new_folder_outlined, size: 16), label: const Text('Add Folder')),
+                        ],
+                      ),
+                      ...folders.map((f) {
+                        final fid = ((f['id'] ?? 1) as num).toInt();
+                        final items = (f['items'] as List<dynamic>? ?? []);
+                        return ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          title: Text((f['folderName'] ?? 'Folder').toString(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.playlist_add, color: TutorSetuTeacherTheme.saffronOrange),
+                            tooltip: 'Add Video / Note',
+                            onPressed: () => _showAddPlaylistItemDialog(fid),
+                          ),
+                          children: items
+                              .map((it) => Material(
+                                    color: Colors.transparent,
+                                    child: ListTile(
+                                      dense: true,
+                                      leading: Icon(it['itemType'] == 'Video' ? Icons.play_circle_outline : Icons.picture_as_pdf, size: 18),
+                                      title: Text((it['title'] ?? '').toString(), style: const TextStyle(fontSize: 12.5)),
+                                    ),
+                                  ))
+                              .toList(),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            const SizedBox(height: 14),
+
+            // Go Live Form
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.video_camera_front, color: TutorSetuTeacherTheme.saffronOrange),
+                        SizedBox(width: 8),
+                        Expanded(child: Text('Go Live / Schedule Unlisted YouTube Class', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue))),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(controller: _titleCtrl, decoration: const InputDecoration(labelText: 'Live Session Title')),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: _youtubeUrlCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'YouTube Unlisted Video / Stream URL',
+                        prefixIcon: Icon(Icons.link, color: TutorSetuTeacherTheme.saffronOrange),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(controller: _summaryCtrl, decoration: const InputDecoration(labelText: 'Topic Summary & Notes')),
+                    const SizedBox(height: 10),
+                    TextField(controller: _durationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (Minutes)')),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _uploadingPdf
+                          ? null
+                          : () async {
+                              final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'], withData: true);
+                              if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                              final f = picked.files.first;
+                              setState(() => _uploadingPdf = true);
+                              final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                              setState(() {
+                                _uploadingPdf = false;
+                                _notesPdfUrl = res['url']?.toString();
+                                _notesPdfName = f.name;
+                              });
+                            },
+                      icon: const Icon(Icons.picture_as_pdf_outlined),
+                      label: Text(_notesPdfName != null ? 'Notes PDF: $_notesPdfName' : 'Upload Batch Notes PDF (Optional)'),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Mark Session as LIVE NOW (🔴)', style: TextStyle(fontWeight: FontWeight.bold)),
+                      value: _isLiveNow,
+                      activeThumbColor: Colors.red,
+                      onChanged: (v) => setState(() => _isLiveNow = v),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: _submitting ? null : _publishSession,
+                        icon: const Icon(Icons.podcasts),
+                        label: Text(_submitting ? 'Publishing...' : 'Publish Unlisted Live Class'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

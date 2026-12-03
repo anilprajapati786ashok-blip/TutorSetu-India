@@ -1,0 +1,933 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using TutorSetu.API.Data;
+using TutorSetu.API.DTOs;
+using TutorSetu.API.Models;
+
+namespace TutorSetu.API.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class TeacherController : ControllerBase
+{
+    private readonly TutorSetuDbContext _db;
+
+    public TeacherController(TutorSetuDbContext db) => _db = db;
+
+    private ulong CurrentUserId => ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 2;
+
+    // 1. Dashboard KPIs
+    [HttpGet("dashboard")]
+    public async Task<IActionResult> GetDashboard()
+    {
+        var tid = CurrentUserId;
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == tid);
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == tid);
+
+        var activeStudents = await _db.TuitionConnections.CountAsync(c => c.TeacherId == tid && c.Status == "Active");
+        var pendingDemos = await _db.DemoBookings.CountAsync(d => d.TeacherId == tid && d.Status == "Requested");
+        var totalGross = await _db.PaymentTransactions.Where(p => p.PayeeTeacherId == tid && p.Status == "Paid").SumAsync(p => p.GrossAmount);
+        var totalNet = await _db.PaymentTransactions.Where(p => p.PayeeTeacherId == tid && p.Status == "Paid").SumAsync(p => p.NetTeacherAmount);
+        var platformCommission = await _db.PaymentTransactions.Where(p => p.PayeeTeacherId == tid && p.Status == "Paid").SumAsync(p => p.PlatformCommission);
+        var pendingPayouts = await _db.TeacherPayouts.Where(p => p.TeacherId == tid && p.Status == "Requested").SumAsync(p => p.Amount);
+        var newLeadsCount = await _db.TutorMatches.CountAsync(m => m.TeacherId == tid && m.LeadStatus == "Suggested");
+
+        return Ok(new
+        {
+            fullName = user?.FullName ?? "Tutor Partner",
+            mobileNumber = user?.MobileNumber,
+            email = user?.Email,
+            city = user?.City,
+            locality = user?.Locality,
+            profilePhotoUrl = profile?.ProfilePhotoUrl,
+            verificationStatus = profile?.VerificationStatus ?? "Draft",
+            isPausedForLeads = profile?.IsPausedForLeads ?? false,
+            subscriptionTier = profile?.SubscriptionTier ?? "Free",
+            ratingAvg = profile?.RatingAvg ?? 0m,
+            totalReviews = profile?.TotalReviews ?? 0,
+            activeStudents,
+            pendingDemos,
+            newLeadsCount,
+            totalGrossEarnings = totalGross,
+            totalNetEarnings = totalNet,
+            platformCommissionPaid = platformCommission,
+            walletBalance = profile?.WalletBalance ?? 0m,
+            pendingPayouts,
+            badges = new
+            {
+                mobileVerified = user?.IsMobileVerified ?? false,
+                idVerified = profile?.IsIdVerified ?? false,
+                qualificationVerified = profile?.IsQualificationVerified ?? false,
+                backgroundVerified = profile?.IsBackgroundVerified ?? false
+            }
+        });
+    }
+
+    // 2. Profile Management
+    [HttpGet("profile")]
+    public async Task<IActionResult> GetProfile()
+    {
+        var tid = CurrentUserId;
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == tid);
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == tid);
+        return Ok(new { user, profile });
+    }
+
+    [HttpPut("profile")]
+    public async Task<IActionResult> UpdateProfile([FromBody] UpdateTeacherProfileRequest dto)
+    {
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (profile == null) return NotFound();
+
+        profile.Qualification = dto.Qualification;
+        profile.ExperienceYears = dto.ExperienceYears;
+        profile.SubjectsCsv = dto.SubjectsCsv;
+        profile.ClassesCsv = dto.ClassesCsv;
+        profile.LanguagesCsv = dto.LanguagesCsv;
+        profile.TeachingMode = dto.TeachingMode;
+        profile.MonthlyFee = dto.MonthlyFee;
+        profile.PerSessionFee = dto.PerSessionFee;
+        profile.TravelRadiusKm = dto.TravelRadiusKm;
+        profile.Bio = dto.Bio;
+        profile.DemoAvailable = dto.DemoAvailable;
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Teacher profile updated successfully." });
+    }
+
+    [HttpPost("pause-leads")]
+    [HttpPost("toggle-pause-leads")]
+    public async Task<IActionResult> TogglePauseLeads([FromQuery] bool? paused)
+    {
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (profile == null) return NotFound();
+
+        profile.IsPausedForLeads = paused ?? !profile.IsPausedForLeads;
+        await _db.SaveChangesAsync();
+        return Ok(new { isPausedForLeads = profile.IsPausedForLeads, message = profile.IsPausedForLeads ? "Leads paused. You will not receive new student enquiries." : "Leads active! You are visible for new matching." });
+    }
+
+    // 3. Weekly Availability Slots Grid (Mon–Sun)
+    [HttpGet("availability")]
+    public async Task<IActionResult> GetAvailabilitySlots()
+    {
+        var slots = await _db.TeacherAvailabilitySlots.Where(s => s.TeacherId == CurrentUserId).ToListAsync();
+        return Ok(slots);
+    }
+
+    [HttpPost("availability")]
+    public async Task<IActionResult> SaveAvailabilitySlots([FromBody] List<SaveAvailabilitySlotRequest> slotsDto)
+    {
+        var existing = await _db.TeacherAvailabilitySlots.Where(s => s.TeacherId == CurrentUserId).ToListAsync();
+        _db.TeacherAvailabilitySlots.RemoveRange(existing);
+
+        foreach (var s in slotsDto)
+        {
+            _db.TeacherAvailabilitySlots.Add(new TeacherAvailabilitySlot
+            {
+                TeacherId = CurrentUserId,
+                DayOfWeek = s.DayOfWeek,
+                TimeSlotLabel = s.TimeSlotLabel,
+                IsAvailable = s.IsAvailable
+            });
+        }
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Weekly availability schedule updated successfully!" });
+    }
+
+    // 4. Verification Documents (Govt ID, Qualification, Background, Photo)
+    [HttpGet("documents")]
+    public async Task<IActionResult> GetDocuments()
+    {
+        var docs = await _db.TeacherDocuments.Where(d => d.TeacherId == CurrentUserId).ToListAsync();
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        return Ok(new
+        {
+            verificationStatus = profile?.VerificationStatus ?? "Draft",
+            isIdVerified = profile?.IsIdVerified ?? false,
+            isQualificationVerified = profile?.IsQualificationVerified ?? false,
+            isBackgroundVerified = profile?.IsBackgroundVerified ?? false,
+            documents = docs
+        });
+    }
+
+    [HttpPost("documents")]
+    public async Task<IActionResult> UploadDocument([FromBody] UploadDocumentRequest dto)
+    {
+        var doc = new TeacherDocument
+        {
+            TeacherId = CurrentUserId,
+            DocumentType = dto.DocumentType,
+            FileUrl = dto.FileUrl,
+            ReviewStatus = "Pending"
+        };
+        _db.TeacherDocuments.Add(doc);
+
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (profile != null && (profile.VerificationStatus == "Draft" || profile.VerificationStatus == "Rejected"))
+        {
+            profile.VerificationStatus = "Submitted";
+        }
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Document submitted for admin verification.", documentId = doc.Id });
+    }
+
+    // 5. Genuine Lead Inbox & Demo Manager
+    [HttpGet("leads")]
+    public async Task<IActionResult> GetLeadInbox()
+    {
+        var tid = CurrentUserId;
+        var leads = await (
+            from m in _db.TutorMatches
+            join r in _db.TuitionRequirements on m.RequirementId equals r.Id
+            join s in _db.Users on r.StudentId equals s.Id
+            where m.TeacherId == tid
+            orderby m.CreatedAt descending
+            select new
+            {
+                matchId = m.Id,
+                requirementId = r.Id,
+                studentName = s.FullName,
+                studentCity = s.City,
+                studentLocality = s.Locality,
+                r.Subject,
+                r.ClassGrade,
+                r.TeachingMode,
+                r.BudgetMin,
+                r.BudgetMax,
+                r.PreferredTiming,
+                r.Notes,
+                m.TotalScore,
+                m.SubjectScore,
+                m.GradeScore,
+                m.LocationScore,
+                m.TimingScore,
+                m.BudgetScore,
+                m.RatingScore,
+                m.LeadStatus,
+                m.CreatedAt
+            }
+        ).ToListAsync();
+
+        return Ok(leads);
+    }
+
+    [HttpPost("leads/{matchId}/respond")]
+    public async Task<IActionResult> RespondToLead(ulong matchId, [FromQuery] string decision)
+    {
+        var match = await _db.TutorMatches.FirstOrDefaultAsync(m => m.Id == matchId && m.TeacherId == CurrentUserId);
+        if (match == null) return NotFound();
+
+        match.LeadStatus = decision == "Accept" ? "Accepted" : "Declined";
+        await _db.SaveChangesAsync();
+        return Ok(new { matchId, leadStatus = match.LeadStatus, message = $"Lead {match.LeadStatus.ToLower()}." });
+    }
+
+    [HttpGet("demo-bookings")]
+    public async Task<IActionResult> GetDemoBookings()
+    {
+        var demos = await (
+            from d in _db.DemoBookings
+            join s in _db.Users on d.StudentId equals s.Id
+            where d.TeacherId == CurrentUserId
+            orderby d.ScheduledAt descending
+            select new
+            {
+                d.Id,
+                studentName = s.FullName,
+                studentMobile = s.MobileNumber,
+                studentCity = s.City,
+                studentLocality = s.Locality,
+                d.ScheduledAt,
+                d.TeachingMode,
+                d.Status,
+                d.MeetingLinkOrArea,
+                d.CancellationReason,
+                d.CreatedAt
+            }
+        ).ToListAsync();
+
+        return Ok(demos);
+    }
+
+    [HttpPost("demo-bookings/{id}/respond")]
+    public async Task<IActionResult> RespondToDemo(ulong id, [FromQuery] string status, [FromQuery] string? meetingLink, [FromQuery] string? reason)
+    {
+        var demo = await _db.DemoBookings.FirstOrDefaultAsync(d => d.Id == id && d.TeacherId == CurrentUserId);
+        if (demo == null) return NotFound();
+
+        demo.Status = status; // Confirmed, Cancelled, Rescheduled, Completed
+        if (!string.IsNullOrWhiteSpace(meetingLink)) demo.MeetingLinkOrArea = meetingLink;
+        if (!string.IsNullOrWhiteSpace(reason)) demo.CancellationReason = reason;
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Demo status updated to {status}.", demoId = demo.Id, status = demo.Status });
+    }
+
+    // 6. Active Students & Tuition Tools
+    [HttpGet("students")]
+    public async Task<IActionResult> GetActiveStudents()
+    {
+        var conns = await (
+            from c in _db.TuitionConnections
+            join s in _db.Users on c.StudentId equals s.Id
+            where c.TeacherId == CurrentUserId
+            select new
+            {
+                c.Id,
+                studentId = s.Id,
+                studentName = s.FullName,
+                studentMobile = s.MobileNumber,
+                studentCity = s.City,
+                studentLocality = s.Locality,
+                c.Subject,
+                c.ClassGrade,
+                c.AgreedMonthlyFee,
+                c.TeachingMode,
+                c.ScheduleSummary,
+                c.StartDate,
+                c.Status,
+                c.ReplacementGuaranteeUntil
+            }
+        ).ToListAsync();
+
+        return Ok(conns);
+    }
+
+    [HttpPost("attendance")]
+    public async Task<IActionResult> MarkAttendance([FromQuery] ulong studentId, [FromQuery] ulong? connectionId, [FromQuery] string status, [FromQuery] string? notes)
+    {
+        var att = new SessionAttendance
+        {
+            StudentId = studentId,
+            ConnectionId = connectionId,
+            SessionDate = DateTime.UtcNow.Date,
+            Status = status, // Present, Absent, Late
+            TeacherNotes = notes
+        };
+        _db.SessionAttendances.Add(att);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Attendance marked.", attendanceId = att.Id });
+    }
+
+    // 7. Homework & Grading
+    [HttpGet("homework")]
+    public async Task<IActionResult> GetHomeworkList()
+    {
+        var hw = await _db.HomeworkAssignments
+            .Where(h => h.TeacherId == CurrentUserId)
+            .OrderByDescending(h => h.DueDate)
+            .ToListAsync();
+        return Ok(hw);
+    }
+
+    [HttpPost("homework")]
+    public async Task<IActionResult> AssignHomework([FromBody] AssignHomeworkRequest dto)
+    {
+        var hw = new HomeworkAssignment
+        {
+            TeacherId = CurrentUserId,
+            ConnectionId = dto.ConnectionId,
+            BatchId = dto.BatchId,
+            StudentId = dto.StudentId,
+            Title = dto.Title,
+            Description = dto.Description,
+            DueDate = dto.DueDate,
+            MaxMarks = dto.MaxMarks > 0 ? dto.MaxMarks : 100m,
+            Status = "Assigned"
+        };
+        _db.HomeworkAssignments.Add(hw);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Homework assigned successfully.", homeworkId = hw.Id });
+    }
+
+    [HttpPost("homework/{id}/grade")]
+    public async Task<IActionResult> GradeHomework(ulong id, [FromBody] GradeHomeworkRequest dto)
+    {
+        var hw = await _db.HomeworkAssignments.FirstOrDefaultAsync(h => h.Id == id && h.TeacherId == CurrentUserId);
+        if (hw == null) return NotFound();
+
+        hw.MarksObtained = dto.MarksObtained;
+        hw.TeacherFeedback = dto.TeacherFeedback;
+        hw.Status = "Checked";
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Homework graded with marks and feedback.", homeworkId = hw.Id, status = hw.Status });
+    }
+
+    // 8. Doubt-Solving Tickets
+    [HttpGet("doubts")]
+    public async Task<IActionResult> GetDoubtTickets()
+    {
+        var doubts = await (
+            from d in _db.DoubtTickets
+            join s in _db.Users on d.StudentId equals s.Id
+            where d.TeacherId == CurrentUserId
+            orderby d.CreatedAt descending
+            select new
+            {
+                d.Id,
+                studentName = s.FullName,
+                d.Subject,
+                d.QuestionText,
+                d.QuestionPhotoUrl,
+                d.TeacherReplyText,
+                d.TeacherVoiceOrVideoUrl,
+                d.Status,
+                d.CreatedAt
+            }
+        ).ToListAsync();
+
+        return Ok(doubts);
+    }
+
+    [HttpPost("doubts/{id}/reply")]
+    public async Task<IActionResult> ReplyToDoubt(ulong id, [FromBody] ReplyDoubtRequest dto)
+    {
+        var doubt = await _db.DoubtTickets.FirstOrDefaultAsync(d => d.Id == id && d.TeacherId == CurrentUserId);
+        if (doubt == null) return NotFound();
+
+        doubt.TeacherReplyText = dto.TeacherReplyText;
+        doubt.TeacherVoiceOrVideoUrl = dto.TeacherVoiceOrVideoUrl;
+        doubt.Status = "Answered";
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Doubt reply sent to student.", doubtId = doubt.Id, status = doubt.Status });
+    }
+
+    // 9. Monthly Progress Report Cards
+    [HttpGet("progress-reports")]
+    public async Task<IActionResult> GetProgressReports()
+    {
+        var reports = await (
+            from r in _db.MonthlyProgressReports
+            join s in _db.Users on r.StudentId equals s.Id
+            where r.TeacherId == CurrentUserId
+            orderby r.CreatedAt descending
+            select new
+            {
+                r.Id,
+                r.StudentId,
+                studentName = s.FullName,
+                r.ReportMonth,
+                r.AttendancePercentage,
+                r.SyllabusCompletedPct,
+                r.WeakTopics,
+                r.Strengths,
+                r.TeacherRemarks,
+                r.NextMonthPlan,
+                r.CreatedAt
+            }
+        ).ToListAsync();
+
+        return Ok(reports);
+    }
+
+    [HttpPost("progress-reports")]
+    public async Task<IActionResult> CreateProgressReport([FromBody] CreateProgressReportRequest dto)
+    {
+        var rep = new MonthlyProgressReport
+        {
+            ConnectionId = dto.ConnectionId,
+            StudentId = dto.StudentId,
+            TeacherId = CurrentUserId,
+            ReportMonth = dto.ReportMonth,
+            AttendancePercentage = dto.AttendancePercentage,
+            SyllabusCompletedPct = dto.SyllabusCompletedPct,
+            WeakTopics = dto.WeakTopics,
+            Strengths = dto.Strengths,
+            TeacherRemarks = dto.TeacherRemarks,
+            NextMonthPlan = dto.NextMonthPlan
+        };
+        _db.MonthlyProgressReports.Add(rep);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Monthly Progress Report Card created and shared with parent.", reportId = rep.Id });
+    }
+
+    // 10. AI Study Plan View & Edit
+    [HttpGet("student/{studentId}/ai-study-plan")]
+    public async Task<IActionResult> GetStudentStudyPlan(ulong studentId)
+    {
+        var plan = await _db.AiStudyPlans.FirstOrDefaultAsync(p => p.StudentId == studentId);
+        return Ok(plan);
+    }
+
+    [HttpPut("student/{studentId}/ai-study-plan")]
+    public async Task<IActionResult> UpdateStudentStudyPlan(ulong studentId, [FromBody] UpdateStudyPlanRequest dto)
+    {
+        var plan = await _db.AiStudyPlans.FirstOrDefaultAsync(p => p.StudentId == studentId);
+        if (plan == null) return NotFound();
+
+        if (!string.IsNullOrWhiteSpace(dto.ScheduleJson)) plan.ScheduleJson = dto.ScheduleJson;
+        if (!string.IsNullOrWhiteSpace(dto.TeacherNotes)) plan.TeacherNotes = dto.TeacherNotes;
+        plan.TeacherId = CurrentUserId;
+        plan.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Student's AI study plan updated by tutor.", plan });
+    }
+
+    // 11. Earnings, Commission Ledger & Payouts
+    [HttpGet("earnings")]
+    public async Task<IActionResult> GetEarningsLedger()
+    {
+        var tid = CurrentUserId;
+        var transactions = await _db.PaymentTransactions
+            .Where(p => p.PayeeTeacherId == tid && p.Status == "Paid")
+            .OrderByDescending(p => p.CreatedAt)
+            .ToListAsync();
+
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == tid);
+        var payouts = await _db.TeacherPayouts
+            .Where(p => p.TeacherId == tid)
+            .OrderByDescending(p => p.RequestedAt)
+            .ToListAsync();
+
+        var totalGross = transactions.Sum(t => t.GrossAmount);
+        var totalCommission = transactions.Sum(t => t.PlatformCommission);
+        var totalNet = transactions.Sum(t => t.NetTeacherAmount);
+
+        return Ok(new
+        {
+            walletBalance = profile?.WalletBalance ?? 0m,
+            totalGrossEarnings = totalGross,
+            totalPlatformCommission = totalCommission,
+            commissionRate = "10%",
+            totalNetEarned = totalNet,
+            ledger = transactions.Select(t => new
+            {
+                t.Id,
+                t.PaymentType,
+                t.GrossAmount,
+                platformFee = t.PlatformCommission,
+                netPayable = t.NetTeacherAmount,
+                t.GatewayReference,
+                t.CreatedAt
+            }),
+            payoutHistory = payouts
+        });
+    }
+
+    [HttpPost("payouts/request")]
+    public async Task<IActionResult> RequestPayout([FromQuery] decimal amount)
+    {
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (profile == null) return NotFound();
+        if (amount <= 0 || amount > profile.WalletBalance)
+            return BadRequest(new { message = "Insufficient wallet balance for payout." });
+
+        profile.WalletBalance -= amount;
+        var payout = new TeacherPayout { TeacherId = CurrentUserId, Amount = amount, Status = "Requested" };
+        _db.TeacherPayouts.Add(payout);
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = "Payout request submitted. Settlement via UPI/Bank transfer in 24 hours.", payoutId = payout.Id, remainingWallet = profile.WalletBalance });
+    }
+
+    // 12. Teacher Plans & Growth
+    [HttpGet("plans")]
+    public async Task<IActionResult> GetTeacherPlans()
+    {
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        return Ok(new
+        {
+            currentTier = profile?.SubscriptionTier ?? "Free",
+            tiers = new[]
+            {
+                new { name = "Free", price = 0, commission = "10%", features = "Standard Matching, Basic Lead Inbox, Batch Live Streaming" },
+                new { name = "Pro_299", price = 299, commission = "10%", features = "Featured Search Badge, Up to 5 Active Batches, Priority Lead Notifications, Doubt Solver" },
+                new { name = "Premium_599", price = 599, commission = "10%", features = "Top Listing on City Search, Unlimited Batches, Zero Convenience Fee, Dedicated Support" }
+            }
+        });
+    }
+
+    [HttpPost("subscription/upgrade")]
+    public async Task<IActionResult> UpgradeSubscription([FromQuery] string tier)
+    {
+        var valid = new[] { "Pro_299", "Premium_599" };
+        if (!valid.Contains(tier)) return BadRequest(new { message = "Invalid teacher plan tier." });
+
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (profile != null)
+        {
+            profile.SubscriptionTier = tier;
+            await _db.SaveChangesAsync();
+        }
+        return Ok(new { message = $"Upgraded to {tier}!", tier });
+    }
+
+    // 13. Teacher Referral Program
+    [HttpGet("referrals")]
+    public async Task<IActionResult> GetTeacherReferrals()
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == CurrentUserId);
+        var refCode = user?.ReferralCode ?? $"TCH{CurrentUserId}SETU";
+        var referrals = await _db.Referrals.Where(r => r.ReferrerUserId == CurrentUserId).ToListAsync();
+        var totalEarned = referrals.Where(r => r.Status == "Credited").Sum(r => r.RewardAmount);
+
+        return Ok(new
+        {
+            referralCode = refCode,
+            shareMessage = $"Join TutorSetu as a verified Tutor Partner! Use my invite code {refCode} to get ₹100 bonus on your first verified connection: https://tutorsetuindia.in/teacher-partner",
+            rewardPerTeacher = "₹100 upon first active tuition connection",
+            totalReferrals = referrals.Count,
+            totalBonusEarned = totalEarned,
+            referrals
+        });
+    }
+
+    // 14. Chat with Student / Parent
+    [HttpGet("chat/{studentId}")]
+    public async Task<IActionResult> GetChat(ulong studentId)
+    {
+        var messages = await _db.ChatMessages
+            .Where(m => (m.SenderId == CurrentUserId && m.ReceiverId == studentId) || (m.SenderId == studentId && m.ReceiverId == CurrentUserId))
+            .OrderBy(m => m.CreatedAt)
+            .Take(100)
+            .ToListAsync();
+        return Ok(messages);
+    }
+
+    [HttpPost("chat")]
+    public async Task<IActionResult> SendMessage([FromBody] SendMessageRequest dto)
+    {
+        var msg = new ChatMessage
+        {
+            SenderId = CurrentUserId,
+            ReceiverId = dto.ReceiverId,
+            ConnectionId = dto.ConnectionId,
+            MessageText = dto.MessageText,
+            AttachmentUrl = dto.AttachmentUrl,
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.ChatMessages.Add(msg);
+        await _db.SaveChangesAsync();
+        return Ok(msg);
+    }
+
+    // 15. Profile Photo Update
+    [HttpPost("profile-photo")]
+    public async Task<IActionResult> UpdateProfilePhoto([FromBody] UpdateTeacherPhotoRequest dto)
+    {
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (profile == null) return NotFound();
+
+        profile.ProfilePhotoUrl = dto.ProfilePhotoUrl;
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Profile photo updated successfully.", profilePhotoUrl = profile.ProfilePhotoUrl });
+    }
+
+    // 16. Teacher Growth Hub (Webinars, Teaching Tips, Subject Resources, Profile Completeness & Certificate)
+    [HttpGet("growth-hub")]
+    public async Task<IActionResult> GetGrowthHub()
+    {
+        var tid = CurrentUserId;
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == tid);
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == tid);
+        var docsCount = await _db.TeacherDocuments.CountAsync(d => d.TeacherId == tid);
+        var slotsCount = await _db.TeacherAvailabilitySlots.CountAsync(s => s.TeacherId == tid && s.IsAvailable);
+        var completedDemos = await _db.DemoBookings.CountAsync(d => d.TeacherId == tid && d.Status == "Completed");
+
+        int score = 15; // Mobile verified base
+        var tips = new List<string>();
+        if (!string.IsNullOrWhiteSpace(profile?.ProfilePhotoUrl)) score += 15;
+        else tips.Add("Upload a clear, friendly profile photo (+15%)");
+
+        if (!string.IsNullOrWhiteSpace(profile?.Bio) && profile.Bio.Length >= 20) score += 15;
+        else tips.Add("Add a detailed teaching bio highlighting your results (+15%)");
+
+        if (!string.IsNullOrWhiteSpace(profile?.SubjectsCsv)) score += 15;
+        else tips.Add("List all subjects & exam categories you teach (+15%)");
+
+        if (docsCount >= 2) score += 20;
+        else tips.Add("Upload Govt ID & Qualification Certificate for Verified badge (+20%)");
+
+        if (slotsCount >= 3) score += 10;
+        else tips.Add("Mark at least 3 weekly availability slots (+10%)");
+
+        if (profile?.IsBackgroundVerified == true) score += 10;
+        else tips.Add("Complete Police/Background verification for top search rank (+10%)");
+
+        var resources = await _db.TeacherGrowthResources
+            .Where(r => r.IsActive)
+            .OrderBy(r => r.ScheduledAt)
+            .ToListAsync();
+
+        var certUnlocked = (profile?.IsIdVerified == true) && (profile?.IsQualificationVerified == true) && (profile?.RatingAvg >= 4.5m || completedDemos >= 1);
+
+        return Ok(new
+        {
+            profileCompleteness = Math.Min(score, 100),
+            improvementTips = tips,
+            certificateStatus = new
+            {
+                isUnlocked = certUnlocked,
+                badgeName = "TutorSetu Certified Educator",
+                idVerified = profile?.IsIdVerified ?? false,
+                qualificationVerified = profile?.IsQualificationVerified ?? false,
+                backgroundVerified = profile?.IsBackgroundVerified ?? false,
+                completedDemos,
+                ratingAvg = profile?.RatingAvg ?? 0m
+            },
+            webinars = resources.Where(r => r.ResourceType == "Webinar"),
+            teachingTips = resources.Where(r => r.ResourceType == "TeachingTip"),
+            subjectResources = resources.Where(r => r.ResourceType == "SubjectResource")
+        });
+    }
+
+    // 17. Weekly Class & Demo Schedule Calendar
+    [HttpGet("calendar")]
+    public async Task<IActionResult> GetCalendar()
+    {
+        var tid = CurrentUserId;
+        var demos = await (
+            from d in _db.DemoBookings
+            join u in _db.Users on d.StudentId equals u.Id
+            where d.TeacherId == tid && d.Status != "Cancelled"
+            orderby d.ScheduledAt
+            select new
+            {
+                id = d.Id,
+                type = "FreeDemo",
+                title = $"Free Demo: {u.FullName}",
+                subtitle = $"{d.TeachingMode} • {d.Status}",
+                scheduledAt = d.ScheduledAt,
+                status = d.Status
+            }
+        ).ToListAsync();
+
+        var connections = await (
+            from c in _db.TuitionConnections
+            join u in _db.Users on c.StudentId equals u.Id
+            where c.TeacherId == tid && c.Status == "Active"
+            select new
+            {
+                id = c.Id,
+                type = "OneOnOne",
+                title = $"{c.Subject} ({c.ClassGrade}) — {u.FullName}",
+                subtitle = c.ScheduleSummary,
+                scheduledAt = c.StartDate,
+                status = c.Status
+            }
+        ).ToListAsync();
+
+        var batchSessions = await (
+            from b in _db.CourseBatches
+            join s in _db.BatchLiveSessions on b.Id equals s.BatchId
+            where b.TeacherId == tid
+            orderby s.ScheduledAt
+            select new
+            {
+                id = s.Id,
+                type = "LiveBatch",
+                title = $"{b.Title}: {s.SessionTitle}",
+                subtitle = $"{b.Subject} • {s.DurationMinutes} mins",
+                scheduledAt = s.ScheduledAt,
+                status = s.IsLiveNow ? "LiveNow" : "Scheduled"
+            }
+        ).Take(20).ToListAsync();
+
+        return Ok(new { demos, connections, batchSessions });
+    }
+
+    // 18. Teacher Chat Safety: Block & Report
+    [HttpPost("block")]
+    public async Task<IActionResult> BlockUser([FromBody] BlockUserRequest dto)
+    {
+        var exists = await _db.UserBlocks.AnyAsync(b => b.BlockerUserId == CurrentUserId && b.BlockedUserId == dto.BlockedUserId);
+        if (!exists)
+        {
+            _db.UserBlocks.Add(new UserBlock
+            {
+                BlockerUserId = CurrentUserId,
+                BlockedUserId = dto.BlockedUserId,
+                Reason = dto.Reason
+            });
+            await _db.SaveChangesAsync();
+        }
+        return Ok(new { message = "User blocked successfully." });
+    }
+
+    [HttpPost("report")]
+    public async Task<IActionResult> ReportUser([FromBody] ReportUserRequest dto)
+    {
+        var complaint = new ComplaintDispute
+        {
+            ReporterUserId = CurrentUserId,
+            AgainstUserId = dto.ReportedUserId,
+            Category = string.IsNullOrWhiteSpace(dto.Category) ? "Safety" : dto.Category,
+            Description = dto.Description,
+            Status = "Open",
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.ComplaintsDisputes.Add(complaint);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Report submitted to TutorSetu Trust & Safety team.", reportId = complaint.Id });
+    }
+
+    // 19. Teacher Full Profile & Settings Update (Contact, Free Chat Limit, Demo Free/Paid)
+    [HttpPut("profile/full")]
+    public async Task<IActionResult> UpdateFullProfile([FromBody] UpdateTeacherFullProfileRequest dto)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == CurrentUserId);
+        var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (user == null || profile == null) return NotFound();
+
+        user.FullName = dto.FullName.Trim();
+        user.MobileNumber = dto.MobileNumber.Trim();
+        user.Email = dto.Email.Trim().ToLowerInvariant();
+        user.State = dto.State.Trim();
+        user.City = dto.City.Trim();
+        user.Locality = dto.Locality.Trim();
+        user.Pincode = dto.Pincode.Trim();
+        if (!string.IsNullOrWhiteSpace(dto.ProfilePhotoUrl))
+        {
+            user.ProfilePhotoUrl = dto.ProfilePhotoUrl;
+            profile.ProfilePhotoUrl = dto.ProfilePhotoUrl;
+        }
+
+        profile.OfflineBatchAddress = dto.OfflineBatchAddress.Trim();
+        profile.Qualification = dto.Qualification.Trim();
+        profile.ExperienceYears = dto.ExperienceYears;
+        profile.SubjectsCsv = dto.SubjectsCsv.Trim();
+        profile.ClassesCsv = dto.ClassesCsv.Trim();
+        profile.LanguagesCsv = dto.LanguagesCsv.Trim();
+        profile.TeachingMode = dto.TeachingMode.Trim();
+        profile.MonthlyFee = dto.MonthlyFee;
+        profile.PerSessionFee = dto.PerSessionFee;
+        profile.TravelRadiusKm = dto.TravelRadiusKm;
+        profile.Bio = dto.Bio;
+        profile.DemoAvailable = dto.DemoAvailable;
+        profile.DemoIsFree = dto.DemoIsFree;
+        profile.DemoFee = dto.DemoIsFree ? 0m : dto.DemoFee;
+        profile.FreeChatMessageLimit = Math.Max(0, dto.FreeChatMessageLimit);
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Teacher profile & settings saved successfully!" });
+    }
+
+    // 20. Publish Notes / Syllabus / PYQs
+    [HttpGet("study-materials")]
+    public async Task<IActionResult> GetMyStudyMaterials()
+    {
+        var list = await _db.StudyMaterials
+            .Where(m => m.TeacherId == CurrentUserId)
+            .OrderByDescending(m => m.CreatedAt)
+            .ToListAsync();
+        return Ok(list);
+    }
+
+    [HttpPost("study-materials")]
+    public async Task<IActionResult> PublishStudyMaterial([FromBody] PublishStudyMaterialRequest dto)
+    {
+        var mat = new StudyMaterial
+        {
+            TeacherId = CurrentUserId,
+            Title = dto.Title.Trim(),
+            Subject = dto.Subject.Trim(),
+            ClassGrade = dto.ClassGrade.Trim(),
+            Category = string.IsNullOrWhiteSpace(dto.Category) ? "Notes" : dto.Category,
+            ExamType = dto.CategoryName ?? "K-12",
+            CategoryName = dto.CategoryName,
+            SubCategoryName = dto.SubCategoryName,
+            FileUrl = dto.FileUrl,
+            ThumbnailUrl = dto.ThumbnailUrl,
+            Price = dto.IsFree ? 0m : dto.Price,
+            IsFreeTier = dto.IsFree,
+            SyllabusSummary = dto.SyllabusSummary
+        };
+        _db.StudyMaterials.Add(mat);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Study material published to Student App!", material = mat });
+    }
+
+    // 21. Create Digital Mock Tests / Test Series + Questions
+    [HttpGet("mock-tests")]
+    public async Task<IActionResult> GetMyMockTests()
+    {
+        var tests = await _db.WeeklyMockTests
+            .Where(t => t.TeacherId == CurrentUserId)
+            .OrderByDescending(t => t.CreatedAt)
+            .ToListAsync();
+        return Ok(tests);
+    }
+
+    [HttpPost("mock-tests")]
+    public async Task<IActionResult> CreateMockTest([FromBody] CreateMockTestRequest dto)
+    {
+        var test = new WeeklyMockTest
+        {
+            TeacherId = CurrentUserId,
+            Title = dto.Title.Trim(),
+            Subject = dto.Subject.Trim(),
+            ClassGrade = dto.ClassGrade.Trim(),
+            ExamCategory = dto.CategoryName ?? "K12",
+            CategoryName = dto.CategoryName,
+            SubCategoryName = dto.SubCategoryName,
+            DurationMinutes = dto.DurationMinutes,
+            TotalMarks = dto.TotalMarks,
+            ThumbnailUrl = dto.ThumbnailUrl,
+            Price = dto.IsFree ? 0m : dto.Price,
+            IsFree = dto.IsFree,
+            SyllabusSummary = dto.SyllabusSummary,
+            IsActive = true
+        };
+        _db.WeeklyMockTests.Add(test);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Mock Test / Test Series created!", test });
+    }
+
+    [HttpPost("mock-tests/{testId}/questions")]
+    public async Task<IActionResult> AddMockTestQuestion(ulong testId, [FromBody] AddTestQuestionRequest dto)
+    {
+        var q = new TestQuestion
+        {
+            TestId = testId,
+            QuestionText = dto.QuestionText.Trim(),
+            OptionA = dto.OptionA.Trim(),
+            OptionB = dto.OptionB.Trim(),
+            OptionC = dto.OptionC.Trim(),
+            OptionD = dto.OptionD.Trim(),
+            CorrectOption = dto.CorrectOption.Trim().ToUpperInvariant(),
+            Explanation = dto.Explanation,
+            Marks = dto.Marks
+        };
+        _db.TestQuestions.Add(q);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Question added to Mock Test!", question = q });
+    }
+
+    // 22. Student Comments & Feedback across Teacher's Offerings
+    [HttpGet("comments")]
+    public async Task<IActionResult> GetStudentComments()
+    {
+        var tid = CurrentUserId;
+        var myBatchIds = await _db.CourseBatches.Where(b => b.TeacherId == tid).Select(b => b.Id).ToListAsync();
+        var myNoteIds = await _db.StudyMaterials.Where(m => m.TeacherId == tid).Select(m => m.Id).ToListAsync();
+        var myTestIds = await _db.WeeklyMockTests.Where(t => t.TeacherId == tid).Select(t => t.Id).ToListAsync();
+
+        var comments = await _db.ContentComments
+            .Where(c =>
+                (c.ItemType == "DemoClass" && c.ItemId == tid) ||
+                (c.ItemType == "Batch" && myBatchIds.Contains(c.ItemId)) ||
+                (c.ItemType == "Notes" && myNoteIds.Contains(c.ItemId)) ||
+                (c.ItemType == "TestSeries" && myTestIds.Contains(c.ItemId)))
+            .OrderByDescending(c => c.CreatedAt)
+            .Take(100)
+            .ToListAsync();
+
+        return Ok(comments);
+    }
+
+    [HttpPost("comments/{commentId}/reply")]
+    public async Task<IActionResult> ReplyToComment(ulong commentId, [FromBody] ReplyCommentRequest dto)
+    {
+        var comment = await _db.ContentComments.FirstOrDefaultAsync(c => c.Id == commentId);
+        if (comment == null) return NotFound();
+        comment.TeacherReply = dto.ReplyText.Trim();
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Reply posted!", comment });
+    }
+}

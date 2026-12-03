@@ -1,0 +1,217 @@
+using System.Security.Claims;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using TutorSetu.API.Data;
+using TutorSetu.API.DTOs;
+using TutorSetu.API.Models;
+
+namespace TutorSetu.API.Controllers;
+
+/// <summary>
+/// Course Batches & YouTube Unlisted Live Class Streaming Controller.
+/// Teachers paste Unlisted YouTube Live/Video URLs; only enrolled students get stream access.
+/// </summary>
+[ApiController]
+[Route("api/[controller]")]
+public class BatchesLiveController : ControllerBase
+{
+    private readonly TutorSetuDbContext _db;
+
+    public BatchesLiveController(TutorSetuDbContext db) => _db = db;
+
+    private ulong CurrentUserId => ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 5;
+
+    private static string ExtractYoutubeVideoId(string url)
+    {
+        var match = Regex.Match(url, @"(?:youtu\.be/|youtube\.com/(?:watch\?v=|live/|embed/))([A-Za-z0-9_-]{11})");
+        return match.Success ? match.Groups[1].Value : url.Trim();
+    }
+
+    [HttpGet("batches")]
+    public async Task<IActionResult> ListActiveBatches([FromQuery] string? subject, [FromQuery] string? classGrade)
+    {
+        var batches = await (
+            from b in _db.CourseBatches
+            join t in _db.Users on b.TeacherId equals t.Id
+            where b.IsActive
+            select new
+            {
+                b.Id,
+                b.Title,
+                b.Subject,
+                b.ClassGrade,
+                b.Description,
+                b.MonthlyFee,
+                b.ScheduleText,
+                b.MaxStudents,
+                teacherId = b.TeacherId,
+                teacherName = t.FullName,
+                teacherCity = t.City,
+                teacherLocality = t.Locality,
+                enrolledCount = _db.BatchEnrollments.Count(e => e.BatchId == b.Id)
+            }
+        ).ToListAsync();
+
+        var filtered = batches.Where(b =>
+            (string.IsNullOrWhiteSpace(subject) || b.Subject.Contains(subject, StringComparison.OrdinalIgnoreCase)) &&
+            (string.IsNullOrWhiteSpace(classGrade) || b.ClassGrade.Equals(classGrade, StringComparison.OrdinalIgnoreCase))
+        );
+
+        return Ok(filtered);
+    }
+
+    [HttpPost("batches")]
+    public async Task<IActionResult> CreateBatch([FromBody] CreateBatchRequest dto)
+    {
+        var batch = new CourseBatch
+        {
+            TeacherId = CurrentUserId,
+            Title = dto.Title,
+            Subject = dto.Subject,
+            ClassGrade = dto.ClassGrade,
+            Description = dto.Description,
+            MonthlyFee = dto.MonthlyFee,
+            ScheduleText = dto.ScheduleText,
+            MaxStudents = dto.MaxStudents,
+            ThumbnailUrl = dto.ThumbnailUrl,
+            CategoryName = dto.CategoryName,
+            SubCategoryName = dto.SubCategoryName,
+            IsActive = true
+        };
+        _db.CourseBatches.Add(batch);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Course batch created.", batchId = batch.Id, batch });
+    }
+
+    [HttpGet("my-batches")]
+    public async Task<IActionResult> GetMyBatches()
+    {
+        var batches = await _db.CourseBatches
+            .Where(b => b.TeacherId == CurrentUserId && b.IsActive)
+            .OrderByDescending(b => b.CreatedAt)
+            .ToListAsync();
+        var batchIds = batches.Select(b => b.Id).ToList();
+        var folders = await _db.BatchSubjectFolders.Where(f => batchIds.Contains(f.BatchId)).OrderBy(f => f.SortOrder).ToListAsync();
+        var folderIds = folders.Select(f => f.Id).ToList();
+        var items = await _db.BatchPlaylistItems.Where(p => folderIds.Contains(p.FolderId)).ToListAsync();
+
+        var result = batches.Select(b => new
+        {
+            b.Id,
+            b.Title,
+            b.Subject,
+            b.ClassGrade,
+            b.Description,
+            b.MonthlyFee,
+            b.ScheduleText,
+            b.MaxStudents,
+            b.ThumbnailUrl,
+            b.CategoryName,
+            b.SubCategoryName,
+            enrolledCount = _db.BatchEnrollments.Count(e => e.BatchId == b.Id),
+            folders = folders.Where(f => f.BatchId == b.Id).Select(f => new
+            {
+                f.Id,
+                f.FolderName,
+                f.Description,
+                items = items.Where(it => it.FolderId == f.Id)
+            })
+        });
+        return Ok(result);
+    }
+
+    [HttpPost("batches/{batchId}/folders")]
+    public async Task<IActionResult> CreateBatchFolder(ulong batchId, [FromBody] CreateBatchFolderRequest dto)
+    {
+        var folder = new BatchSubjectFolder
+        {
+            BatchId = batchId,
+            FolderName = dto.FolderName.Trim(),
+            Description = dto.Description,
+            SortOrder = dto.SortOrder
+        };
+        _db.BatchSubjectFolders.Add(folder);
+        await _db.SaveChangesAsync();
+        return Ok(folder);
+    }
+
+    [HttpPost("folders/{folderId}/items")]
+    public async Task<IActionResult> AddPlaylistItem(ulong folderId, [FromBody] CreatePlaylistItemRequest dto)
+    {
+        var item = new BatchPlaylistItem
+        {
+            FolderId = folderId,
+            Title = dto.Title.Trim(),
+            ItemType = dto.ItemType,
+            YoutubeUrl = dto.YoutubeUrl,
+            FileUrl = dto.FileUrl,
+            DurationMinutes = dto.DurationMinutes,
+            IsFreePreview = dto.IsFreePreview
+        };
+        _db.BatchPlaylistItems.Add(item);
+        await _db.SaveChangesAsync();
+        return Ok(item);
+    }
+
+    [HttpPost("batches/{batchId}/enroll")]
+    public async Task<IActionResult> EnrollStudent(ulong batchId)
+    {
+        var exists = await _db.BatchEnrollments.AnyAsync(e => e.BatchId == batchId && e.StudentId == CurrentUserId);
+        if (exists) return Ok(new { message = "Already enrolled in this batch." });
+
+        _db.BatchEnrollments.Add(new BatchEnrollment
+        {
+            BatchId = batchId,
+            StudentId = CurrentUserId,
+            PaymentStatus = "Paid"
+        });
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Enrolled in batch successfully! You can now join Unlisted YouTube Live classes." });
+    }
+
+    [HttpPost("sessions")]
+    public async Task<IActionResult> ScheduleYouTubeLiveSession([FromBody] CreateLiveSessionRequest dto)
+    {
+        var videoId = ExtractYoutubeVideoId(dto.YoutubeUnlistedUrl);
+        var session = new BatchLiveSession
+        {
+            BatchId = dto.BatchId,
+            SessionTitle = dto.SessionTitle,
+            TopicSummary = dto.TopicSummary,
+            ScheduledAt = dto.ScheduledAt,
+            DurationMinutes = dto.DurationMinutes,
+            YoutubeUnlistedUrl = dto.YoutubeUnlistedUrl,
+            YoutubeVideoId = videoId,
+            NotesPdfUrl = dto.NotesPdfUrl,
+            IsLiveNow = false
+        };
+        _db.BatchLiveSessions.Add(session);
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = "YouTube Unlisted Live session scheduled.", sessionId = session.Id, youtubeVideoId = videoId });
+    }
+
+    [HttpPost("sessions/{sessionId}/toggle-live")]
+    public async Task<IActionResult> ToggleLiveStatus(ulong sessionId, [FromQuery] bool isLive)
+    {
+        var session = await _db.BatchLiveSessions.FirstOrDefaultAsync(s => s.Id == sessionId);
+        if (session == null) return NotFound();
+
+        session.IsLiveNow = isLive;
+        await _db.SaveChangesAsync();
+        return Ok(new { sessionId, isLiveNow = session.IsLiveNow });
+    }
+
+    [HttpGet("batches/{batchId}/sessions")]
+    public async Task<IActionResult> GetBatchLiveSessions(ulong batchId)
+    {
+        var sessions = await _db.BatchLiveSessions
+            .Where(s => s.BatchId == batchId)
+            .OrderByDescending(s => s.IsLiveNow)
+            .ThenByDescending(s => s.ScheduledAt)
+            .ToListAsync();
+
+        return Ok(sessions);
+    }
+}

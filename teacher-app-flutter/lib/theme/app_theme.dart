@@ -1,0 +1,155 @@
+import 'package:flutter/material.dart';
+
+class TutorSetuTeacherTheme {
+  static const Color navyBlue = Color(0xFF0A1F5C);
+  static const Color navyDark = Color(0xFF06143D);
+  static const Color saffronOrange = Color(0xFFFF6B00);
+  static const Color orangeLight = Color(0xFFFFF3E8);
+  static const Color surfaceWhite = Color(0xFFFFFFFF);
+  static const Color iceBackground = Color(0xFFF4F7FC);
+  static const Color desktopBackdrop = Color(0xFFE7EEF9);
+  static const Color textDark = Color(0xFF141B2D);
+  static const Color textMuted = Color(0xFF5A657D);
+  static const Color successGreen = Color(0xFF15803D);
+
+  static const LinearGradient heroGradient = LinearGradient(
+    colors: [navyBlue, Color(0xFF15368A)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  static List<BoxShadow> get softShadow => [
+        BoxShadow(
+          color: navyBlue.withValues(alpha: 0.06),
+          blurRadius: 14,
+          offset: const Offset(0, 6),
+        ),
+      ];
+
+  static ThemeData get themeData {
+    return ThemeData(
+      useMaterial3: true,
+      scaffoldBackgroundColor: iceBackground,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: navyBlue,
+        primary: navyBlue,
+        secondary: saffronOrange,
+        surface: surfaceWhite,
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: navyBlue,
+        foregroundColor: Colors.white,
+        elevation: 0,
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: saffronOrange,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: surfaceWhite,
+        elevation: 1.5,
+        shadowColor: navyBlue.withValues(alpha: 0.08),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: surfaceWhite,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.grey.shade300),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: navyBlue, width: 1.8),
+        ),
+      ),
+    );
+  }
+}
+
+class ResponsiveWebContainer extends StatelessWidget {
+  final Widget child;
+  final bool allowWideGrid;
+
+  const ResponsiveWebContainer({
+    super.key,
+    required this.child,
+    this.allowWideGrid = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = allowWideGrid
+            ? (constraints.maxWidth > 1080 ? 1080.0 : constraints.maxWidth)
+            : 480.0;
+        if (constraints.maxWidth <= maxW) return child;
+        return Container(
+          color: TutorSetuTeacherTheme.desktopBackdrop,
+          alignment: Alignment.topCenter,
+          child: Container(
+            width: maxW,
+            decoration: BoxDecoration(
+              color: TutorSetuTeacherTheme.iceBackground,
+              boxShadow: [
+                BoxShadow(
+                  color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.08),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class TeacherAvatar extends StatelessWidget {
+  final String name;
+  final String? photoUrl;
+  final double radius;
+
+  const TeacherAvatar({
+    super.key,
+    required this.name,
+    this.photoUrl,
+    this.radius = 28,
+  });
+
+  String get _initials {
+    final parts = name.trim().split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
+    if (parts.isEmpty) return 'TS';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasPhoto = photoUrl != null && photoUrl!.trim().isNotEmpty && photoUrl!.startsWith('http');
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: TutorSetuTeacherTheme.orangeLight,
+      backgroundImage: hasPhoto ? NetworkImage(photoUrl!) : null,
+      child: hasPhoto
+          ? null
+          : Text(
+              _initials,
+              style: TextStyle(
+                color: TutorSetuTeacherTheme.navyBlue,
+                fontWeight: FontWeight.w800,
+                fontSize: radius * 0.68,
+              ),
+            ),
+    );
+  }
+}

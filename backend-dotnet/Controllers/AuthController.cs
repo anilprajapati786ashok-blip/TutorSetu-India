@@ -1,0 +1,312 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using TutorSetu.API.Data;
+using TutorSetu.API.DTOs;
+using TutorSetu.API.Models;
+using TutorSetu.API.Services;
+
+namespace TutorSetu.API.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class AuthController : ControllerBase
+{
+    private readonly TutorSetuDbContext _db;
+    private readonly JwtService _jwt;
+    private readonly BrevoEmailService _brevo;
+
+    public AuthController(TutorSetuDbContext db, JwtService jwt, BrevoEmailService brevo)
+    {
+        _db = db;
+        _jwt = jwt;
+        _brevo = brevo;
+    }
+
+    [HttpPost("send-otp")]
+    public async Task<IActionResult> SendOtp([FromBody] SendOtpRequest req)
+    {
+        // In production, integrate SMS/WhatsApp provider (e.g., MSG91 / Twilio / Meta WhatsApp API)
+        var otp = "123456"; // Demo OTP for quick local/staging testing; replace with Random.Shared.Next(100000, 999999)
+        _db.OtpVerifications.Add(new OtpVerification
+        {
+            MobileNumber = req.MobileNumber.Trim(),
+            OtpCode = otp,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(10),
+            IsUsed = false
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = "OTP sent successfully", mobileNumber = req.MobileNumber, demoOtpHint = "123456" });
+    }
+
+    [HttpPost("verify-otp")]
+    public async Task<IActionResult> VerifyOtp([FromBody] VerifyOtpRequest req)
+    {
+        var mobile = req.MobileNumber.Trim();
+        var record = await _db.OtpVerifications
+            .Where(o => o.MobileNumber == mobile && o.OtpCode == req.OtpCode && !o.IsUsed && o.ExpiresAt > DateTime.UtcNow)
+            .OrderByDescending(o => o.Id)
+            .FirstOrDefaultAsync();
+
+        if (record == null)
+            return Unauthorized(new { message = "Invalid or expired OTP." });
+
+        record.IsUsed = true;
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.MobileNumber == mobile);
+        if (user == null)
+        {
+            var role = string.IsNullOrWhiteSpace(req.Role) ? "Student" : req.Role;
+            user = new User
+            {
+                FullName = string.IsNullOrWhiteSpace(req.FullName) ? "TutorSetu User" : req.FullName,
+                MobileNumber = mobile,
+                Role = role,
+                City = req.City ?? "Kanpur",
+                Locality = req.Locality ?? "",
+                IsMobileVerified = true,
+                ReferralCode = $"TS{Random.Shared.Next(10000, 99999)}"
+            };
+            _db.Users.Add(user);
+            await _db.SaveChangesAsync();
+
+            if (role == "Student" || role == "Parent")
+            {
+                _db.StudentProfiles.Add(new StudentProfile
+                {
+                    UserId = user.Id,
+                    ClassGrade = "Class 10",
+                    IsMinor = req.IsMinor ?? true,
+                    ParentMobile = req.ParentMobile,
+                    ParentConsentGiven = req.ParentConsentGiven ?? false
+                });
+                _db.StudentStreaks.Add(new StudentStreak { StudentId = user.Id, CurrentStreakDays = 1, RewardPoints = 20 });
+            }
+            else if (role == "Teacher")
+            {
+                _db.TeacherProfiles.Add(new TeacherProfile { UserId = user.Id, Qualification = "Graduate", VerificationStatus = "Draft" });
+            }
+        }
+        else
+        {
+            user.IsMobileVerified = true;
+        }
+
+        await _db.SaveChangesAsync();
+        var token = _jwt.GenerateToken(user);
+
+        return Ok(new
+        {
+            token,
+            user = new { user.Id, user.FullName, user.MobileNumber, user.Email, user.Role, user.State, user.City, user.Locality, user.Pincode, user.ProfilePhotoUrl, user.ReferralCode }
+        });
+    }
+
+    private static string HashPassword(string password)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"TutorSetuSalt::{password}"));
+        return Convert.ToBase64String(bytes);
+    }
+
+    [HttpPost("register")]
+    public async Task<IActionResult> Register([FromBody] RegisterStudentRequest req)
+    {
+        var email = req.Email.Trim().ToLowerInvariant();
+        var mobile = req.MobileNumber.Trim();
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(req.Password))
+            return BadRequest(new { message = "Email and password are required." });
+
+        var existingEmail = await _db.Users.AnyAsync(u => u.Email == email);
+        if (existingEmail)
+            return Conflict(new { message = "An account with this email already exists." });
+
+        var role = string.IsNullOrWhiteSpace(req.Role) ? "Student" : req.Role;
+        var user = new User
+        {
+            FullName = req.FullName.Trim(),
+            MobileNumber = mobile,
+            Email = email,
+            PasswordHash = HashPassword(req.Password),
+            Role = role,
+            State = req.State.Trim(),
+            City = req.City.Trim(),
+            Locality = req.Locality.Trim(),
+            Pincode = req.Pincode.Trim(),
+            IsMobileVerified = true,
+            ReferralCode = $"TS{Random.Shared.Next(10000, 99999)}"
+        };
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+
+        if (role == "Student" || role == "Parent")
+        {
+            _db.StudentProfiles.Add(new StudentProfile
+            {
+                UserId = user.Id,
+                ClassGrade = "Class 10",
+                IsMinor = req.IsMinor,
+                ParentMobile = req.ParentMobile,
+                ParentConsentGiven = req.ParentConsentGiven
+            });
+            _db.StudentStreaks.Add(new StudentStreak { StudentId = user.Id, CurrentStreakDays = 1, RewardPoints = 20 });
+            await _db.SaveChangesAsync();
+        }
+        else if (role == "Teacher")
+        {
+            _db.TeacherProfiles.Add(new TeacherProfile
+            {
+                UserId = user.Id,
+                Qualification = "Graduate",
+                OfflineBatchAddress = $"{req.Locality}, {req.City}",
+                VerificationStatus = "Draft",
+                FreeChatMessageLimit = 5,
+                DemoAvailable = true,
+                DemoIsFree = true
+            });
+            await _db.SaveChangesAsync();
+        }
+
+        var token = _jwt.GenerateToken(user);
+        return Ok(new
+        {
+            token,
+            user = new { user.Id, user.FullName, user.MobileNumber, user.Email, user.Role, user.State, user.City, user.Locality, user.Pincode, user.ProfilePhotoUrl, user.ReferralCode }
+        });
+    }
+
+    [HttpPost("login")]
+    public async Task<IActionResult> Login([FromBody] EmailLoginRequest req)
+    {
+        var email = req.Email.Trim().ToLowerInvariant();
+        var hash = HashPassword(req.Password);
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email && u.PasswordHash == hash);
+        if (user == null)
+            return Unauthorized(new { message = "Invalid email or password." });
+        if (user.IsSuspended)
+            return StatusCode(403, new { message = "Your account has been suspended. Please contact TutorSetu Support." });
+
+        var requiresEmailReverification = !user.IsEmailVerified
+            || user.EmailVerifiedAt == null
+            || (DateTime.UtcNow - user.EmailVerifiedAt.Value).TotalDays >= 90;
+
+        var token = _jwt.GenerateToken(user);
+        return Ok(new
+        {
+            token,
+            requiresEmailReverification,
+            user = new { user.Id, user.FullName, user.MobileNumber, user.Email, user.Role, user.State, user.City, user.Locality, user.Pincode, user.ProfilePhotoUrl, user.IsEmailVerified, user.EmailVerifiedAt, user.ReferralCode }
+        });
+    }
+
+    [HttpPost("send-email-otp")]
+    public async Task<IActionResult> SendEmailOtp([FromBody] SendEmailOtpRequest req)
+    {
+        var email = req.Email.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@'))
+            return BadRequest(new { message = "Please enter a valid email address." });
+
+        var purpose = string.IsNullOrWhiteSpace(req.Purpose) ? "Signup" : req.Purpose.Trim();
+        var otp = Random.Shared.Next(100000, 999999).ToString();
+
+        var (sent, demoFallback, error) = await _brevo.SendOtpEmailAsync(email, otp, purpose);
+        if (!sent)
+            return StatusCode(502, new { message = error ?? "Failed to send OTP email." });
+
+        if (demoFallback) otp = "123456";
+
+        _db.OtpVerifications.Add(new OtpVerification
+        {
+            MobileNumber = string.Empty,
+            Email = email,
+            Purpose = purpose,
+            OtpCode = otp,
+            ExpiresAt = DateTime.UtcNow.AddMinutes(10),
+            IsUsed = false
+        });
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            message = demoFallback
+                ? "Brevo API key not configured — Demo Email OTP ready (Use 123456)."
+                : $"Verification OTP sent to {email} via Brevo.",
+            email,
+            purpose,
+            demoFallback
+        });
+    }
+
+    [HttpPost("verify-email-otp")]
+    public async Task<IActionResult> VerifyEmailOtp([FromBody] VerifyEmailOtpRequest req)
+    {
+        var email = req.Email.Trim().ToLowerInvariant();
+        var purpose = string.IsNullOrWhiteSpace(req.Purpose) ? "Signup" : req.Purpose.Trim();
+
+        var record = await _db.OtpVerifications
+            .Where(o => o.Email == email && o.Purpose == purpose && o.OtpCode == req.OtpCode.Trim() && !o.IsUsed && o.ExpiresAt > DateTime.UtcNow)
+            .OrderByDescending(o => o.Id)
+            .FirstOrDefaultAsync();
+
+        if (record == null)
+            return Unauthorized(new { message = "Invalid or expired Email OTP." });
+
+        record.IsUsed = true;
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        if (user != null)
+        {
+            user.IsEmailVerified = true;
+            user.EmailVerifiedAt = DateTime.UtcNow;
+        }
+        await _db.SaveChangesAsync();
+
+        var token = user != null ? _jwt.GenerateToken(user) : null;
+        return Ok(new
+        {
+            verified = true,
+            requiresEmailReverification = false,
+            message = "Email verified successfully!",
+            token,
+            user = user == null ? null : new { user.Id, user.FullName, user.MobileNumber, user.Email, user.Role, user.State, user.City, user.Locality, user.Pincode, user.ProfilePhotoUrl, user.IsEmailVerified, user.EmailVerifiedAt, user.ReferralCode }
+        });
+    }
+
+    [HttpPost("reset-password-otp")]
+    public async Task<IActionResult> ResetPasswordWithOtp([FromBody] ResetPasswordWithOtpRequest req)
+    {
+        var email = req.Email.Trim().ToLowerInvariant();
+        var record = await _db.OtpVerifications
+            .Where(o => o.Email == email && o.Purpose == "ForgotPassword" && o.OtpCode == req.OtpCode.Trim() && !o.IsUsed && o.ExpiresAt > DateTime.UtcNow)
+            .OrderByDescending(o => o.Id)
+            .FirstOrDefaultAsync();
+
+        if (record == null)
+            return Unauthorized(new { message = "Invalid or expired Password Reset OTP." });
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        if (user == null)
+            return NotFound(new { message = "No account found with this email address." });
+
+        record.IsUsed = true;
+        user.PasswordHash = HashPassword(req.NewPassword);
+        user.IsEmailVerified = true;
+        user.EmailVerifiedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = "Password reset successfully! You can now sign in." });
+    }
+
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest req)
+    {
+        var email = req.Email.Trim().ToLowerInvariant();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        if (user == null)
+            return NotFound(new { message = "No account found with this email address." });
+
+        user.PasswordHash = HashPassword(req.NewPassword);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Password updated successfully. You can now sign in with your new password." });
+    }
+}

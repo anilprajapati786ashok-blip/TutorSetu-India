@@ -1,0 +1,1477 @@
+import React, { useState, useEffect } from 'react';
+
+const API_BASE = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api/admin';
+
+const ROLE_TABS = {
+  SuperAdmin: ['overview', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],
+  DocReviewer: ['overview', 'docs', 'users'],
+  FinanceAdmin: ['overview', 'payouts', 'promos', 'audit'],
+};
+
+export default function App() {
+  const [adminRole, setAdminRole] = useState('SuperAdmin');
+  const [tab, setTab] = useState('overview');
+  const [loading, setLoading] = useState(false);
+  const [alertMsg, setAlertMsg] = useState('');
+
+  // Platform Settings State
+  const [platformSettings, setPlatformSettings] = useState({
+    active_subjects: 'Mathematics,Physics,Chemistry,Biology,English,Accountancy,Economics,Computer Science,Reasoning,General Studies',
+    active_classes: 'Class 1-5,Class 6-8,Class 9,Class 10,Class 11,Class 12,JEE Main/Adv,NEET UG,UPSC / State PSC,One-Day Exams (SSC/Banking)',
+    active_cities: 'Kanpur,Lucknow,Varanasi,Prayagraj,Delhi NCR,Jaipur,Patna,Indore',
+    default_commission_pct: '10',
+    replacement_guarantee_days: '14',
+    student_referral_reward: '50',
+    teacher_referral_reward: '200',
+  });
+
+  // Content Moderation State
+  const [moderation, setModeration] = useState({
+    batches: [
+      { id: 1, title: 'Class 10 CBSE Maths Board Mastery Batch', subject: 'Mathematics', classGrade: 'Class 10', monthlyFee: 999, isActive: true, teacherName: 'Ananya Sharma' },
+    ],
+    studyMaterials: [
+      { id: 101, title: 'JEE Main Physics: Rotational Motion Formula & PYQ Sheet', subject: 'Physics', classGrade: 'Class 11-12', price: 0, isActive: true },
+    ],
+    mockTests: [
+      { id: 1, title: 'CBSE Class 10 Maths Weekly Mock Test #1', subject: 'Mathematics', classGrade: 'Class 10', price: 0, isActive: true },
+    ],
+    comments: [
+      { id: 1, userName: 'Aarav Gupta', itemType: 'Batch', itemId: 1, commentText: 'Great explanation of Quadratic Equations!' },
+    ],
+  });
+  const [modSubTab, setModSubTab] = useState('batches');
+
+  // Catalog Categories & Student Premium Plans (Admin Controlled)
+  const [catalogCats, setCatalogCats] = useState([
+    { id: 1, parentName: 'Class 1-12', subName: 'Class 10', subjectsCsv: 'Mathematics,Science,English,Social Science', isActive: true },
+    { id: 2, parentName: 'JEE', subName: 'JEE Mains', subjectsCsv: 'Physics,Chemistry,Mathematics', isActive: true },
+    { id: 3, parentName: 'JEE', subName: 'JEE Advanced', subjectsCsv: 'Physics,Chemistry,Mathematics', isActive: true },
+    { id: 4, parentName: 'NEET', subName: 'NEET UG', subjectsCsv: 'Biology,Physics,Chemistry', isActive: true },
+    { id: 5, parentName: 'UPSC', subName: 'UPSC CSE (Prelims & Mains)', subjectsCsv: 'General Studies,CSAT,Polity,History', isActive: true },
+    { id: 6, parentName: 'One-Day Exams', subName: 'SSC CGL', subjectsCsv: 'Quantitative Aptitude,Reasoning,English,GA', isActive: true },
+    { id: 7, parentName: 'One-Day Exams', subName: 'UP Police', subjectsCsv: 'General Hindi,Numerical Ability,Reasoning,UP GK', isActive: true },
+  ]);
+  const [newCat, setNewCat] = useState({ parentName: 'One-Day Exams', subName: '', subjectsCsv: '' });
+
+  const [premiumPlans, setPremiumPlans] = useState([
+    { id: 1, planName: 'TutorSetu Starter Pass', durationMonths: 1, price: 149, allowsUnlimitedTeacherChat: true, featuresSummary: 'Unlimited Chat with ANY Verified Teacher', isActive: true },
+    { id: 2, planName: 'TutorSetu Scholar Pass', durationMonths: 3, price: 399, allowsUnlimitedTeacherChat: true, featuresSummary: '3 Months Unlimited Chat • All PYQ Notes', isActive: true },
+  ]);
+  const [newPlan, setNewPlan] = useState({ planName: '', targetRole: 'Student', durationMonths: 1, price: 199, allowsUnlimitedTeacherChat: true, featuresSummary: '' });
+
+  // Overview Data
+  const [overview, setOverview] = useState({
+    totalStudents: 1240,
+    verifiedTeachers: 318,
+    pendingTeachers: 24,
+    activeConnections: 412,
+    platformCommissionMonthly: 82400,
+    demandSupplyBreakdown: [
+      { city: 'Kanpur', locality: 'Kalyanpur', subject: 'Physics (Class 11)', openDemand: 14, verifiedTutors: 2 },
+      { city: 'Lucknow', locality: 'Gomti Nagar', subject: 'Mathematics (Class 10)', openDemand: 9, verifiedTutors: 5 },
+      { city: 'Kanpur', locality: 'Swaroop Nagar', subject: 'Chemistry (Class 12)', openDemand: 11, verifiedTutors: 3 },
+      { city: 'Varanasi', locality: 'Lanka', subject: 'Biology & NEET Prep', openDemand: 8, verifiedTutors: 4 },
+    ],
+  });
+
+  // Unmatched Requirements
+  const [unmatched, setUnmatched] = useState([
+    { id: 2, studentName: 'Aarav Gupta', subject: 'Physics', classGrade: 'Class 11', city: 'Kanpur', locality: 'Kalyanpur', budgetMin: 2000, budgetMax: 3500, preferredTiming: '06:00 PM - 07:00 PM', createdAt: '2026-11-26' },
+    { id: 4, studentName: 'Meera Trivedi', subject: 'Accountancy', classGrade: 'Class 12 (Commerce)', city: 'Lucknow', locality: 'Aliganj', budgetMin: 2500, budgetMax: 4000, preferredTiming: '05:00 PM - 06:30 PM', createdAt: '2026-11-27' },
+  ]);
+
+  // Documents Queue
+  const [docs, setDocs] = useState([
+    { id: 101, teacherId: 3, teacherName: 'Rajesh Verma', city: 'Kanpur', docType: 'GovernmentID (Aadhaar)', docUrl: 'https://storage.tutorsetu.in/docs/aadhaar_rajesh.pdf', status: 'Pending', uploadedAt: '2026-11-26' },
+    { id: 102, teacherId: 4, teacherName: 'Priya Mishra', city: 'Kanpur', docType: 'Qualification (B.Ed/CTET)', docUrl: 'https://storage.tutorsetu.in/docs/degree_priya.pdf', status: 'Pending', uploadedAt: '2026-11-27' },
+    { id: 103, teacherId: 5, teacherName: 'Vikram Tiwari', city: 'Lucknow', docType: 'Police Background Verification', docUrl: 'https://storage.tutorsetu.in/docs/pcc_vikram.pdf', status: 'Pending', uploadedAt: '2026-11-27' },
+  ]);
+
+  // Users Management
+  const [users, setUsers] = useState([
+    { id: 1, mobileNumber: '9811122233', fullName: 'Aarav Gupta', role: 'Student', city: 'Kanpur', isSuspended: false, createdAt: '2026-11-20' },
+    { id: 2, mobileNumber: '9876543210', fullName: 'Ananya Sharma', role: 'Teacher', city: 'Kanpur', isSuspended: false, createdAt: '2026-11-18' },
+    { id: 3, mobileNumber: '9822233445', fullName: 'Rajesh Verma', role: 'Teacher', city: 'Kanpur', isSuspended: false, createdAt: '2026-11-19' },
+    { id: 4, mobileNumber: '9833344556', fullName: 'Priya Mishra', role: 'Teacher', city: 'Kanpur', isSuspended: false, createdAt: '2026-11-21' },
+  ]);
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('');
+
+  // Payouts
+  const [payouts, setPayouts] = useState([
+    { id: 501, teacherId: 2, teacherName: 'Ananya Sharma', amount: 4500, status: 'Requested', bankUpi: 'ananya@oksbi', requestedAt: '2026-11-27' },
+    { id: 502, teacherId: 3, teacherName: 'Rajesh Verma', amount: 6200, status: 'Requested', bankUpi: 'rajesh@okhdfcbank', requestedAt: '2026-11-26' },
+  ]);
+
+  // Complaints & Replacements
+  const [complaints, setComplaints] = useState([
+    { id: 1, studentId: 1, studentName: 'Aarav Gupta', teacherId: 4, teacherName: 'Priya Mishra', reason: 'Tutor relocated to another city; need a replacement for Class 10 Maths.', requestedNewSubject: 'Mathematics', status: 'Pending', requestedAt: '2026-11-27' },
+  ]);
+
+  // Promo Codes
+  const [promos, setPromos] = useState([
+    { id: 1, code: 'SETU100', discountPercent: 20, maxDiscount: 100, validUntil: '2026-12-31', isActive: true },
+    { id: 2, code: 'FIRSTDEMO', discountPercent: 50, maxDiscount: 250, validUntil: '2026-12-31', isActive: true },
+  ]);
+
+  // Batches Monitor
+  const [batches, setBatches] = useState([
+    { id: 1, title: 'Class 10 CBSE Maths Mastery', teacherName: 'Ananya Sharma', schedule: 'Mon-Wed-Fri 6:30 PM', enrolledCount: 24, maxStudents: 40, isLiveNow: true, currentSessionTitle: 'Quadratic Equations Live', youtubeUnlistedUrl: 'https://youtube.com/watch?v=dQw4w9WgXcQ' },
+    { id: 2, title: 'Class 12 Physics & JEE Foundation', teacherName: 'Rajesh Verma', schedule: 'Tue-Thu-Sat 7:00 PM', enrolledCount: 18, maxStudents: 35, isLiveNow: false, currentSessionTitle: 'Electrostatics & Gauss Law', youtubeUnlistedUrl: 'https://youtube.com/watch?v=dQw4w9WgXcQ' },
+  ]);
+
+  // Audit Logs
+  const [auditLogs, setAuditLogs] = useState([
+    { id: 901, adminUser: 'SuperAdmin', actionType: 'DOCUMENT_APPROVED', entityName: 'TeacherDocuments', entityId: 101, changeDetails: 'Approved Government ID for Rajesh Verma', ipAddress: '103.117.180.196', createdAt: '2026-11-27 15:40:00' },
+    { id: 902, adminUser: 'SuperAdmin', actionType: 'PAYOUT_SETTLED', entityName: 'TeacherPayouts', entityId: 499, changeDetails: 'Settled ₹3,800 to ananya@oksbi via UTR 202611270001', ipAddress: '103.117.180.196', createdAt: '2026-11-27 16:10:00' },
+  ]);
+
+  // Modals state
+  const [activeModal, setActiveModal] = useState(null); // 'assign' | 'docReview' | 'userStatus' | 'settlePayout' | 'addPromo' | 'resolveComplaint'
+  const [modalData, setModalData] = useState({});
+
+  const showNotification = (msg) => {
+    setAlertMsg(msg);
+    setTimeout(() => setAlertMsg(''), 4000);
+  };
+
+  // Initial Fetch
+  useEffect(() => {
+    fetchOverview();
+    fetchSettings();
+    fetchCatalogAndPlans();
+    fetchContentModeration();
+  }, []);
+
+  const fetchContentModeration = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/content-moderation`);
+      if (res.ok) {
+        const data = await res.json();
+        setModeration(data);
+      }
+    } catch (_) {}
+  };
+
+  const handleToggleContent = async (itemType, id) => {
+    try {
+      await fetch(`${API_BASE}/content/${itemType}/${id}/toggle`, { method: 'POST' });
+    } catch (_) {}
+    if (itemType === 'Comment') {
+      setModeration((prev) => ({ ...prev, comments: prev.comments.filter((c) => c.id !== id) }));
+      showNotification(`Spam comment #${id} deleted.`);
+    } else if (itemType === 'Batch') {
+      setModeration((prev) => ({ ...prev, batches: prev.batches.map((b) => (b.id === id ? { ...b, isActive: !b.isActive } : b)) }));
+      showNotification(`Batch #${id} visibility updated.`);
+    } else if (itemType === 'StudyMaterial') {
+      setModeration((prev) => ({ ...prev, studyMaterials: prev.studyMaterials.map((m) => (m.id === id ? { ...m, isActive: !m.isActive } : m)) }));
+      showNotification(`Study Material #${id} visibility updated.`);
+    } else if (itemType === 'MockTest') {
+      setModeration((prev) => ({ ...prev, mockTests: prev.mockTests.map((t) => (t.id === id ? { ...t, isActive: !t.isActive } : t)) }));
+      showNotification(`Mock Test #${id} visibility updated.`);
+    }
+  };
+
+  const handleDeleteCategory = async (id) => {
+    try {
+      await fetch(`${API_BASE}/categories/${id}`, { method: 'DELETE' });
+    } catch (_) {}
+    setCatalogCats((prev) => prev.filter((c) => c.id !== id));
+    showNotification(`Category #${id} removed.`);
+  };
+
+  const handleDeletePlan = async (id) => {
+    try {
+      await fetch(`${API_BASE}/premium-plans/${id}`, { method: 'DELETE' });
+    } catch (_) {}
+    setPremiumPlans((prev) => prev.filter((p) => p.id !== id));
+    showNotification(`Plan #${id} deleted.`);
+  };
+
+  const handleVerifyBadges = async (teacherId, badges) => {
+    try {
+      await fetch(`${API_BASE}/teachers/${teacherId}/verify-badges`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(badges),
+      });
+    } catch (_) {}
+    setUsers((prev) => prev.map((u) => (u.id === teacherId ? { ...u, verificationBadges: badges } : u)));
+    showNotification(`4-Level Trust Badges updated for Teacher #${teacherId}!`);
+    setActiveModal(null);
+  };
+
+  const fetchCatalogAndPlans = async () => {
+    try {
+      const [cRes, pRes] = await Promise.all([
+        fetch(`${API_BASE}/catalog-categories`),
+        fetch(`${API_BASE}/premium-plans`),
+      ]);
+      if (cRes.ok) {
+        const cData = await cRes.json();
+        if (Array.isArray(cData) && cData.length > 0) setCatalogCats(cData);
+      }
+      if (pRes.ok) {
+        const pData = await pRes.json();
+        if (Array.isArray(pData) && pData.length > 0) setPremiumPlans(pData);
+      }
+    } catch (_) {}
+  };
+
+  const handleAddCategory = async (e) => {
+    e.preventDefault();
+    if (!newCat.subName.trim()) return;
+    let created = { id: Date.now(), ...newCat, isActive: true };
+    try {
+      const res = await fetch(`${API_BASE}/catalog-categories`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...newCat, sortOrder: catalogCats.length + 1, isActive: true }),
+      });
+      if (res.ok) created = await res.json();
+    } catch (_) {}
+    setCatalogCats((prev) => [...prev, created]);
+    setNewCat({ parentName: 'One-Day Exams', subName: '', subjectsCsv: '' });
+    showNotification(`Category "${created.subName}" added!`);
+  };
+
+  const handleToggleCategory = async (cat) => {
+    const updated = { ...cat, isActive: !cat.isActive };
+    try {
+      await fetch(`${API_BASE}/catalog-categories/${cat.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated),
+      });
+    } catch (_) {}
+    setCatalogCats((prev) => prev.map((c) => (c.id === cat.id ? updated : c)));
+  };
+
+  const handleAddPremiumPlan = async (e) => {
+    e.preventDefault();
+    if (!newPlan.planName.trim()) return;
+    let created = { id: Date.now(), ...newPlan, isActive: true };
+    try {
+      const res = await fetch(`${API_BASE}/premium-plans`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...newPlan, durationMonths: Number(newPlan.durationMonths), price: Number(newPlan.price), isActive: true }),
+      });
+      if (res.ok) created = await res.json();
+    } catch (_) {}
+    setPremiumPlans((prev) => [...prev, created]);
+    setNewPlan({ planName: '', durationMonths: 1, price: 199, allowsUnlimitedTeacherChat: true, featuresSummary: '' });
+    showNotification(`Premium Plan "${created.planName}" saved!`);
+  };
+
+  const fetchOverview = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/overview`);
+      if (res.ok) {
+        const data = await res.json();
+        setOverview((prev) => ({ ...prev, ...data }));
+      }
+    } catch (_) {}
+  };
+
+  const fetchSettings = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/settings`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data && Object.keys(data).length > 0) {
+          setPlatformSettings((prev) => ({ ...prev, ...data }));
+        }
+      }
+    } catch (_) {}
+  };
+
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    try {
+      await fetch(`${API_BASE}/settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settings: platformSettings }),
+      });
+    } catch (_) {}
+    setAuditLogs((prev) => [
+      {
+        id: Date.now(),
+        adminUser: adminRole,
+        actionType: 'PLATFORM_SETTINGS_UPDATED',
+        entityName: 'PlatformSettings',
+        entityId: 0,
+        changeDetails: `Commission ${platformSettings.default_commission_pct}% • Replacement ${platformSettings.replacement_guarantee_days} days`,
+        ipAddress: '127.0.0.1',
+        createdAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+      },
+      ...prev,
+    ]);
+    showNotification('Platform configuration saved!');
+  };
+
+  const handleRoleChange = (nextRole) => {
+    setAdminRole(nextRole);
+    const allowed = ROLE_TABS[nextRole] || ['overview'];
+    if (!allowed.includes(tab)) {
+      setTab(allowed[0]);
+    }
+    showNotification(`Switched Admin Role to ${nextRole}`);
+  };
+
+  const handleDocReview = async (docId, decision, reason = 'Verified according to TutorSetu Trust Guidelines') => {
+    try {
+      await fetch(`${API_BASE}/documents-queue/${docId}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, reason }),
+      });
+    } catch (_) {}
+    setDocs((prev) => prev.map((d) => (d.id === docId ? { ...d, status: decision } : d)));
+    setAuditLogs((prev) => [
+      {
+        id: Date.now(),
+        adminUser: 'SuperAdmin',
+        actionType: `DOCUMENT_${decision.toUpperCase()}`,
+        entityName: 'TeacherDocuments',
+        entityId: docId,
+        changeDetails: `${decision} document with reason: ${reason}`,
+        ipAddress: '127.0.0.1',
+        createdAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+      },
+      ...prev,
+    ]);
+    showNotification(`Document #${docId} marked as ${decision}!`);
+    setActiveModal(null);
+  };
+
+  const handleSettlePayout = async (payoutId, txRef, notes) => {
+    try {
+      await fetch(`${API_BASE}/payouts/${payoutId}/settle`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transactionRef: txRef, notes }),
+      });
+    } catch (_) {}
+    setPayouts((prev) => prev.map((p) => (p.id === payoutId ? { ...p, status: 'Settled' } : p)));
+    setAuditLogs((prev) => [
+      {
+        id: Date.now(),
+        adminUser: 'SuperAdmin',
+        actionType: 'PAYOUT_SETTLED',
+        entityName: 'TeacherPayouts',
+        entityId: payoutId,
+        changeDetails: `Settled with Ref: ${txRef} • ${notes}`,
+        ipAddress: '127.0.0.1',
+        createdAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+      },
+      ...prev,
+    ]);
+    showNotification(`Payout #${payoutId} settled successfully!`);
+    setActiveModal(null);
+  };
+
+  const handleToggleUserStatus = async (userId, currentSuspended, reason) => {
+    const newStatus = !currentSuspended;
+    try {
+      await fetch(`${API_BASE}/users/${userId}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isSuspended: newStatus, reason }),
+      });
+    } catch (_) {}
+    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, isSuspended: newStatus } : u)));
+    setAuditLogs((prev) => [
+      {
+        id: Date.now(),
+        adminUser: 'SuperAdmin',
+        actionType: newStatus ? 'USER_SUSPENDED' : 'USER_REACTIVATED',
+        entityName: 'Users',
+        entityId: userId,
+        changeDetails: `${newStatus ? 'Suspended' : 'Reactivated'} user. Reason: ${reason}`,
+        ipAddress: '127.0.0.1',
+        createdAt: new Date().toISOString().replace('T', ' ').substring(0, 19),
+      },
+      ...prev,
+    ]);
+    showNotification(`User #${userId} is now ${newStatus ? 'Suspended' : 'Active'}!`);
+    setActiveModal(null);
+  };
+
+  const handleAssignTutor = async (reqId, teacherId) => {
+    try {
+      await fetch(`${API_BASE}/unmatched-requirements/${reqId}/assign?teacherId=${teacherId}`, { method: 'POST' });
+    } catch (_) {}
+    setUnmatched((prev) => prev.filter((r) => r.id !== reqId));
+    showNotification(`Tutor #${teacherId} successfully matched to Requirement #${reqId}!`);
+    setActiveModal(null);
+  };
+
+  const handleAddPromo = async (promoData) => {
+    try {
+      await fetch(`${API_BASE}/promo-codes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(promoData),
+      });
+    } catch (_) {}
+    setPromos((prev) => [...prev, { ...promoData, id: Date.now(), isActive: true }]);
+    showNotification(`Promo Code ${promoData.code} created successfully!`);
+    setActiveModal(null);
+  };
+
+  const handleResolveComplaint = async (complaintId, decision, notes) => {
+    try {
+      await fetch(`${API_BASE}/complaints/${complaintId}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, resolutionNotes: notes }),
+      });
+    } catch (_) {}
+    setComplaints((prev) => prev.map((c) => (c.id === complaintId ? { ...c, status: decision } : c)));
+    showNotification(`Complaint #${complaintId} marked as ${decision}!`);
+    setActiveModal(null);
+  };
+
+  const filteredUsers = users.filter((u) => {
+    const matchesSearch = u.fullName.toLowerCase().includes(userSearch.toLowerCase()) || u.mobileNumber.includes(userSearch) || u.city.toLowerCase().includes(userSearch.toLowerCase());
+    const matchesRole = !userRoleFilter || u.role === userRoleFilter;
+    return matchesSearch && matchesRole;
+  });
+
+  return (
+    <div className="layout">
+      {/* Sidebar Navigation */}
+      <aside className="sidebar">
+        <div className="brand">
+          <img src="./logo.jpeg" alt="TutorSetu Logo" onError={(e) => { e.target.src = '/logo.jpeg'; }} />
+          <div>
+            <h2>TutorSetu India</h2>
+            <span>{adminRole.toUpperCase()} CONSOLE</span>
+          </div>
+        </div>
+        {ROLE_TABS[adminRole].includes('overview') && (
+          <button className={`nav-btn ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>📊 Overview & Analytics</button>
+        )}
+        {ROLE_TABS[adminRole].includes('categories') && (
+          <button className={`nav-btn ${tab === 'categories' ? 'active' : ''}`} onClick={() => setTab('categories')}>📚 Categories & Exams</button>
+        )}
+        {ROLE_TABS[adminRole].includes('plans') && (
+          <button className={`nav-btn ${tab === 'plans' ? 'active' : ''}`} onClick={() => setTab('plans')}>💎 Premium Plans</button>
+        )}
+        {ROLE_TABS[adminRole].includes('moderation') && (
+          <button className={`nav-btn ${tab === 'moderation' ? 'active' : ''}`} onClick={() => setTab('moderation')}>🧹 Content Moderation</button>
+        )}
+        {ROLE_TABS[adminRole].includes('unmatched') && (
+          <button className={`nav-btn ${tab === 'unmatched' ? 'active' : ''}`} onClick={() => setTab('unmatched')}>🎯 Unmatched Demand</button>
+        )}
+        {ROLE_TABS[adminRole].includes('docs') && (
+          <button className={`nav-btn ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>📋 Document Verification ({docs.filter(d => d.status === 'Pending').length})</button>
+        )}
+        {ROLE_TABS[adminRole].includes('users') && (
+          <button className={`nav-btn ${tab === 'users' ? 'active' : ''}`} onClick={() => setTab('users')}>👥 Users Management</button>
+        )}
+        {ROLE_TABS[adminRole].includes('payouts') && (
+          <button className={`nav-btn ${tab === 'payouts' ? 'active' : ''}`} onClick={() => setTab('payouts')}>💰 Payouts & {platformSettings.default_commission_pct}% Fee</button>
+        )}
+        {ROLE_TABS[adminRole].includes('complaints') && (
+          <button className={`nav-btn ${tab === 'complaints' ? 'active' : ''}`} onClick={() => setTab('complaints')}>🛡️ 14-Day Guarantees</button>
+        )}
+        {ROLE_TABS[adminRole].includes('promos') && (
+          <button className={`nav-btn ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>🎟️ Promo Codes</button>
+        )}
+        {ROLE_TABS[adminRole].includes('batches') && (
+          <button className={`nav-btn ${tab === 'batches' ? 'active' : ''}`} onClick={() => setTab('batches')}>📺 Batches & YouTube Live</button>
+        )}
+        {ROLE_TABS[adminRole].includes('audit') && (
+          <button className={`nav-btn ${tab === 'audit' ? 'active' : ''}`} onClick={() => setTab('audit')}>🔒 Audit Logs</button>
+        )}
+        {ROLE_TABS[adminRole].includes('settings') && (
+          <button className={`nav-btn ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>⚙️ Platform Settings</button>
+        )}
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="main">
+        <div className="topbar">
+          <h1>Admin Operations Console</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {alertMsg && <span className="badge badge-green" style={{ padding: '6px 14px', fontSize: '13px' }}>{alertMsg}</span>}
+            <select
+              value={adminRole}
+              onChange={(e) => handleRoleChange(e.target.value)}
+              className="role-pill"
+              title="Role-Based Admin Permission Guard"
+            >
+              <option value="SuperAdmin">Role: SuperAdmin</option>
+              <option value="DocReviewer">Role: DocReviewer</option>
+              <option value="FinanceAdmin">Role: FinanceAdmin</option>
+            </select>
+            <span className="badge">API: {API_BASE.replace('http://', '')}</span>
+          </div>
+        </div>
+
+        {/* Tab 1: Overview & Revenue */}
+        {tab === 'overview' && (
+          <>
+            <div className="kpi-grid">
+              <div className="kpi-card"><div className="kpi-label">Total Registered Students</div><div className="kpi-val">{overview.totalStudents?.toLocaleString() || '1,240'}</div></div>
+              <div className="kpi-card green"><div className="kpi-label">4-Level Verified Teachers</div><div className="kpi-val">{overview.verifiedTeachers || '318'}</div></div>
+              <div className="kpi-card orange"><div className="kpi-label">Active Tuitions in Progress</div><div className="kpi-val">{overview.activeConnections || '412'}</div></div>
+              <div className="kpi-card orange"><div className="kpi-label">Monthly Platform Commission</div><div className="kpi-val">₹{(overview.platformCommission ?? overview.platformCommissionMonthly ?? 82400).toLocaleString()}</div></div>
+            </div>
+
+            {/* Visual Analytics Charts */}
+            <div className="charts-grid">
+              {/* Chart 1: City-wise Demand vs Supply */}
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>City-wise Demand vs Supply</h3>
+                  <span className="badge badge-blue">Students vs Tutors</span>
+                </div>
+                {(overview.cityAnalytics || [
+                  { city: 'Kanpur', studentDemand: 25, teacherSupply: 18 },
+                  { city: 'Lucknow', studentDemand: 19, teacherSupply: 14 },
+                  { city: 'Varanasi', studentDemand: 12, teacherSupply: 8 },
+                  { city: 'Prayagraj', studentDemand: 9, teacherSupply: 6 },
+                ]).map((c, idx) => (
+                  <div key={idx} className="chart-bar-row">
+                    <div className="chart-bar-label">{c.city}</div>
+                    <div className="chart-bar-track">
+                      <div className="chart-bar-fill" style={{ width: `${Math.min(100, (c.studentDemand || 1) * 3.5)}%`, background: '#0a1f5c' }} title={`Demand: ${c.studentDemand}`} />
+                    </div>
+                    <div className="chart-bar-track">
+                      <div className="chart-bar-fill" style={{ width: `${Math.min(100, (c.teacherSupply || 1) * 3.5)}%`, background: '#ff6b00' }} title={`Supply: ${c.teacherSupply}`} />
+                    </div>
+                    <span style={{ fontSize: '11px', fontWeight: 700, width: '54px', textAlign: 'right' }}>{c.studentDemand}/{c.teacherSupply}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Chart 2: Subject Demand */}
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>Subject Demand Breakdown</h3>
+                  <span className="badge">Top Subjects</span>
+                </div>
+                {(overview.subjectAnalytics || [
+                  { subject: 'Mathematics', studentDemand: 32 },
+                  { subject: 'Physics', studentDemand: 24 },
+                  { subject: 'Chemistry', studentDemand: 19 },
+                  { subject: 'Biology (NEET)', studentDemand: 15 },
+                ]).map((s, idx) => (
+                  <div key={idx} className="chart-bar-row">
+                    <div className="chart-bar-label">{s.subject}</div>
+                    <div className="chart-bar-track">
+                      <div className="chart-bar-fill" style={{ width: `${Math.min(100, (s.studentDemand || 1) * 2.8)}%`, background: 'linear-gradient(90deg, #0a1f5c, #ff6b00)' }} />
+                    </div>
+                    <span style={{ fontSize: '11px', fontWeight: 700, width: '40px', textAlign: 'right' }}>{s.studentDemand}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Chart 3: Lead Conversion Rate (SVG Ring) */}
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>Lead Conversion Rate</h3>
+                  <span className="badge badge-green">Demo → Active</span>
+                </div>
+                {(() => {
+                  const rate = Number(overview.leadConversionRate ?? 64.5);
+                  const circumference = 2 * Math.PI * 42;
+                  const dashOffset = circumference * (1 - Math.min(100, rate) / 100);
+                  return (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '20px', padding: '6px 0' }}>
+                      <svg width="110" height="110" viewBox="0 0 110 110">
+                        <circle cx="55" cy="55" r="42" fill="none" stroke="#eef2f9" strokeWidth="12" />
+                        <circle
+                          cx="55" cy="55" r="42" fill="none" stroke="#ff6b00" strokeWidth="12"
+                          strokeDasharray={circumference} strokeDashoffset={dashOffset}
+                          strokeLinecap="round" transform="rotate(-90 55 55)"
+                        />
+                        <text x="55" y="60" textAnchor="middle" fontSize="18" fontWeight="800" fill="#0a1f5c">{rate}%</text>
+                      </svg>
+                      <div style={{ fontSize: '13px', color: '#5a657d', lineHeight: 1.6 }}>
+                        <div><strong style={{ color: '#0a1f5c' }}>60%+ Target Met</strong></div>
+                        <div>Free Demos converted to paid monthly 1-on-1 tuitions or live batches.</div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Chart 4: Monthly Revenue vs Commission (SVG Bars) */}
+              <div className="panel">
+                <div className="panel-header">
+                  <h3>Monthly Revenue vs Commission</h3>
+                  <span className="badge badge-green">{platformSettings.default_commission_pct}% Commission</span>
+                </div>
+                {(() => {
+                  const trend = overview.monthlyRevenueTrend || [
+                    { month: 'Jul', revenue: 42000, commission: 4200 },
+                    { month: 'Aug', revenue: 58000, commission: 5800 },
+                    { month: 'Sep', revenue: 71000, commission: 7100 },
+                    { month: 'Oct', revenue: 84000, commission: 8400 },
+                    { month: 'Nov', revenue: 96000, commission: 9600 },
+                  ];
+                  const maxRev = Math.max(...trend.map((t) => t.revenue || 1), 1);
+                  return (
+                    <svg width="100%" height="130" viewBox="0 0 320 130">
+                      {trend.map((item, idx) => {
+                        const x = 18 + idx * 60;
+                        const revH = Math.max(12, ((item.revenue || 0) / maxRev) * 84);
+                        const comH = Math.max(6, ((item.commission || 0) / maxRev) * 84);
+                        return (
+                          <g key={item.month}>
+                            <rect x={x} y={102 - revH} width="20" height={revH} rx="4" fill="#0a1f5c" />
+                            <rect x={x + 22} y={102 - comH} width="14" height={comH} rx="4" fill="#ff6b00" />
+                            <text x={x + 18} y="120" textAnchor="middle" fontSize="11" fill="#5a657d">{item.month}</text>
+                          </g>
+                        );
+                      })}
+                    </svg>
+                  );
+                })()}
+              </div>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>City & Subject Demand vs Supply Heatmap</h3>
+                <span className="badge badge-blue">Live Intelligence</span>
+              </div>
+              <table>
+                <thead>
+                  <tr><th>City</th><th>Locality</th><th>Subject & Class</th><th>Open Demand</th><th>Verified Tutors</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  {(overview.demandSupplyBreakdown || []).map((row, i) => (
+                    <tr key={i}>
+                      <td><strong>{row.city}</strong></td>
+                      <td>{row.locality}</td>
+                      <td>{row.subject}</td>
+                      <td><span className="badge badge-red">{row.openDemand} Students</span></td>
+                      <td><span className="badge badge-green">{row.verifiedTutors} Tutors</span></td>
+                      <td>
+                        <button className="btn btn-orange" onClick={() => { setTab('unmatched'); showNotification(`Viewing open demand for ${row.subject}`); }}>
+                          Match Tutors
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {/* Tab: Categories & Exams Control */}
+        {tab === 'categories' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Exam Categories, Sub-Categories & Subjects Control</h3>
+              <span className="badge badge-green">{catalogCats.length} Tracks</span>
+            </div>
+            <form onSubmit={handleAddCategory} className="filter-bar" style={{ marginBottom: '16px' }}>
+              <select className="input-control" value={newCat.parentName} onChange={(e) => setNewCat({ ...newCat, parentName: e.target.value })}>
+                <option value="Class 1-12">Class 1-12</option>
+                <option value="JEE">JEE</option>
+                <option value="NEET">NEET</option>
+                <option value="UPSC">UPSC</option>
+                <option value="One-Day Exams">One-Day Exams</option>
+              </select>
+              <input className="input-control" placeholder="Sub-Category (e.g., SSC CGL, Class 10)" value={newCat.subName} onChange={(e) => setNewCat({ ...newCat, subName: e.target.value })} />
+              <input className="input-control" style={{ minWidth: '240px' }} placeholder="Subjects CSV (e.g., Maths, Reasoning)" value={newCat.subjectsCsv} onChange={(e) => setNewCat({ ...newCat, subjectsCsv: e.target.value })} />
+              <button type="submit" className="btn btn-orange">+ Add Category</button>
+            </form>
+            <table>
+              <thead>
+                <tr><th>Parent</th><th>Sub-Category</th><th>Subjects</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {catalogCats.map((c) => (
+                  <tr key={c.id}>
+                    <td><strong>{c.parentName}</strong></td>
+                    <td>{c.subName}</td>
+                    <td><small>{c.subjectsCsv}</small></td>
+                    <td><span className={`badge ${c.isActive ? 'badge-green' : 'badge-red'}`}>{c.isActive ? 'Active' : 'Hidden'}</span></td>
+                    <td>
+                      <button type="button" className="btn btn-outline" style={{ marginRight: '6px' }} onClick={() => handleToggleCategory(c)}>{c.isActive ? 'Disable' : 'Enable'}</button>
+                      <button type="button" className="btn btn-reject" onClick={() => handleDeleteCategory(c.id)}>Delete</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab: Student & Teacher Premium Plans */}
+        {tab === 'plans' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Student & Teacher Premium Plans Manager</h3>
+              <span className="badge badge-blue">Live Pricing & Chat Unlock</span>
+            </div>
+            <form onSubmit={handleAddPremiumPlan} className="filter-bar" style={{ marginBottom: '16px' }}>
+              <select className="input-control" value={newPlan.targetRole} onChange={(e) => setNewPlan({ ...newPlan, targetRole: e.target.value })}>
+                <option value="Student">Student Plan</option>
+                <option value="Teacher">Teacher Plan</option>
+              </select>
+              <input className="input-control" placeholder="Plan Name (e.g., Scholar 3-Month)" value={newPlan.planName} onChange={(e) => setNewPlan({ ...newPlan, planName: e.target.value })} />
+              <input className="input-control" type="number" min="1" style={{ width: '90px' }} placeholder="Months" value={newPlan.durationMonths} onChange={(e) => setNewPlan({ ...newPlan, durationMonths: e.target.value })} />
+              <input className="input-control" type="number" min="0" style={{ width: '95px' }} placeholder="Price ₹" value={newPlan.price} onChange={(e) => setNewPlan({ ...newPlan, price: e.target.value })} />
+              <input className="input-control" style={{ minWidth: '200px' }} placeholder="Features Summary" value={newPlan.featuresSummary} onChange={(e) => setNewPlan({ ...newPlan, featuresSummary: e.target.value })} />
+              <label style={{ fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <input type="checkbox" checked={newPlan.allowsUnlimitedTeacherChat} onChange={(e) => setNewPlan({ ...newPlan, allowsUnlimitedTeacherChat: e.target.checked })} />
+                Unlimited Chat
+              </label>
+              <button type="submit" className="btn btn-orange">+ Create Plan</button>
+            </form>
+            <table>
+              <thead>
+                <tr><th>Role</th><th>Plan Name</th><th>Duration</th><th>Price</th><th>Unlimited Chat</th><th>Features</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {premiumPlans.map((p) => (
+                  <tr key={p.id}>
+                    <td><span className={`badge ${p.targetRole === 'Teacher' ? 'badge-green' : 'badge-blue'}`}>{p.targetRole || 'Student'}</span></td>
+                    <td><strong>{p.planName}</strong></td>
+                    <td>{p.durationMonths} Mo</td>
+                    <td>₹{p.price}</td>
+                    <td><span className={`badge ${p.allowsUnlimitedTeacherChat ? 'badge-green' : ''}`}>{p.allowsUnlimitedTeacherChat ? 'Yes ✓' : 'No'}</span></td>
+                    <td><small>{p.featuresSummary}</small></td>
+                    <td><button type="button" className="btn btn-reject" onClick={() => handleDeletePlan(p.id)}>Delete</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab: Content Moderation */}
+        {tab === 'moderation' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Content & Live Batches Moderation</h3>
+              <div className="filter-bar" style={{ marginBottom: 0 }}>
+                <button className={`btn ${modSubTab === 'batches' ? 'btn-orange' : 'btn-outline'}`} onClick={() => setModSubTab('batches')}>Batches ({moderation.batches?.length || 0})</button>
+                <button className={`btn ${modSubTab === 'notes' ? 'btn-orange' : 'btn-outline'}`} onClick={() => setModSubTab('notes')}>Notes & PYQs ({moderation.studyMaterials?.length || 0})</button>
+                <button className={`btn ${modSubTab === 'tests' ? 'btn-orange' : 'btn-outline'}`} onClick={() => setModSubTab('tests')}>Mock Tests ({moderation.mockTests?.length || 0})</button>
+                <button className={`btn ${modSubTab === 'comments' ? 'btn-orange' : 'btn-outline'}`} onClick={() => setModSubTab('comments')}>Comments ({moderation.comments?.length || 0})</button>
+              </div>
+            </div>
+            {modSubTab === 'batches' && (
+              <table>
+                <thead><tr><th>ID</th><th>Batch Title</th><th>Teacher</th><th>Subject / Class</th><th>Fee</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  {(moderation.batches || []).map((b) => (
+                    <tr key={b.id}>
+                      <td>#{b.id}</td><td><strong>{b.title}</strong></td><td>{b.teacherName}</td><td>{b.subject} ({b.classGrade})</td><td>₹{b.monthlyFee}</td>
+                      <td><span className={`badge ${b.isActive ? 'badge-green' : 'badge-red'}`}>{b.isActive ? 'Active' : 'Hidden'}</span></td>
+                      <td><button className="btn btn-outline" onClick={() => handleToggleContent('Batch', b.id)}>{b.isActive ? 'Hide' : 'Activate'}</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {modSubTab === 'notes' && (
+              <table>
+                <thead><tr><th>ID</th><th>Title</th><th>Subject / Class</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  {(moderation.studyMaterials || []).map((m) => (
+                    <tr key={m.id}>
+                      <td>#{m.id}</td><td><strong>{m.title}</strong></td><td>{m.subject} ({m.classGrade})</td><td>{m.price ? `₹${m.price}` : 'FREE'}</td>
+                      <td><span className={`badge ${m.isActive !== false ? 'badge-green' : 'badge-red'}`}>{m.isActive !== false ? 'Active' : 'Hidden'}</span></td>
+                      <td><button className="btn btn-outline" onClick={() => handleToggleContent('StudyMaterial', m.id)}>{m.isActive !== false ? 'Hide' : 'Activate'}</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {modSubTab === 'tests' && (
+              <table>
+                <thead><tr><th>ID</th><th>Test Title</th><th>Subject / Class</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  {(moderation.mockTests || []).map((t) => (
+                    <tr key={t.id}>
+                      <td>#{t.id}</td><td><strong>{t.title}</strong></td><td>{t.subject} ({t.classGrade})</td><td>{t.price ? `₹${t.price}` : 'FREE'}</td>
+                      <td><span className={`badge ${t.isActive !== false ? 'badge-green' : 'badge-red'}`}>{t.isActive !== false ? 'Active' : 'Hidden'}</span></td>
+                      <td><button className="btn btn-outline" onClick={() => handleToggleContent('MockTest', t.id)}>{t.isActive !== false ? 'Hide' : 'Activate'}</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {modSubTab === 'comments' && (
+              <table>
+                <thead><tr><th>ID</th><th>User</th><th>Item</th><th>Comment</th><th>Action</th></tr></thead>
+                <tbody>
+                  {(moderation.comments || []).map((c) => (
+                    <tr key={c.id}>
+                      <td>#{c.id}</td><td><strong>{c.userName}</strong></td><td>{c.itemType} #{c.itemId}</td><td>{c.commentText}</td>
+                      <td><button className="btn btn-reject" onClick={() => handleToggleContent('Comment', c.id)}>Delete Spam</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+        {/* Tab 2: Unmatched Requirements */}
+        {tab === 'unmatched' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Unmatched Student Requirements Queue</h3>
+              <span className="badge">{unmatched.length} Pending Matching</span>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Req ID</th><th>Student</th><th>Subject & Class</th><th>Location</th><th>Monthly Budget</th><th>Timing</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {unmatched.map((r) => (
+                  <tr key={r.id}>
+                    <td>#{r.id}</td>
+                    <td><strong>{r.studentName}</strong></td>
+                    <td>{r.subject} ({r.classGrade})</td>
+                    <td>{r.locality}, {r.city}</td>
+                    <td>₹{r.budgetMin} – ₹{r.budgetMax}</td>
+                    <td>{r.preferredTiming}</td>
+                    <td>
+                      <button className="btn btn-orange" onClick={() => { setActiveModal('assign'); setModalData(r); }}>
+                        Manually Assign Tutor
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 3: Document Verification Queue */}
+        {tab === 'docs' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Teacher Document Verification Queue (4-Level Badging)</h3>
+              <span className="badge badge-green">Audit Log Enforced</span>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Doc ID</th><th>Teacher Name</th><th>City</th><th>Document Type</th><th>File Link</th><th>Status</th><th>Decision</th></tr>
+              </thead>
+              <tbody>
+                {docs.map((d) => (
+                  <tr key={d.id}>
+                    <td>#{d.id}</td>
+                    <td><strong>{d.teacherName}</strong></td>
+                    <td>{d.city}</td>
+                    <td>{d.docType}</td>
+                    <td>
+                      <a href={d.docUrl} target="_blank" rel="noreferrer" style={{ color: '#0a1f5c', fontWeight: 600 }}>
+                        View Document ↗
+                      </a>
+                    </td>
+                    <td>
+                      <span className={`badge ${d.status === 'Approved' ? 'badge-green' : d.status === 'Rejected' ? 'badge-red' : ''}`}>
+                        {d.status}
+                      </span>
+                    </td>
+                    <td>
+                      {d.status === 'Pending' ? (
+                        <>
+                          <button className="btn btn-approve" onClick={() => handleDocReview(d.id, 'Approved')}>Approve</button>
+                          <button className="btn btn-reject" onClick={() => { setActiveModal('docReview'); setModalData(d); }}>Reject</button>
+                        </>
+                      ) : (
+                        <span style={{ fontSize: '12px', color: '#5a657d' }}>Processed</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 4: Users Management */}
+        {tab === 'users' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>User Management (Students & Teacher Partners)</h3>
+              <div className="filter-bar">
+                <input
+                  type="text"
+                  placeholder="Search by name, mobile, city..."
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  className="input-control"
+                  style={{ width: '240px' }}
+                />
+                <select value={userRoleFilter} onChange={(e) => setUserRoleFilter(e.target.value)} className="input-control">
+                  <option value="">All Roles</option>
+                  <option value="Student">Students</option>
+                  <option value="Teacher">Teachers</option>
+                </select>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr><th>User ID</th><th>Name</th><th>Role</th><th>Mobile</th><th>City</th><th>Tier / Badges</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {filteredUsers.map((u) => (
+                  <tr key={u.id}>
+                    <td>#{u.id}</td>
+                    <td><strong>{u.fullName}</strong></td>
+                    <td><span className={`badge ${u.role === 'Teacher' ? 'badge-green' : 'badge-blue'}`}>{u.role}</span></td>
+                    <td>{u.mobileNumber}</td>
+                    <td>{u.city}</td>
+                    <td>
+                      <small>{u.subscriptionTier || 'Free'}</small>
+                      {u.role === 'Teacher' && (
+                        <div style={{ fontSize: '11px', color: '#15803d', fontWeight: 600 }}>
+                          {u.verificationBadges?.idVerified ? 'ID✓ ' : 'ID✗ '}
+                          {u.verificationBadges?.qualificationVerified ? 'Qual✓ ' : 'Qual✗ '}
+                          {u.verificationBadges?.backgroundVerified ? 'BG✓' : 'BG✗'}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <span className={`badge ${u.isSuspended ? 'badge-red' : 'badge-green'}`}>
+                        {u.isSuspended ? 'Suspended' : 'Active'}
+                      </span>
+                    </td>
+                    <td>
+                      {u.role === 'Teacher' && (
+                        <button
+                          className="btn btn-outline"
+                          style={{ marginRight: '6px' }}
+                          onClick={() => {
+                            const b = u.verificationBadges || { mobileVerified: true, idVerified: false, qualificationVerified: false, backgroundVerified: false };
+                            setModalData({ ...u, ...b });
+                            setActiveModal('verifyBadges');
+                          }}
+                        >
+                          Verify Badges
+                        </button>
+                      )}
+                      <button
+                        className={`btn ${u.isSuspended ? 'btn-approve' : 'btn-reject'}`}
+                        onClick={() => { setActiveModal('userStatus'); setModalData(u); }}
+                      >
+                        {u.isSuspended ? 'Reactivate' : 'Suspend'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 5: Payouts & 10% Commission */}
+        {tab === 'payouts' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Teacher Payouts & 10% Platform Fee Reconciliation</h3>
+              <span className="badge badge-green">Zero Discrepancy Ledger</span>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Payout ID</th><th>Teacher</th><th>Amount</th><th>UPI / Bank ID</th><th>Date Requested</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {payouts.map((p) => (
+                  <tr key={p.id}>
+                    <td>#{p.id}</td>
+                    <td><strong>{p.teacherName}</strong></td>
+                    <td><strong>₹{p.amount.toLocaleString()}</strong></td>
+                    <td><code>{p.bankUpi}</code></td>
+                    <td>{p.requestedAt}</td>
+                    <td>
+                      <span className={`badge ${p.status === 'Settled' ? 'badge-green' : 'badge-red'}`}>{p.status}</span>
+                    </td>
+                    <td>
+                      {p.status === 'Requested' ? (
+                        <button className="btn btn-approve" onClick={() => { setActiveModal('settlePayout'); setModalData(p); }}>
+                          Settle IMPS/UPI
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: '12px', color: '#15803d', fontWeight: 600 }}>Settled ✓</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 6: 14-Day Replacement Guarantee */}
+        {tab === 'complaints' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>14-Day Zero-Question Replacement Guarantee Claims</h3>
+              <span className="badge badge-orange">{complaints.length} Tickets</span>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Ticket ID</th><th>Student</th><th>Current Tutor</th><th>Reason for Replacement</th><th>Subject</th><th>Status</th><th>Decision</th></tr>
+              </thead>
+              <tbody>
+                {complaints.map((c) => (
+                  <tr key={c.id}>
+                    <td>#{c.id}</td>
+                    <td><strong>{c.studentName}</strong></td>
+                    <td>{c.teacherName}</td>
+                    <td style={{ maxWidth: '280px' }}>{c.reason}</td>
+                    <td>{c.requestedNewSubject}</td>
+                    <td>
+                      <span className={`badge ${c.status === 'Approved' ? 'badge-green' : c.status === 'Rejected' ? 'badge-red' : ''}`}>{c.status}</span>
+                    </td>
+                    <td>
+                      {c.status === 'Pending' ? (
+                        <button className="btn btn-orange" onClick={() => { setActiveModal('resolveComplaint'); setModalData(c); }}>
+                          Resolve & Match New Tutor
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: '12px', color: '#5a657d' }}>Resolved</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 7: Promo Codes */}
+        {tab === 'promos' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Promotional Discount Codes</h3>
+              <button className="btn btn-orange" onClick={() => setActiveModal('addPromo')}>+ Create New Promo Code</button>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Promo Code</th><th>Discount %</th><th>Max Cap</th><th>Valid Until</th><th>Status</th></tr>
+              </thead>
+              <tbody>
+                {promos.map((p) => (
+                  <tr key={p.id}>
+                    <td><code><strong>{p.code}</strong></code></td>
+                    <td>{p.discountPercent}% OFF</td>
+                    <td>₹{p.maxDiscount}</td>
+                    <td>{p.validUntil}</td>
+                    <td><span className="badge badge-green">Active ✓</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 8: Batches & YouTube Live Monitor */}
+        {tab === 'batches' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Course Batches & YouTube Unlisted Live Streams Monitor</h3>
+              <span className="badge badge-red">● Live Broadcasts</span>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Batch Title</th><th>Mentor</th><th>Schedule</th><th>Enrolled</th><th>Current Session</th><th>Live Broadcast</th></tr>
+              </thead>
+              <tbody>
+                {batches.map((b) => (
+                  <tr key={b.id}>
+                    <td><strong>{b.title}</strong></td>
+                    <td>{b.teacherName}</td>
+                    <td>{b.schedule}</td>
+                    <td>{b.enrolledCount} / {b.maxStudents}</td>
+                    <td>{b.currentSessionTitle}</td>
+                    <td>
+                      {b.isLiveNow ? (
+                        <a href={b.youtubeUnlistedUrl} target="_blank" rel="noreferrer" className="badge badge-red" style={{ textDecoration: 'none' }}>
+                          🔴 LIVE NOW (Unlisted)
+                        </a>
+                      ) : (
+                        <span className="badge badge-blue">Scheduled</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 9: Immutable Audit Logs */}
+        {tab === 'audit' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Immutable Admin Audit Trail (Security & Compliance)</h3>
+              <span className="badge badge-blue">{auditLogs.length} Records</span>
+            </div>
+            <table>
+              <thead>
+                <tr><th>Log ID</th><th>Admin User</th><th>Action</th><th>Target Entity</th><th>Details</th><th>IP Address</th><th>Timestamp</th></tr>
+              </thead>
+              <tbody>
+                {auditLogs.map((log) => (
+                  <tr key={log.id}>
+                    <td>#{log.id}</td>
+                    <td><strong>{log.adminUser}</strong></td>
+                    <td><code>{log.actionType}</code></td>
+                    <td>{log.entityName} #{log.entityId}</td>
+                    <td>{log.changeDetails}</td>
+                    <td><small>{log.ipAddress}</small></td>
+                    <td><small>{log.createdAt}</small></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Tab 10: Platform Configuration / Settings */}
+        {tab === 'settings' && (
+          <div className="panel">
+            <div className="panel-header">
+              <h3>Platform Configuration & Marketplace Rules</h3>
+              <span className="badge badge-blue">SuperAdmin Only</span>
+            </div>
+            <form onSubmit={handleSaveSettings} className="settings-grid">
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>Active Subjects (Comma-Separated)</label>
+                <textarea
+                  rows="3"
+                  className="input-control"
+                  style={{ width: '100%' }}
+                  value={platformSettings.active_subjects || ''}
+                  onChange={(e) => setPlatformSettings({ ...platformSettings, active_subjects: e.target.value })}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>Active Classes & Competitive Tracks</label>
+                <textarea
+                  rows="3"
+                  className="input-control"
+                  style={{ width: '100%' }}
+                  value={platformSettings.active_classes || ''}
+                  onChange={(e) => setPlatformSettings({ ...platformSettings, active_classes: e.target.value })}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>Active Cities</label>
+                <input
+                  type="text"
+                  className="input-control"
+                  style={{ width: '100%' }}
+                  value={platformSettings.active_cities || ''}
+                  onChange={(e) => setPlatformSettings({ ...platformSettings, active_cities: e.target.value })}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>Default Platform Commission % (5–15%)</label>
+                <input
+                  type="number"
+                  min="5"
+                  max="15"
+                  className="input-control"
+                  style={{ width: '100%' }}
+                  value={platformSettings.default_commission_pct || '10'}
+                  onChange={(e) => setPlatformSettings({ ...platformSettings, default_commission_pct: e.target.value })}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>Replacement Guarantee Window (Days)</label>
+                <input
+                  type="number"
+                  min="7"
+                  max="30"
+                  className="input-control"
+                  style={{ width: '100%' }}
+                  value={platformSettings.replacement_guarantee_days || '14'}
+                  onChange={(e) => setPlatformSettings({ ...platformSettings, replacement_guarantee_days: e.target.value })}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>Student Referral Reward (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  className="input-control"
+                  style={{ width: '100%' }}
+                  value={platformSettings.student_referral_reward || '50'}
+                  onChange={(e) => setPlatformSettings({ ...platformSettings, student_referral_reward: e.target.value })}
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' }}>Teacher Referral Reward (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  className="input-control"
+                  style={{ width: '100%' }}
+                  value={platformSettings.teacher_referral_reward || '200'}
+                  onChange={(e) => setPlatformSettings({ ...platformSettings, teacher_referral_reward: e.target.value })}
+                />
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                <button type="submit" className="btn btn-orange" style={{ padding: '10px 22px' }}>Save Platform Settings</button>
+              </div>
+            </form>
+
+            <hr style={{ margin: '24px 0', border: 'none', borderTop: '1px solid #e2e8f0' }} />
+
+            {/* Exam Categories & Sub-Categories Manager */}
+            <div className="panel-header">
+              <h3>Exam Categories & Sub-Categories Manager</h3>
+              <span className="badge badge-green">{catalogCats.length} Active Tracks</span>
+            </div>
+            <form onSubmit={handleAddCategory} className="filter-bar" style={{ marginBottom: '16px' }}>
+              <select className="input-control" value={newCat.parentName} onChange={(e) => setNewCat({ ...newCat, parentName: e.target.value })}>
+                <option value="Class 1-12">Class 1-12</option>
+                <option value="JEE">JEE</option>
+                <option value="NEET">NEET</option>
+                <option value="UPSC">UPSC</option>
+                <option value="One-Day Exams">One-Day Exams</option>
+              </select>
+              <input className="input-control" placeholder="Sub-Category (e.g., SSC GD, Class 10)" value={newCat.subName} onChange={(e) => setNewCat({ ...newCat, subName: e.target.value })} />
+              <input className="input-control" style={{ minWidth: '240px' }} placeholder="Subjects CSV (e.g., Maths, Reasoning)" value={newCat.subjectsCsv} onChange={(e) => setNewCat({ ...newCat, subjectsCsv: e.target.value })} />
+              <button type="submit" className="btn btn-orange">+ Add Category</button>
+            </form>
+            <table style={{ marginBottom: '24px' }}>
+              <thead>
+                <tr><th>Parent</th><th>Sub-Category</th><th>Subjects</th><th>Status</th><th>Action</th></tr>
+              </thead>
+              <tbody>
+                {catalogCats.map((c) => (
+                  <tr key={c.id}>
+                    <td><strong>{c.parentName}</strong></td>
+                    <td>{c.subName}</td>
+                    <td><small>{c.subjectsCsv}</small></td>
+                    <td><span className={`badge ${c.isActive ? 'badge-green' : 'badge-red'}`}>{c.isActive ? 'Active' : 'Hidden'}</span></td>
+                    <td><button type="button" className="btn btn-outline" onClick={() => handleToggleCategory(c)}>{c.isActive ? 'Disable' : 'Enable'}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {/* Student Premium Plans Manager */}
+            <div className="panel-header">
+              <h3>Student App Premium Plans Manager</h3>
+              <span className="badge badge-blue">Unlocks Unlimited Teacher Chat</span>
+            </div>
+            <form onSubmit={handleAddPremiumPlan} className="filter-bar" style={{ marginBottom: '16px' }}>
+              <input className="input-control" placeholder="Plan Name (e.g., Scholar 6-Month)" value={newPlan.planName} onChange={(e) => setNewPlan({ ...newPlan, planName: e.target.value })} />
+              <input className="input-control" type="number" min="1" style={{ width: '110px' }} placeholder="Months" value={newPlan.durationMonths} onChange={(e) => setNewPlan({ ...newPlan, durationMonths: e.target.value })} />
+              <input className="input-control" type="number" min="0" style={{ width: '110px' }} placeholder="Price ₹" value={newPlan.price} onChange={(e) => setNewPlan({ ...newPlan, price: e.target.value })} />
+              <input className="input-control" style={{ minWidth: '220px' }} placeholder="Features Summary" value={newPlan.featuresSummary} onChange={(e) => setNewPlan({ ...newPlan, featuresSummary: e.target.value })} />
+              <label style={{ fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                <input type="checkbox" checked={newPlan.allowsUnlimitedTeacherChat} onChange={(e) => setNewPlan({ ...newPlan, allowsUnlimitedTeacherChat: e.target.checked })} />
+                Unlimited Chat
+              </label>
+              <button type="submit" className="btn btn-orange">+ Create Plan</button>
+            </form>
+            <table>
+              <thead>
+                <tr><th>Plan Name</th><th>Duration</th><th>Price</th><th>Unlimited Chat</th><th>Features</th></tr>
+              </thead>
+              <tbody>
+                {premiumPlans.map((p) => (
+                  <tr key={p.id}>
+                    <td><strong>{p.planName}</strong></td>
+                    <td>{p.durationMonths} Month(s)</td>
+                    <td>₹{p.price}</td>
+                    <td><span className={`badge ${p.allowsUnlimitedTeacherChat ? 'badge-green' : ''}`}>{p.allowsUnlimitedTeacherChat ? 'Yes ✓' : 'No'}</span></td>
+                    <td><small>{p.featuresSummary}</small></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* MODALS */}
+        {activeModal === 'verifyBadges' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>4-Level Trust Badges: {modalData.fullName}</h3>
+              <div className="modal-form">
+                <label><input type="checkbox" checked={!!modalData.mobileVerified} onChange={(e) => setModalData({ ...modalData, mobileVerified: e.target.checked })} /> Mobile Verified</label>
+                <label><input type="checkbox" checked={!!modalData.idVerified} onChange={(e) => setModalData({ ...modalData, idVerified: e.target.checked })} /> Government ID Verified</label>
+                <label><input type="checkbox" checked={!!modalData.qualificationVerified} onChange={(e) => setModalData({ ...modalData, qualificationVerified: e.target.checked })} /> Qualification Certificate Verified</label>
+                <label><input type="checkbox" checked={!!modalData.backgroundVerified} onChange={(e) => setModalData({ ...modalData, backgroundVerified: e.target.checked })} /> Background Check Verified</label>
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-approve" onClick={() => handleVerifyBadges(modalData.id, {
+                  mobileVerified: !!modalData.mobileVerified,
+                  idVerified: !!modalData.idVerified,
+                  qualificationVerified: !!modalData.qualificationVerified,
+                  backgroundVerified: !!modalData.backgroundVerified,
+                })}>Save Verification Badges</button>
+              </div>
+            </div>
+          </div>
+        )}
+        {activeModal === 'assign' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Assign Verified Tutor to Requirement #{modalData.id}</h3>
+              <p style={{ fontSize: '13px', color: '#5a657d', marginBottom: '12px' }}>
+                Student: <strong>{modalData.studentName}</strong> • Subject: {modalData.subject} ({modalData.classGrade})
+              </p>
+              <div className="modal-form">
+                <label style={{ fontSize: '12px', fontWeight: 600 }}>Select Verified Tutor:</label>
+                <select id="assignTutorSelect" className="input-control" defaultValue="2">
+                  <option value="2">Ananya Sharma (M.Sc., B.Ed. • ₹2,500/mo • 96% Match)</option>
+                  <option value="3">Rajesh Verma (B.Tech IIT Kanpur • ₹3,000/mo • 91% Match)</option>
+                  <option value="4">Priya Mishra (M.A., CTET • ₹1,800/mo • 86% Match)</option>
+                </select>
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-orange" onClick={() => {
+                  const select = document.getElementById('assignTutorSelect');
+                  handleAssignTutor(modalData.id, select.value);
+                }}>Confirm Matching</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'docReview' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Reject Document #{modalData.id}</h3>
+              <div className="modal-form">
+                <label style={{ fontSize: '12px', fontWeight: 600 }}>Rejection Reason (Sent to Teacher):</label>
+                <textarea
+                  id="docRejectReason"
+                  className="input-control"
+                  rows="3"
+                  defaultValue="Document blurry or expired. Please upload a clear original color scan."
+                />
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-reject" onClick={() => {
+                  const val = document.getElementById('docRejectReason').value;
+                  handleDocReview(modalData.id, 'Rejected', val);
+                }}>Confirm Rejection</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'userStatus' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>{modalData.isSuspended ? 'Reactivate' : 'Suspend'} User: {modalData.fullName}</h3>
+              <div className="modal-form">
+                <label style={{ fontSize: '12px', fontWeight: 600 }}>Reason / Audit Remarks:</label>
+                <textarea
+                  id="userStatusReason"
+                  className="input-control"
+                  rows="3"
+                  defaultValue={modalData.isSuspended ? 'Resolved safety query; reactivating account.' : 'Policy violation or repeated non-attendance.'}
+                />
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className={`btn ${modalData.isSuspended ? 'btn-approve' : 'btn-reject'}`} onClick={() => {
+                  const reason = document.getElementById('userStatusReason').value;
+                  handleToggleUserStatus(modalData.id, modalData.isSuspended, reason);
+                }}>
+                  Confirm {modalData.isSuspended ? 'Reactivation' : 'Suspension'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'settlePayout' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Settle Payout #{modalData.id} (₹{modalData.amount})</h3>
+              <div className="modal-form">
+                <label style={{ fontSize: '12px', fontWeight: 600 }}>Beneficiary:</label>
+                <input className="input-control" value={`${modalData.teacherName} (${modalData.bankUpi})`} disabled />
+                <label style={{ fontSize: '12px', fontWeight: 600 }}>Bank / UPI Transaction Reference (UTR):</label>
+                <input id="payoutUtrRef" className="input-control" defaultValue={`UTR${Date.now().toString().slice(-8)}`} />
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-approve" onClick={() => {
+                  const utr = document.getElementById('payoutUtrRef').value;
+                  handleSettlePayout(modalData.id, utr, `Disbursed to ${modalData.bankUpi}`);
+                }}>Confirm Settlement</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'addPromo' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Create New Promo Code</h3>
+              <div className="modal-form">
+                <input id="newPromoCode" placeholder="Promo Code (e.g. EXAM2026)" className="input-control" />
+                <input id="newPromoPercent" type="number" placeholder="Discount Percent (e.g. 25)" className="input-control" />
+                <input id="newPromoMax" type="number" placeholder="Max Discount (₹, e.g. 200)" className="input-control" />
+                <input id="newPromoDate" placeholder="Valid Until (YYYY-MM-DD)" defaultValue="2026-12-31" className="input-control" />
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-orange" onClick={() => {
+                  const code = document.getElementById('newPromoCode').value.trim();
+                  const pct = parseInt(document.getElementById('newPromoPercent').value) || 20;
+                  const max = parseFloat(document.getElementById('newPromoMax').value) || 100;
+                  const date = document.getElementById('newPromoDate').value.trim();
+                  if (!code) return;
+                  handleAddPromo({ code, discountPercent: pct, maxDiscount: max, validUntil: date });
+                }}>Save Promo Code</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'resolveComplaint' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Resolve Replacement Guarantee Ticket #{modalData.id}</h3>
+              <p style={{ fontSize: '13px', color: '#5a657d', marginBottom: '10px' }}>
+                Student: <strong>{modalData.studentName}</strong> • Claim: "{modalData.reason}"
+              </p>
+              <div className="modal-form">
+                <label style={{ fontSize: '12px', fontWeight: 600 }}>Resolution Action:</label>
+                <select id="resolveDecision" className="input-control" defaultValue="Approved">
+                  <option value="Approved">Approve Zero-Risk Replacement (Free Tutor Re-match)</option>
+                  <option value="Rejected">Reject Claim (Outside 14-Day Guarantee window)</option>
+                </select>
+                <label style={{ fontSize: '12px', fontWeight: 600 }}>Resolution Notes:</label>
+                <textarea id="resolveNotes" className="input-control" rows="2" defaultValue="Tutor replacement approved under 14-Day Zero-Question Guarantee." />
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-orange" onClick={() => {
+                  const decision = document.getElementById('resolveDecision').value;
+                  const notes = document.getElementById('resolveNotes').value;
+                  handleResolveComplaint(modalData.id, decision, notes);
+                }}>Submit Resolution</button>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
