@@ -28,21 +28,21 @@ jobs:
         working-directory: student-app-flutter
         run: |
           flutter pub get
-          find /home/runner/.pub-cache -name "build.gradle" -exec sed -i "s/proguard-android.txt/proguard-android-optimize.txt/g" {} +
+          find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
           flutter build apk --release --android-skip-build-dependency-validation
 
       - name: Build Teacher APK
         working-directory: teacher-app-flutter
         run: |
           flutter pub get
-          find /home/runner/.pub-cache -name "build.gradle" -exec sed -i "s/proguard-android.txt/proguard-android-optimize.txt/g" {} +
+          find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
           flutter build apk --release --android-skip-build-dependency-validation
 
       - name: Build Admin APK
         working-directory: admin_app_flutter
         run: |
           flutter pub get
-          find /home/runner/.pub-cache -name "build.gradle" -exec sed -i "s/proguard-android.txt/proguard-android-optimize.txt/g" {} +
+          find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
           flutter build apk --release --android-skip-build-dependency-validation
 
       - name: Collect APKs
