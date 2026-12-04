@@ -51,6 +51,7 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
+    c.CustomSchemaIds(t => t.FullName?.Replace("+", "."));
     c.SwaggerDoc("v1", new OpenApiInfo
     {
         Title = "TutorSetu India API",

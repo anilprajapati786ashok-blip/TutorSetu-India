@@ -26,6 +26,7 @@ public class UploadController : ControllerBase
     }
 
     [HttpPost]
+    [Consumes("multipart/form-data")]
     [RequestSizeLimit(MaxFileSizeBytes)]
     public async Task<IActionResult> UploadFile([FromForm] IFormFile? file, [FromForm] string? category = "documents", [FromQuery] string? categoryQuery = null)
     {

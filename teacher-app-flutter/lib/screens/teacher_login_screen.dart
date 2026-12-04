@@ -19,15 +19,15 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
   bool _signupEmailVerified = false;
   final _signupOtpCtrl = TextEditingController();
 
-  final _loginEmailCtrl = TextEditingController(text: 'ananya.sharma@tutorsetu.in');
-  final _loginPassCtrl = TextEditingController(text: 'TutorSetu@123');
+  final _loginEmailCtrl = TextEditingController();
+  final _loginPassCtrl = TextEditingController();
 
   final _nameCtrl = TextEditingController();
   final _mobileCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
-  final _stateCtrl = TextEditingController(text: 'Uttar Pradesh');
-  final _cityCtrl = TextEditingController(text: 'Kanpur');
+  final _stateCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
   final _pincodeCtrl = TextEditingController();
 
@@ -277,7 +277,7 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                         TextField(
                           controller: _loginEmailCtrl,
                           keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(labelText: 'Email Address', prefixIcon: Icon(Icons.email_outlined)),
+                          decoration: const InputDecoration(labelText: 'Email Address', hintText: 'e.g. educator@example.com', prefixIcon: Icon(Icons.email_outlined)),
                         ),
                         const SizedBox(height: 12),
                         TextField(
@@ -285,6 +285,7 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                           obscureText: _obscure,
                           decoration: InputDecoration(
                             labelText: 'Password',
+                            hintText: 'Enter your password',
                             prefixIcon: const Icon(Icons.lock_outline),
                             suffixIcon: IconButton(
                               icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),
@@ -366,17 +367,17 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                         const SizedBox(height: 10),
                         Row(
                           children: [
-                            Expanded(child: TextField(controller: _stateCtrl, decoration: const InputDecoration(labelText: 'State'))),
+                            Expanded(child: TextField(controller: _stateCtrl, decoration: const InputDecoration(labelText: 'State', hintText: 'e.g. Uttar Pradesh'))),
                             const SizedBox(width: 10),
-                            Expanded(child: TextField(controller: _cityCtrl, decoration: const InputDecoration(labelText: 'City'))),
+                            Expanded(child: TextField(controller: _cityCtrl, decoration: const InputDecoration(labelText: 'City', hintText: 'e.g. Lucknow'))),
                           ],
                         ),
                         const SizedBox(height: 10),
                         Row(
                           children: [
-                            Expanded(flex: 2, child: TextField(controller: _addressCtrl, decoration: const InputDecoration(labelText: 'Offline Batch Address / Locality'))),
+                            Expanded(flex: 2, child: TextField(controller: _addressCtrl, decoration: const InputDecoration(labelText: 'Offline Batch Address / Locality', hintText: 'e.g. Gomti Nagar'))),
                             const SizedBox(width: 10),
-                            Expanded(child: TextField(controller: _pincodeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Pincode'))),
+                            Expanded(child: TextField(controller: _pincodeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Pincode', hintText: 'e.g. 226010'))),
                           ],
                         ),
                         const SizedBox(height: 16),
@@ -388,10 +389,6 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                         ),
                       ],
                       const SizedBox(height: 8),
-                      TextButton(
-                        onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const TeacherDashboardScreen())),
-                        child: const Text('Explore Demo Mode (Offline Preview)', style: TextStyle(color: TutorSetuTeacherTheme.navyBlue, fontWeight: FontWeight.w700)),
-                      ),
                       TextButton(
                         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherPolicyPagesScreen())),
                         child: const Text('Educator Terms, Privacy & Payout Policy', style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted)),

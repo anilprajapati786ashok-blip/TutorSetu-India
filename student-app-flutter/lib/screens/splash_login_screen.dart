@@ -19,19 +19,19 @@ class _SplashLoginScreenState extends State<SplashLoginScreen> {
   String _authMode = 'login';
 
   // Login controllers
-  final _loginEmailCtrl = TextEditingController(text: 'aarav.gupta@tutorsetu.in');
-  final _loginPassCtrl = TextEditingController(text: 'TutorSetu@123');
+  final _loginEmailCtrl = TextEditingController();
+  final _loginPassCtrl = TextEditingController();
 
   // Register controllers
-  final _mobileCtrl = TextEditingController(text: '9811122233');
-  final _nameCtrl = TextEditingController(text: 'Aarav Gupta');
-  final _stateCtrl = TextEditingController(text: 'Uttar Pradesh');
-  final _cityCtrl = TextEditingController(text: 'Kanpur');
-  final _areaCtrl = TextEditingController(text: 'Swaroop Nagar');
-  final _pincodeCtrl = TextEditingController(text: '208002');
+  final _mobileCtrl = TextEditingController();
+  final _nameCtrl = TextEditingController();
+  final _stateCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _areaCtrl = TextEditingController();
+  final _pincodeCtrl = TextEditingController();
   final _regEmailCtrl = TextEditingController();
   final _regPassCtrl = TextEditingController();
-  final _parentMobileCtrl = TextEditingController(text: '9811100099');
+  final _parentMobileCtrl = TextEditingController();
 
   bool _isMinor = true;
   bool _parentConsent = true;
@@ -453,7 +453,7 @@ class _SplashLoginScreenState extends State<SplashLoginScreen> {
                             TextField(
                               controller: _loginEmailCtrl,
                               keyboardType: TextInputType.emailAddress,
-                              decoration: const InputDecoration(labelText: 'Email Address', prefixIcon: Icon(Icons.email_outlined)),
+                              decoration: const InputDecoration(labelText: 'Email Address', hintText: 'e.g. student@example.com', prefixIcon: Icon(Icons.email_outlined)),
                             ),
                             const SizedBox(height: 12),
                             TextField(
@@ -461,6 +461,7 @@ class _SplashLoginScreenState extends State<SplashLoginScreen> {
                               obscureText: _obscurePass,
                               decoration: InputDecoration(
                                 labelText: 'Password',
+                                hintText: 'Enter your password',
                                 prefixIcon: const Icon(Icons.lock_outline),
                                 suffixIcon: IconButton(
                                   icon: Icon(_obscurePass ? Icons.visibility_off : Icons.visibility),
@@ -484,13 +485,13 @@ class _SplashLoginScreenState extends State<SplashLoginScreen> {
                           ] else ...[
                             TextField(
                               controller: _nameCtrl,
-                              decoration: const InputDecoration(labelText: 'Student Full Name', prefixIcon: Icon(Icons.person_outline)),
+                              decoration: const InputDecoration(labelText: 'Student Full Name', hintText: 'Enter full name', prefixIcon: Icon(Icons.person_outline)),
                             ),
                             const SizedBox(height: 10),
                             TextField(
                               controller: _mobileCtrl,
                               keyboardType: TextInputType.phone,
-                              decoration: const InputDecoration(labelText: 'Mobile Number (10-digit)', prefixIcon: Icon(Icons.phone_android)),
+                              decoration: const InputDecoration(labelText: 'Mobile Number (10-digit)', hintText: 'e.g. 9876543210', prefixIcon: Icon(Icons.phone_android)),
                             ),
                             const SizedBox(height: 10),
                             Row(
@@ -498,14 +499,14 @@ class _SplashLoginScreenState extends State<SplashLoginScreen> {
                                 Expanded(
                                   child: TextField(
                                     controller: _stateCtrl,
-                                    decoration: const InputDecoration(labelText: 'State', prefixIcon: Icon(Icons.map_outlined)),
+                                    decoration: const InputDecoration(labelText: 'State', hintText: 'e.g. Uttar Pradesh', prefixIcon: Icon(Icons.map_outlined)),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: TextField(
                                     controller: _cityCtrl,
-                                    decoration: const InputDecoration(labelText: 'City', prefixIcon: Icon(Icons.location_city)),
+                                    decoration: const InputDecoration(labelText: 'City', hintText: 'e.g. Lucknow', prefixIcon: Icon(Icons.location_city)),
                                   ),
                                 ),
                               ],
@@ -517,7 +518,7 @@ class _SplashLoginScreenState extends State<SplashLoginScreen> {
                                   flex: 2,
                                   child: TextField(
                                     controller: _areaCtrl,
-                                    decoration: const InputDecoration(labelText: 'Area / Locality', prefixIcon: Icon(Icons.place_outlined)),
+                                    decoration: const InputDecoration(labelText: 'Area / Locality', hintText: 'e.g. Gomti Nagar', prefixIcon: Icon(Icons.place_outlined)),
                                   ),
                                 ),
                                 const SizedBox(width: 10),
@@ -525,7 +526,7 @@ class _SplashLoginScreenState extends State<SplashLoginScreen> {
                                   child: TextField(
                                     controller: _pincodeCtrl,
                                     keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(labelText: 'Pincode'),
+                                    decoration: const InputDecoration(labelText: 'Pincode', hintText: 'e.g. 226010'),
                                   ),
                                 ),
                               ],
@@ -638,13 +639,6 @@ class _SplashLoginScreenState extends State<SplashLoginScreen> {
                           ],
 
                           const SizedBox(height: 8),
-                          TextButton(
-                            onPressed: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const StudentHomeScreen())),
-                            child: Text(
-                              AppLang.t('Explore Demo Mode (Offline Preview)', 'डेमो मोड देखें (ऑफ़लाइन प्रीव्यू)'),
-                              style: const TextStyle(color: TutorSetuTheme.navyBlue, fontWeight: FontWeight.w700),
-                            ),
-                          ),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
