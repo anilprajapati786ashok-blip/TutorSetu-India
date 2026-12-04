@@ -1,5 +1,7 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TutorSetu.API.Data;
@@ -106,8 +108,26 @@ public class AuthController : ControllerBase
 
     private static string HashPassword(string password)
     {
-        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"TutorSetuSalt::{password}"));
-        return Convert.ToBase64String(bytes);
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+        return $"pbkdf2${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+    }
+
+    private static bool VerifyPassword(string password, string? storedHash)
+    {
+        if (string.IsNullOrWhiteSpace(storedHash)) return false;
+        if (storedHash.StartsWith("pbkdf2$", StringComparison.Ordinal))
+        {
+            var parts = storedHash.Split('$');
+            if (parts.Length != 3) return false;
+            var salt = Convert.FromBase64String(parts[1]);
+            var expected = Convert.FromBase64String(parts[2]);
+            var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+            return CryptographicOperations.FixedTimeEquals(actual, expected);
+        }
+        // Backward compatibility with legacy SHA256 hashes
+        var legacyBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"TutorSetuSalt::{password}"));
+        return storedHash == Convert.ToBase64String(legacyBytes);
     }
 
     [HttpPost("register")]
@@ -180,12 +200,22 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] EmailLoginRequest req)
     {
         var email = req.Email.Trim().ToLowerInvariant();
-        var hash = HashPassword(req.Password);
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email && u.PasswordHash == hash);
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
         if (user == null)
+            return Unauthorized(new { message = "Invalid email or password." });
+        if (string.IsNullOrWhiteSpace(user.PasswordHash))
+            return StatusCode(403, new { code = "PASSWORD_NOT_SET", message = "Password not set yet. Use 'Forgot Password (via Email OTP)' to set your password." });
+        if (!VerifyPassword(req.Password, user.PasswordHash))
             return Unauthorized(new { message = "Invalid email or password." });
         if (user.IsSuspended)
             return StatusCode(403, new { message = "Your account has been suspended. Please contact TutorSetu Support." });
+
+        // Transparently upgrade legacy SHA256 hashes to PBKDF2 on successful login
+        if (!user.PasswordHash.StartsWith("pbkdf2$", StringComparison.Ordinal))
+        {
+            user.PasswordHash = HashPassword(req.Password);
+            await _db.SaveChangesAsync();
+        }
 
         var requiresEmailReverification = !user.IsEmailVerified
             || user.EmailVerifiedAt == null
@@ -198,6 +228,48 @@ public class AuthController : ControllerBase
             requiresEmailReverification,
             user = new { user.Id, user.FullName, user.MobileNumber, user.Email, user.Role, user.State, user.City, user.Locality, user.Pincode, user.ProfilePhotoUrl, user.IsEmailVerified, user.EmailVerifiedAt, user.ReferralCode }
         });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest req)
+    {
+        if (string.IsNullOrWhiteSpace(req.NewPassword) || req.NewPassword.Length < 6)
+            return BadRequest(new { message = "New password must be at least 6 characters." });
+
+        var uidStr = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!ulong.TryParse(uidStr, out var uid)) return Unauthorized();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == uid && u.Role == "Admin");
+        if (user == null) return Unauthorized();
+
+        bool verified = false;
+        if (!string.IsNullOrWhiteSpace(req.CurrentPassword))
+        {
+            verified = VerifyPassword(req.CurrentPassword, user.PasswordHash);
+        }
+        else if (!string.IsNullOrWhiteSpace(req.OtpCode) && !string.IsNullOrWhiteSpace(user.Email))
+        {
+            var email = user.Email.Trim().ToLowerInvariant();
+            var record = await _db.OtpVerifications
+                .Where(o => o.Email == email && o.Purpose == "ChangePassword" && o.OtpCode == req.OtpCode.Trim() && !o.IsUsed && o.ExpiresAt > DateTime.UtcNow)
+                .OrderByDescending(o => o.Id)
+                .FirstOrDefaultAsync();
+            if (record != null)
+            {
+                record.IsUsed = true;
+                verified = true;
+            }
+        }
+
+        if (!verified)
+            return Unauthorized(new { message = "Current password or Email OTP is invalid or expired." });
+
+        user.PasswordHash = HashPassword(req.NewPassword);
+        user.IsEmailVerified = true;
+        user.EmailVerifiedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        return Ok(new { message = "Admin password updated successfully!" });
     }
 
     [HttpPost("send-email-otp")]

@@ -127,6 +127,7 @@ public record VerifyTeacherBadgesRequest(bool MobileVerified, bool IdVerified, b
 public record SendEmailOtpRequest(string Email, string Purpose = "Signup");
 public record VerifyEmailOtpRequest(string Email, string OtpCode, string Purpose = "Signup");
 public record ResetPasswordWithOtpRequest(string Email, string OtpCode, string NewPassword);
+public record ChangePasswordRequest(string? CurrentPassword, string? OtpCode, string NewPassword);
 
 // Teacher App v3 DTOs
 public record UpdateTeacherFullProfileRequest(

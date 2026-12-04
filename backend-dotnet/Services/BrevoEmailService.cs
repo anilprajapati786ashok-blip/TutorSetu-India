@@ -30,6 +30,7 @@ public class BrevoEmailService
         var subject = purpose switch
         {
             "ForgotPassword" => "TutorSetu India — Password Reset OTP",
+            "ChangePassword" => "TutorSetu India — Password Change Verification OTP",
             "Reverify90Days" => "TutorSetu India — 90-Day Security Email Verification OTP",
             "Login" => "TutorSetu India — Sign-In Verification OTP",
             _ => "TutorSetu India — Verify Your Email Address"

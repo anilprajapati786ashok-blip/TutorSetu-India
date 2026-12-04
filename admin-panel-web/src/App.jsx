@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 
 const API_BASE = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api/admin';
+const AUTH_BASE = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api/auth';
 
 const ROLE_TABS = {
   SuperAdmin: ['overview', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],
@@ -9,6 +10,30 @@ const ROLE_TABS = {
 };
 
 export default function App() {
+  const [adminToken, setAdminToken] = useState(() => localStorage.getItem('admin_jwt') || '');
+  const [adminUser, setAdminUser] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('admin_user') || 'null'); } catch { return null; }
+  });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Login & Forgot Password State
+  const [loginEmail, setLoginEmail] = useState('anilprajapati786ashok@gmail.com');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'forgot'
+  const [forgotOtpSent, setForgotOtpSent] = useState(false);
+  const [forgotOtp, setForgotOtp] = useState('');
+  const [forgotNewPass, setForgotNewPass] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authMsg, setAuthMsg] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+
+  // Change Password State (inside Settings)
+  const [cpMode, setCpMode] = useState('password'); // 'password' | 'otp'
+  const [cpCurrent, setCpCurrent] = useState('');
+  const [cpOtpSent, setCpOtpSent] = useState(false);
+  const [cpOtp, setCpOtp] = useState('');
+  const [cpNew, setCpNew] = useState('');
+
   const [adminRole, setAdminRole] = useState('SuperAdmin');
   const [tab, setTab] = useState('overview');
   const [loading, setLoading] = useState(false);
@@ -136,17 +161,179 @@ export default function App() {
     setTimeout(() => setAlertMsg(''), 4000);
   };
 
-  // Initial Fetch
+  const handleAdminLogout = () => {
+    localStorage.removeItem('admin_jwt');
+    localStorage.removeItem('admin_user');
+    setAdminToken('');
+    setAdminUser(null);
+    setMobileMenuOpen(false);
+  };
+
+  const authFetch = async (url, options = {}) => {
+    const token = adminToken || localStorage.getItem('admin_jwt') || '';
+    const res = await fetch(url, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (res.status === 401) {
+      handleAdminLogout();
+      setAuthError('Session expired. Please sign in again.');
+    }
+    return res;
+  };
+
+  const handleAdminLogin = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthMsg('');
+    setAuthLoading(true);
+    try {
+      const res = await fetch(`${AUTH_BASE}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.message || 'Invalid email or password.');
+        setAuthLoading(false);
+        return;
+      }
+      if (data.user?.role !== 'Admin') {
+        setAuthError('Access denied. Only Admin accounts may access the Operations Console.');
+        setAuthLoading(false);
+        return;
+      }
+      localStorage.setItem('admin_jwt', data.token);
+      localStorage.setItem('admin_user', JSON.stringify(data.user));
+      setAdminToken(data.token);
+      setAdminUser(data.user);
+      setLoginPassword('');
+    } catch (_) {
+      setAuthError('Unable to reach TutorSetu API server.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleForgotSendOtp = async () => {
+    setAuthError('');
+    setAuthMsg('');
+    setAuthLoading(true);
+    try {
+      const res = await fetch(`${AUTH_BASE}/send-email-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail.trim(), purpose: 'ForgotPassword' }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.message || 'Failed to send OTP.');
+      } else {
+        setForgotOtpSent(true);
+        setAuthMsg(data.message || 'Brevo Email OTP sent!');
+      }
+    } catch (_) {
+      setAuthError('Unable to reach server.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleForgotReset = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthMsg('');
+    setAuthLoading(true);
+    try {
+      const res = await fetch(`${AUTH_BASE}/reset-password-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: loginEmail.trim(), otpCode: forgotOtp.trim(), newPassword: forgotNewPass }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.message || 'Invalid or expired OTP.');
+      } else {
+        setAuthMsg('Password set successfully! You can now sign in.');
+        setAuthMode('login');
+        setForgotOtpSent(false);
+        setForgotOtp('');
+        setForgotNewPass('');
+      }
+    } catch (_) {
+      setAuthError('Unable to reach server.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSendChangePassOtp = async () => {
+    const email = adminUser?.email || loginEmail;
+    try {
+      const res = await authFetch(`${AUTH_BASE}/send-email-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, purpose: 'ChangePassword' }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setCpOtpSent(true);
+        showNotification(data.message || `OTP sent to ${email}`);
+      } else {
+        showNotification(data.message || 'Failed to send OTP');
+      }
+    } catch (_) {
+      showNotification('Unable to send OTP.');
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    if (!cpNew || cpNew.length < 6) {
+      showNotification('New password must be at least 6 characters.');
+      return;
+    }
+    try {
+      const res = await authFetch(`${AUTH_BASE}/change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: cpMode === 'password' ? cpCurrent : null,
+          otpCode: cpMode === 'otp' ? cpOtp.trim() : null,
+          newPassword: cpNew,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setCpCurrent('');
+        setCpOtp('');
+        setCpNew('');
+        setCpOtpSent(false);
+        showNotification(data.message || 'Admin password updated successfully!');
+      } else {
+        showNotification(data.message || 'Failed to update password.');
+      }
+    } catch (_) {
+      showNotification('Unable to reach server.');
+    }
+  };
+
+  // Initial Fetch (runs whenever adminToken becomes active)
   useEffect(() => {
+    if (!adminToken) return;
     fetchOverview();
     fetchSettings();
     fetchCatalogAndPlans();
     fetchContentModeration();
-  }, []);
+  }, [adminToken]);
 
   const fetchContentModeration = async () => {
     try {
-      const res = await fetch(`${API_BASE}/content-moderation`);
+      const res = await authFetch(`${API_BASE}/content-moderation`);
       if (res.ok) {
         const data = await res.json();
         setModeration(data);
@@ -156,7 +343,7 @@ export default function App() {
 
   const handleToggleContent = async (itemType, id) => {
     try {
-      await fetch(`${API_BASE}/content/${itemType}/${id}/toggle`, { method: 'POST' });
+      await authFetch(`${API_BASE}/content/${itemType}/${id}/toggle`, { method: 'POST' });
     } catch (_) {}
     if (itemType === 'Comment') {
       setModeration((prev) => ({ ...prev, comments: prev.comments.filter((c) => c.id !== id) }));
@@ -175,7 +362,7 @@ export default function App() {
 
   const handleDeleteCategory = async (id) => {
     try {
-      await fetch(`${API_BASE}/categories/${id}`, { method: 'DELETE' });
+      await authFetch(`${API_BASE}/categories/${id}`, { method: 'DELETE' });
     } catch (_) {}
     setCatalogCats((prev) => prev.filter((c) => c.id !== id));
     showNotification(`Category #${id} removed.`);
@@ -183,7 +370,7 @@ export default function App() {
 
   const handleDeletePlan = async (id) => {
     try {
-      await fetch(`${API_BASE}/premium-plans/${id}`, { method: 'DELETE' });
+      await authFetch(`${API_BASE}/premium-plans/${id}`, { method: 'DELETE' });
     } catch (_) {}
     setPremiumPlans((prev) => prev.filter((p) => p.id !== id));
     showNotification(`Plan #${id} deleted.`);
@@ -191,7 +378,7 @@ export default function App() {
 
   const handleVerifyBadges = async (teacherId, badges) => {
     try {
-      await fetch(`${API_BASE}/teachers/${teacherId}/verify-badges`, {
+      await authFetch(`${API_BASE}/teachers/${teacherId}/verify-badges`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(badges),
@@ -205,8 +392,8 @@ export default function App() {
   const fetchCatalogAndPlans = async () => {
     try {
       const [cRes, pRes] = await Promise.all([
-        fetch(`${API_BASE}/catalog-categories`),
-        fetch(`${API_BASE}/premium-plans`),
+        authFetch(`${API_BASE}/catalog-categories`),
+        authFetch(`${API_BASE}/premium-plans`),
       ]);
       if (cRes.ok) {
         const cData = await cRes.json();
@@ -224,7 +411,7 @@ export default function App() {
     if (!newCat.subName.trim()) return;
     let created = { id: Date.now(), ...newCat, isActive: true };
     try {
-      const res = await fetch(`${API_BASE}/catalog-categories`, {
+      const res = await authFetch(`${API_BASE}/catalog-categories`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...newCat, sortOrder: catalogCats.length + 1, isActive: true }),
@@ -239,7 +426,7 @@ export default function App() {
   const handleToggleCategory = async (cat) => {
     const updated = { ...cat, isActive: !cat.isActive };
     try {
-      await fetch(`${API_BASE}/catalog-categories/${cat.id}`, {
+      await authFetch(`${API_BASE}/catalog-categories/${cat.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updated),
@@ -253,7 +440,7 @@ export default function App() {
     if (!newPlan.planName.trim()) return;
     let created = { id: Date.now(), ...newPlan, isActive: true };
     try {
-      const res = await fetch(`${API_BASE}/premium-plans`, {
+      const res = await authFetch(`${API_BASE}/premium-plans`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...newPlan, durationMonths: Number(newPlan.durationMonths), price: Number(newPlan.price), isActive: true }),
@@ -267,7 +454,7 @@ export default function App() {
 
   const fetchOverview = async () => {
     try {
-      const res = await fetch(`${API_BASE}/overview`);
+      const res = await authFetch(`${API_BASE}/overview`);
       if (res.ok) {
         const data = await res.json();
         setOverview((prev) => ({ ...prev, ...data }));
@@ -277,7 +464,7 @@ export default function App() {
 
   const fetchSettings = async () => {
     try {
-      const res = await fetch(`${API_BASE}/settings`);
+      const res = await authFetch(`${API_BASE}/settings`);
       if (res.ok) {
         const data = await res.json();
         if (data && Object.keys(data).length > 0) {
@@ -290,7 +477,7 @@ export default function App() {
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     try {
-      await fetch(`${API_BASE}/settings`, {
+      await authFetch(`${API_BASE}/settings`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ settings: platformSettings }),
@@ -323,7 +510,7 @@ export default function App() {
 
   const handleDocReview = async (docId, decision, reason = 'Verified according to TutorSetu Trust Guidelines') => {
     try {
-      await fetch(`${API_BASE}/documents-queue/${docId}/review`, {
+      await authFetch(`${API_BASE}/documents-queue/${docId}/review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision, reason }),
@@ -349,7 +536,7 @@ export default function App() {
 
   const handleSettlePayout = async (payoutId, txRef, notes) => {
     try {
-      await fetch(`${API_BASE}/payouts/${payoutId}/settle`, {
+      await authFetch(`${API_BASE}/payouts/${payoutId}/settle`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ transactionRef: txRef, notes }),
@@ -376,7 +563,7 @@ export default function App() {
   const handleToggleUserStatus = async (userId, currentSuspended, reason) => {
     const newStatus = !currentSuspended;
     try {
-      await fetch(`${API_BASE}/users/${userId}/status`, {
+      await authFetch(`${API_BASE}/users/${userId}/status`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ isSuspended: newStatus, reason }),
@@ -402,7 +589,7 @@ export default function App() {
 
   const handleAssignTutor = async (reqId, teacherId) => {
     try {
-      await fetch(`${API_BASE}/unmatched-requirements/${reqId}/assign?teacherId=${teacherId}`, { method: 'POST' });
+      await authFetch(`${API_BASE}/unmatched-requirements/${reqId}/assign?teacherId=${teacherId}`, { method: 'POST' });
     } catch (_) {}
     setUnmatched((prev) => prev.filter((r) => r.id !== reqId));
     showNotification(`Tutor #${teacherId} successfully matched to Requirement #${reqId}!`);
@@ -411,7 +598,7 @@ export default function App() {
 
   const handleAddPromo = async (promoData) => {
     try {
-      await fetch(`${API_BASE}/promo-codes`, {
+      await authFetch(`${API_BASE}/promo-codes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(promoData),
@@ -424,7 +611,7 @@ export default function App() {
 
   const handleResolveComplaint = async (complaintId, decision, notes) => {
     try {
-      await fetch(`${API_BASE}/complaints/${complaintId}/resolve`, {
+      await authFetch(`${API_BASE}/complaints/${complaintId}/resolve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision, resolutionNotes: notes }),
@@ -441,10 +628,79 @@ export default function App() {
     return matchesSearch && matchesRole;
   });
 
+  const selectTab = (nextTab) => {
+    setTab(nextTab);
+    setMobileMenuOpen(false);
+  };
+
+  if (!adminToken) {
+    return (
+      <div className="login-shell">
+        <div className="login-card">
+          <div className="login-brand">
+            <img src="./logo.jpeg" alt="TutorSetu Logo" onError={(e) => { e.target.src = '/logo.jpeg'; }} />
+            <div>
+              <h2 style={{ color: '#0a1f5c', fontSize: '20px', fontWeight: 800 }}>TutorSetu India</h2>
+              <span style={{ color: '#ff6b00', fontSize: '11.5px', fontWeight: 700 }}>ADMIN OPERATIONS CONSOLE</span>
+            </div>
+          </div>
+
+          {authError && <div className="badge badge-red" style={{ display: 'block', marginBottom: '12px', padding: '8px 12px', fontSize: '12.5px' }}>{authError}</div>}
+          {authMsg && <div className="badge badge-green" style={{ display: 'block', marginBottom: '12px', padding: '8px 12px', fontSize: '12.5px' }}>{authMsg}</div>}
+
+          {authMode === 'login' ? (
+            <form onSubmit={handleAdminLogin} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <h3 style={{ color: '#0a1f5c', fontSize: '17px' }}>Admin Sign In</h3>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Admin Email</label>
+                <input type="email" required className="input-control" style={{ width: '100%' }} value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} />
+              </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Password</label>
+                <input type="password" required className="input-control" style={{ width: '100%' }} placeholder="Enter Admin Password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} />
+              </div>
+              <button type="submit" className="btn btn-orange" style={{ padding: '11px', fontSize: '14px' }} disabled={authLoading}>
+                {authLoading ? 'Signing In...' : 'Sign In to Admin Console'}
+              </button>
+              <button type="button" className="btn btn-outline" onClick={() => { setAuthMode('forgot'); setAuthError(''); setAuthMsg(''); }}>
+                Forgot Password (via Email OTP)?
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleForgotReset} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <h3 style={{ color: '#0a1f5c', fontSize: '17px' }}>Reset Password via Brevo OTP</h3>
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Registered Admin Email</label>
+                <input type="email" required className="input-control" style={{ width: '100%' }} value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} />
+              </div>
+              {!forgotOtpSent ? (
+                <button type="button" className="btn btn-orange" style={{ padding: '11px' }} onClick={handleForgotSendOtp} disabled={authLoading}>
+                  {authLoading ? 'Sending OTP...' : 'Send Brevo Email OTP'}
+                </button>
+              ) : (
+                <>
+                  <input type="text" required className="input-control" placeholder="Enter 6-digit Email OTP" value={forgotOtp} onChange={(e) => setForgotOtp(e.target.value)} />
+                  <input type="password" required minLength={6} className="input-control" placeholder="New Password (6+ chars)" value={forgotNewPass} onChange={(e) => setForgotNewPass(e.target.value)} />
+                  <button type="submit" className="btn btn-approve" style={{ padding: '11px' }} disabled={authLoading}>
+                    {authLoading ? 'Verifying...' : 'Verify OTP & Set Password'}
+                  </button>
+                </>
+              )}
+              <button type="button" className="btn btn-outline" onClick={() => { setAuthMode('login'); setForgotOtpSent(false); setAuthError(''); }}>
+                ← Back to Sign In
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="layout">
+      <div className={`sidebar-backdrop ${mobileMenuOpen ? 'open' : ''}`} onClick={() => setMobileMenuOpen(false)} />
       {/* Sidebar Navigation */}
-      <aside className="sidebar">
+      <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div className="brand">
           <img src="./logo.jpeg" alt="TutorSetu Logo" onError={(e) => { e.target.src = '/logo.jpeg'; }} />
           <div>
@@ -453,50 +709,54 @@ export default function App() {
           </div>
         </div>
         {ROLE_TABS[adminRole].includes('overview') && (
-          <button className={`nav-btn ${tab === 'overview' ? 'active' : ''}`} onClick={() => setTab('overview')}>📊 Overview & Analytics</button>
+          <button className={`nav-btn ${tab === 'overview' ? 'active' : ''}`} onClick={() => selectTab('overview')}>📊 Overview & Analytics</button>
         )}
         {ROLE_TABS[adminRole].includes('categories') && (
-          <button className={`nav-btn ${tab === 'categories' ? 'active' : ''}`} onClick={() => setTab('categories')}>📚 Categories & Exams</button>
+          <button className={`nav-btn ${tab === 'categories' ? 'active' : ''}`} onClick={() => selectTab('categories')}>📚 Categories & Exams</button>
         )}
         {ROLE_TABS[adminRole].includes('plans') && (
-          <button className={`nav-btn ${tab === 'plans' ? 'active' : ''}`} onClick={() => setTab('plans')}>💎 Premium Plans</button>
+          <button className={`nav-btn ${tab === 'plans' ? 'active' : ''}`} onClick={() => selectTab('plans')}>💎 Premium Plans</button>
         )}
         {ROLE_TABS[adminRole].includes('moderation') && (
-          <button className={`nav-btn ${tab === 'moderation' ? 'active' : ''}`} onClick={() => setTab('moderation')}>🧹 Content Moderation</button>
+          <button className={`nav-btn ${tab === 'moderation' ? 'active' : ''}`} onClick={() => selectTab('moderation')}>🧹 Content Moderation</button>
         )}
         {ROLE_TABS[adminRole].includes('unmatched') && (
-          <button className={`nav-btn ${tab === 'unmatched' ? 'active' : ''}`} onClick={() => setTab('unmatched')}>🎯 Unmatched Demand</button>
+          <button className={`nav-btn ${tab === 'unmatched' ? 'active' : ''}`} onClick={() => selectTab('unmatched')}>🎯 Unmatched Demand</button>
         )}
         {ROLE_TABS[adminRole].includes('docs') && (
-          <button className={`nav-btn ${tab === 'docs' ? 'active' : ''}`} onClick={() => setTab('docs')}>📋 Document Verification ({docs.filter(d => d.status === 'Pending').length})</button>
+          <button className={`nav-btn ${tab === 'docs' ? 'active' : ''}`} onClick={() => selectTab('docs')}>📋 Document Verification ({docs.filter(d => d.status === 'Pending').length})</button>
         )}
         {ROLE_TABS[adminRole].includes('users') && (
-          <button className={`nav-btn ${tab === 'users' ? 'active' : ''}`} onClick={() => setTab('users')}>👥 Users Management</button>
+          <button className={`nav-btn ${tab === 'users' ? 'active' : ''}`} onClick={() => selectTab('users')}>👥 Users Management</button>
         )}
         {ROLE_TABS[adminRole].includes('payouts') && (
-          <button className={`nav-btn ${tab === 'payouts' ? 'active' : ''}`} onClick={() => setTab('payouts')}>💰 Payouts & {platformSettings.default_commission_pct}% Fee</button>
+          <button className={`nav-btn ${tab === 'payouts' ? 'active' : ''}`} onClick={() => selectTab('payouts')}>💰 Payouts & {platformSettings.default_commission_pct}% Fee</button>
         )}
         {ROLE_TABS[adminRole].includes('complaints') && (
-          <button className={`nav-btn ${tab === 'complaints' ? 'active' : ''}`} onClick={() => setTab('complaints')}>🛡️ 14-Day Guarantees</button>
+          <button className={`nav-btn ${tab === 'complaints' ? 'active' : ''}`} onClick={() => selectTab('complaints')}>🛡️ 14-Day Guarantees</button>
         )}
         {ROLE_TABS[adminRole].includes('promos') && (
-          <button className={`nav-btn ${tab === 'promos' ? 'active' : ''}`} onClick={() => setTab('promos')}>🎟️ Promo Codes</button>
+          <button className={`nav-btn ${tab === 'promos' ? 'active' : ''}`} onClick={() => selectTab('promos')}>🎟️ Promo Codes</button>
         )}
         {ROLE_TABS[adminRole].includes('batches') && (
-          <button className={`nav-btn ${tab === 'batches' ? 'active' : ''}`} onClick={() => setTab('batches')}>📺 Batches & YouTube Live</button>
+          <button className={`nav-btn ${tab === 'batches' ? 'active' : ''}`} onClick={() => selectTab('batches')}>📺 Batches & YouTube Live</button>
         )}
         {ROLE_TABS[adminRole].includes('audit') && (
-          <button className={`nav-btn ${tab === 'audit' ? 'active' : ''}`} onClick={() => setTab('audit')}>🔒 Audit Logs</button>
+          <button className={`nav-btn ${tab === 'audit' ? 'active' : ''}`} onClick={() => selectTab('audit')}>🔒 Audit Logs</button>
         )}
         {ROLE_TABS[adminRole].includes('settings') && (
-          <button className={`nav-btn ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>⚙️ Platform Settings</button>
+          <button className={`nav-btn ${tab === 'settings' ? 'active' : ''}`} onClick={() => selectTab('settings')}>⚙️ Platform Settings</button>
         )}
+        <button className="nav-btn" style={{ marginTop: 'auto', color: '#fca5a5' }} onClick={handleAdminLogout}>🚪 Logout</button>
       </aside>
 
       {/* Main Content Area */}
       <main className="main">
         <div className="topbar">
-          <h1>Admin Operations Console</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <button type="button" className="mobile-menu-btn" onClick={() => setMobileMenuOpen(true)}>☰ Menu</button>
+            <h1>Admin Operations Console</h1>
+          </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             {alertMsg && <span className="badge badge-green" style={{ padding: '6px 14px', fontSize: '13px' }}>{alertMsg}</span>}
             <select
@@ -509,7 +769,7 @@ export default function App() {
               <option value="DocReviewer">Role: DocReviewer</option>
               <option value="FinanceAdmin">Role: FinanceAdmin</option>
             </select>
-            <span className="badge">API: {API_BASE.replace('http://', '')}</span>
+            <button type="button" className="btn btn-outline" onClick={handleAdminLogout}>Logout</button>
           </div>
         </div>
 
@@ -642,7 +902,7 @@ export default function App() {
                 <h3>City & Subject Demand vs Supply Heatmap</h3>
                 <span className="badge badge-blue">Live Intelligence</span>
               </div>
-              <table>
+              <div className="table-wrap"><table>
                 <thead>
                   <tr><th>City</th><th>Locality</th><th>Subject & Class</th><th>Open Demand</th><th>Verified Tutors</th><th>Action</th></tr>
                 </thead>
@@ -662,7 +922,7 @@ export default function App() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </div>
           </>
         )}
@@ -686,7 +946,7 @@ export default function App() {
               <input className="input-control" style={{ minWidth: '240px' }} placeholder="Subjects CSV (e.g., Maths, Reasoning)" value={newCat.subjectsCsv} onChange={(e) => setNewCat({ ...newCat, subjectsCsv: e.target.value })} />
               <button type="submit" className="btn btn-orange">+ Add Category</button>
             </form>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Parent</th><th>Sub-Category</th><th>Subjects</th><th>Status</th><th>Action</th></tr>
               </thead>
@@ -704,7 +964,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -730,7 +990,7 @@ export default function App() {
               </label>
               <button type="submit" className="btn btn-orange">+ Create Plan</button>
             </form>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Role</th><th>Plan Name</th><th>Duration</th><th>Price</th><th>Unlimited Chat</th><th>Features</th><th>Action</th></tr>
               </thead>
@@ -747,7 +1007,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -764,7 +1024,7 @@ export default function App() {
               </div>
             </div>
             {modSubTab === 'batches' && (
-              <table>
+              <div className="table-wrap"><table>
                 <thead><tr><th>ID</th><th>Batch Title</th><th>Teacher</th><th>Subject / Class</th><th>Fee</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                   {(moderation.batches || []).map((b) => (
@@ -775,10 +1035,10 @@ export default function App() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             {modSubTab === 'notes' && (
-              <table>
+              <div className="table-wrap"><table>
                 <thead><tr><th>ID</th><th>Title</th><th>Subject / Class</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                   {(moderation.studyMaterials || []).map((m) => (
@@ -789,10 +1049,10 @@ export default function App() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             {modSubTab === 'tests' && (
-              <table>
+              <div className="table-wrap"><table>
                 <thead><tr><th>ID</th><th>Test Title</th><th>Subject / Class</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                   {(moderation.mockTests || []).map((t) => (
@@ -803,10 +1063,10 @@ export default function App() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
             {modSubTab === 'comments' && (
-              <table>
+              <div className="table-wrap"><table>
                 <thead><tr><th>ID</th><th>User</th><th>Item</th><th>Comment</th><th>Action</th></tr></thead>
                 <tbody>
                   {(moderation.comments || []).map((c) => (
@@ -816,7 +1076,7 @@ export default function App() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </div>
         )}
@@ -828,7 +1088,7 @@ export default function App() {
               <h3>Unmatched Student Requirements Queue</h3>
               <span className="badge">{unmatched.length} Pending Matching</span>
             </div>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Req ID</th><th>Student</th><th>Subject & Class</th><th>Location</th><th>Monthly Budget</th><th>Timing</th><th>Action</th></tr>
               </thead>
@@ -849,7 +1109,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -860,7 +1120,7 @@ export default function App() {
               <h3>Teacher Document Verification Queue (4-Level Badging)</h3>
               <span className="badge badge-green">Audit Log Enforced</span>
             </div>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Doc ID</th><th>Teacher Name</th><th>City</th><th>Document Type</th><th>File Link</th><th>Status</th><th>Decision</th></tr>
               </thead>
@@ -894,7 +1154,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -919,7 +1179,7 @@ export default function App() {
                 </select>
               </div>
             </div>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>User ID</th><th>Name</th><th>Role</th><th>Mobile</th><th>City</th><th>Tier / Badges</th><th>Status</th><th>Action</th></tr>
               </thead>
@@ -970,7 +1230,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -981,7 +1241,7 @@ export default function App() {
               <h3>Teacher Payouts & 10% Platform Fee Reconciliation</h3>
               <span className="badge badge-green">Zero Discrepancy Ledger</span>
             </div>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Payout ID</th><th>Teacher</th><th>Amount</th><th>UPI / Bank ID</th><th>Date Requested</th><th>Status</th><th>Action</th></tr>
               </thead>
@@ -1008,7 +1268,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -1019,7 +1279,7 @@ export default function App() {
               <h3>14-Day Zero-Question Replacement Guarantee Claims</h3>
               <span className="badge badge-orange">{complaints.length} Tickets</span>
             </div>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Ticket ID</th><th>Student</th><th>Current Tutor</th><th>Reason for Replacement</th><th>Subject</th><th>Status</th><th>Decision</th></tr>
               </thead>
@@ -1046,7 +1306,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -1057,7 +1317,7 @@ export default function App() {
               <h3>Promotional Discount Codes</h3>
               <button className="btn btn-orange" onClick={() => setActiveModal('addPromo')}>+ Create New Promo Code</button>
             </div>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Promo Code</th><th>Discount %</th><th>Max Cap</th><th>Valid Until</th><th>Status</th></tr>
               </thead>
@@ -1072,7 +1332,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -1083,7 +1343,7 @@ export default function App() {
               <h3>Course Batches & YouTube Unlisted Live Streams Monitor</h3>
               <span className="badge badge-red">● Live Broadcasts</span>
             </div>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Batch Title</th><th>Mentor</th><th>Schedule</th><th>Enrolled</th><th>Current Session</th><th>Live Broadcast</th></tr>
               </thead>
@@ -1107,7 +1367,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -1118,7 +1378,7 @@ export default function App() {
               <h3>Immutable Admin Audit Trail (Security & Compliance)</h3>
               <span className="badge badge-blue">{auditLogs.length} Records</span>
             </div>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Log ID</th><th>Admin User</th><th>Action</th><th>Target Entity</th><th>Details</th><th>IP Address</th><th>Timestamp</th></tr>
               </thead>
@@ -1135,7 +1395,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
@@ -1230,6 +1490,55 @@ export default function App() {
 
             <hr style={{ margin: '24px 0', border: 'none', borderTop: '1px solid #e2e8f0' }} />
 
+            {/* Security & Change Password Card */}
+            <div className="panel-header">
+              <h3>Admin Security &amp; Change Password</h3>
+              <span className="badge badge-blue">{adminUser?.email || loginEmail}</span>
+            </div>
+            <div className="filter-bar" style={{ marginBottom: '12px' }}>
+              <button type="button" className={`btn ${cpMode === 'password' ? 'btn-orange' : 'btn-outline'}`} onClick={() => setCpMode('password')}>
+                Verify via Current Password
+              </button>
+              <button type="button" className={`btn ${cpMode === 'otp' ? 'btn-orange' : 'btn-outline'}`} onClick={() => setCpMode('otp')}>
+                Verify via Brevo Email OTP
+              </button>
+            </div>
+            <form onSubmit={handleChangePassword} className="filter-bar" style={{ marginBottom: '20px' }}>
+              {cpMode === 'password' ? (
+                <input
+                  type="password"
+                  className="input-control"
+                  placeholder="Current Password"
+                  value={cpCurrent}
+                  onChange={(e) => setCpCurrent(e.target.value)}
+                />
+              ) : (
+                <>
+                  <button type="button" className="btn btn-outline" onClick={handleSendChangePassOtp}>
+                    {cpOtpSent ? 'Resend Brevo OTP' : 'Send Brevo Email OTP'}
+                  </button>
+                  <input
+                    type="text"
+                    className="input-control"
+                    placeholder="6-digit Email OTP"
+                    value={cpOtp}
+                    onChange={(e) => setCpOtp(e.target.value)}
+                  />
+                </>
+              )}
+              <input
+                type="password"
+                minLength={6}
+                className="input-control"
+                placeholder="New Password (6+ chars)"
+                value={cpNew}
+                onChange={(e) => setCpNew(e.target.value)}
+              />
+              <button type="submit" className="btn btn-approve">Update Admin Password</button>
+            </form>
+
+            <hr style={{ margin: '24px 0', border: 'none', borderTop: '1px solid #e2e8f0' }} />
+
             {/* Exam Categories & Sub-Categories Manager */}
             <div className="panel-header">
               <h3>Exam Categories & Sub-Categories Manager</h3>
@@ -1247,7 +1556,7 @@ export default function App() {
               <input className="input-control" style={{ minWidth: '240px' }} placeholder="Subjects CSV (e.g., Maths, Reasoning)" value={newCat.subjectsCsv} onChange={(e) => setNewCat({ ...newCat, subjectsCsv: e.target.value })} />
               <button type="submit" className="btn btn-orange">+ Add Category</button>
             </form>
-            <table style={{ marginBottom: '24px' }}>
+            <div className="table-wrap"><table style={{ marginBottom: '24px' }}>
               <thead>
                 <tr><th>Parent</th><th>Sub-Category</th><th>Subjects</th><th>Status</th><th>Action</th></tr>
               </thead>
@@ -1262,7 +1571,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
 
             {/* Student Premium Plans Manager */}
             <div className="panel-header">
@@ -1280,7 +1589,7 @@ export default function App() {
               </label>
               <button type="submit" className="btn btn-orange">+ Create Plan</button>
             </form>
-            <table>
+            <div className="table-wrap"><table>
               <thead>
                 <tr><th>Plan Name</th><th>Duration</th><th>Price</th><th>Unlimited Chat</th><th>Features</th></tr>
               </thead>
@@ -1295,7 +1604,7 @@ export default function App() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </div>
         )}
 
