@@ -35,40 +35,6 @@ class _ClassCalendarScreenState extends State<ClassCalendarScreen> {
       }
     }
 
-    if (merged.isEmpty) {
-      final now = DateTime.now();
-      merged.addAll([
-        {
-          'type': 'FreeDemo',
-          'title': 'Free Demo with Ananya Sharma',
-          'subtitle': 'Online Google Meet • Mathematics (Class 10)',
-          'scheduledAt': now.add(const Duration(hours: 3)).toIso8601String(),
-          'status': 'Confirmed',
-        },
-        {
-          'type': 'OneOnOne',
-          'title': 'Physics 1-on-1 Tuition — Rajesh Verma',
-          'subtitle': 'Mon, Wed, Fri • 06:00 PM - 07:00 PM',
-          'scheduledAt': now.add(const Duration(days: 1, hours: 2)).toIso8601String(),
-          'status': 'Active',
-        },
-        {
-          'type': 'LiveBatch',
-          'title': 'CBSE Class 10 Maths Mastery: Quadratic Equations',
-          'subtitle': 'YouTube Unlisted Live • 60 mins',
-          'scheduledAt': now.add(const Duration(days: 2, hours: 4)).toIso8601String(),
-          'status': 'Scheduled',
-        },
-        {
-          'type': 'ExamReminder',
-          'title': 'Exam Target: CBSE Board Pre-Board 1',
-          'subtitle': 'AI Study Plan Milestone • Weekly Mock Test Due',
-          'scheduledAt': now.add(const Duration(days: 4)).toIso8601String(),
-          'status': 'Upcoming',
-        },
-      ]);
-    }
-
     if (mounted) {
       setState(() {
         _events = merged;

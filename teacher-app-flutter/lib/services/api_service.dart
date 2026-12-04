@@ -15,6 +15,47 @@ class TeacherApiService {
     };
   }
 
+  static Future<bool> hasValidSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('teacher_jwt');
+    return token != null && token.trim().isNotEmpty && !token.startsWith('mock_');
+  }
+
+  static Future<void> saveSession(String token, Map<String, dynamic>? user) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('teacher_jwt', token);
+    if (user != null) {
+      await prefs.setString('teacher_profile_json', jsonEncode(user));
+      if (user['id'] != null) {
+        await prefs.setInt('teacher_user_id', (user['id'] as num).toInt());
+      }
+    }
+  }
+
+  static Future<Map<String, dynamic>?> getCachedUser() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('teacher_profile_json');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> logout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('teacher_jwt');
+    await prefs.remove('teacher_profile_json');
+    await prefs.remove('teacher_user_id');
+  }
+
+  static Future<void> _checkAuth(int statusCode) async {
+    if (statusCode == 401) {
+      await logout();
+    }
+  }
+
   // Auth
   static Future<Map<String, dynamic>> sendOtp(String mobile) async {
     final res = await http.post(
@@ -52,21 +93,23 @@ class TeacherApiService {
   static Future<Map<String, dynamic>> getDashboard() async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/teacher/dashboard'), headers: await _headers());
+      await _checkAuth(res.statusCode);
       if (res.statusCode == 200) return jsonDecode(res.body);
     } catch (_) {}
+    final cached = await getCachedUser();
     return {
-      'teacherId': 2,
-      'fullName': 'Ananya Sharma',
-      'ratingAvg': 4.85,
-      'totalReviews': 14,
-      'activeStudentsCount': 6,
-      'walletBalance': 4500.0,
+      'fullName': cached?['fullName'] ?? 'Teacher Partner',
+      'ratingAvg': 0.0,
+      'totalReviews': 0,
+      'activeStudents': 0,
+      'newLeadsCount': 0,
+      'pendingDemos': 0,
+      'totalNetEarnings': 0.0,
+      'walletBalance': 0.0,
       'isPausedForLeads': false,
-      'verificationStatus': 'Approved',
-      'verificationLevel': 4,
-      'activePlan': 'Pro',
-      'planBadge': 'Pro Member (₹299/mo)',
-      'badges': ['Mobile', 'Govt ID', 'Qualification', 'Background'],
+      'verificationStatus': 'Draft',
+      'subscriptionTier': 'Free',
+      'badges': {'mobileVerified': true, 'idVerified': false, 'qualificationVerified': false, 'backgroundVerified': false},
     };
   }
 
@@ -79,20 +122,11 @@ class TeacherApiService {
   static Future<Map<String, dynamic>> getProfile() async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/teacher/profile'), headers: await _headers());
+      await _checkAuth(res.statusCode);
       if (res.statusCode == 200) return jsonDecode(res.body);
     } catch (_) {}
-    return {
-      'fullName': 'Ananya Sharma',
-      'qualification': 'M.Sc. Mathematics, B.Ed.',
-      'experienceYears': 6,
-      'primarySubjects': 'Mathematics, Physics',
-      'targetClasses': 'Class 9, Class 10, Class 11',
-      'languagesSpoken': 'Hindi, English',
-      'monthlyFee': 2500.0,
-      'teachingMode': 'Both',
-      'city': 'Kanpur',
-      'locality': 'Swaroop Nagar',
-    };
+    final cached = await getCachedUser();
+    return cached ?? {};
   }
 
   static Future<void> updateProfile(Map<String, dynamic> data) async {
@@ -547,13 +581,14 @@ class TeacherApiService {
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('teacher_jwt', data['token'].toString());
+        if (data['requiresEmailReverification'] != true) {
+          await saveSession(data['token'].toString(), data['user'] as Map<String, dynamic>?);
+        }
         return data;
       }
       return {'error': data['message'] ?? 'Invalid email or password'};
     } catch (_) {
-      return {'token': 'mock_teacher_jwt', 'user': {'fullName': 'Ananya Sharma', 'email': email, 'role': 'Teacher'}};
+      return {'error': 'Unable to connect to TutorSetu server. Please try again.'};
     }
   }
 
@@ -566,12 +601,11 @@ class TeacherApiService {
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('teacher_jwt', data['token'].toString());
+        await saveSession(data['token'].toString(), data['user'] as Map<String, dynamic>?);
       }
       return data;
     } catch (_) {
-      return {'token': 'mock_teacher_jwt', 'user': {'fullName': payload['fullName'] ?? 'Teacher', 'role': 'Teacher'}};
+      return {'error': 'Unable to connect to TutorSetu server. Please try again.'};
     }
   }
 
@@ -744,12 +778,10 @@ class TeacherApiService {
   static Future<List<dynamic>> getStudentComments() async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/teacher/comments'), headers: await _headers());
+      await _checkAuth(res.statusCode);
       if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
     } catch (_) {}
-    return [
-      {'id': 1, 'userName': 'Aarav Gupta', 'itemType': 'Batch', 'itemId': 1, 'commentText': 'Very clear explanation of Quadratic Equations!', 'teacherReply': null},
-      {'id': 2, 'userName': 'Meera Trivedi', 'itemType': 'Notes', 'itemId': 101, 'commentText': 'Formula sheet PDF helped a lot for pre-boards.', 'teacherReply': 'Thank you Meera! Keep practicing PYQs.'},
-    ];
+    return [];
   }
 
   static Future<void> replyToComment(int commentId, String replyText) async {

@@ -32,29 +32,6 @@ class _TeacherCalendarScreenState extends State<TeacherCalendarScreen> {
         merged.add(Map<String, dynamic>.from(item as Map));
       }
     }
-    if (merged.isEmpty) {
-      final now = DateTime.now();
-      merged.addAll([
-        {
-          'type': 'FreeDemo',
-          'title': 'Free Demo: Aarav Gupta (Class 10 Maths)',
-          'subtitle': 'Online Google Meet • Requested',
-          'scheduledAt': now.add(const Duration(hours: 2)).toIso8601String(),
-        },
-        {
-          'type': 'OneOnOne',
-          'title': 'Class 12 Physics — Rohan Verma',
-          'subtitle': 'Mon, Wed, Fri • 05:00 PM - 06:30 PM',
-          'scheduledAt': now.add(const Duration(days: 1, hours: 3)).toIso8601String(),
-        },
-        {
-          'type': 'LiveBatch',
-          'title': 'CBSE Class 10 Maths Mastery: Quadratic Equations',
-          'subtitle': 'YouTube Unlisted Live • 60 mins',
-          'scheduledAt': now.add(const Duration(days: 2, hours: 5)).toIso8601String(),
-        },
-      ]);
-    }
     if (mounted) {
       setState(() {
         _events = merged;

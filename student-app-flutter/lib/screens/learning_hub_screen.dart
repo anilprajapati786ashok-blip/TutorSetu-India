@@ -58,62 +58,8 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
           _aiStudyPlan = plan;
         });
       }
-    } catch (e) {
-      // Fallback sample data if offline
-      if (mounted) {
-        setState(() {
-          if (_mockTests.isEmpty) {
-            _mockTests = [
-              {
-                'id': 1,
-                'title': 'CBSE Class 10 Maths - Real Numbers & Polynomials',
-                'category': 'K-12 School',
-                'classGrade': 'Class 10',
-                'subject': 'Mathematics',
-                'totalQuestions': 15,
-                'durationMinutes': 30,
-                'totalMarks': 60,
-              },
-              {
-                'id': 2,
-                'title': 'SSC CGL Tier-1 Quantitative Aptitude Mini Mock',
-                'category': 'Competitive & One-Day',
-                'classGrade': 'Graduate',
-                'subject': 'Aptitude',
-                'totalQuestions': 20,
-                'durationMinutes': 25,
-                'totalMarks': 50,
-              },
-            ];
-          }
-          if (_studyMaterials.isEmpty) {
-            _studyMaterials = [
-              {
-                'id': 1,
-                'title': 'Class 10 Trigonometry Formula Sheet & 100 PYQs',
-                'category': 'K-12 School',
-                'classGrade': 'Class 10',
-                'subject': 'Mathematics',
-                'fileType': 'PDF Notes',
-                'pageCount': 42,
-                'price': 49.0,
-                'isUnlocked': false,
-              },
-              {
-                'id': 2,
-                'title': 'CUET General Test 2026 High-Yield Question Bank',
-                'category': 'Competitive & One-Day',
-                'classGrade': 'Class 12',
-                'subject': 'General Knowledge',
-                'fileType': 'E-Book',
-                'pageCount': 85,
-                'price': 99.0,
-                'isUnlocked': true,
-              },
-            ];
-          }
-        });
-      }
+    } catch (_) {
+      // API unavailable — leave lists empty so real empty states render
     } finally {
       if (mounted) setState(() => _loading = false);
     }

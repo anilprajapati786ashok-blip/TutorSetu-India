@@ -157,7 +157,9 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
             IconButton(
               icon: const Icon(Icons.logout),
               tooltip: 'Sign Out',
-              onPressed: () {
+              onPressed: () async {
+                await ApiService.logout();
+                if (!context.mounted) return;
                 Navigator.pushAndRemoveUntil(
                   context,
                   MaterialPageRoute(builder: (_) => const SplashLoginScreen()),

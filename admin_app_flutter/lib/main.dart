@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'update_service.dart';
 
 void main() => runApp(const TutorSetuAdminApp());
 
@@ -24,13 +25,20 @@ class AdminWebScreen extends StatefulWidget {
 
 class _AdminWebScreenState extends State<AdminWebScreen> {
   late final WebViewController _controller;
+
   @override
   void initState() {
     super.initState();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..loadRequest(Uri.parse('http://103.117.180.196/plesk-site-preview/DiziGrow.com/tutorsetu/admin/index.html'));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AutoUpdateService.checkForUpdate(context, apkAssetName: 'TutorSetu_Admin_v3.apk');
+      }
+    });
   }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(

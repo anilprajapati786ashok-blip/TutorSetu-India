@@ -40,69 +40,16 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
     try {
       final data = await ApiService.getActiveBatches();
       if (mounted) {
-        setState(() {
-          _batches = data.isNotEmpty ? data : _fallbackBatches();
-        });
+        setState(() => _batches = data);
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _batches = _fallbackBatches());
+        setState(() => _batches = []);
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
-
-  List<dynamic> _fallbackBatches() => [
-        {
-          'id': 1,
-          'teacherId': 2,
-          'title': 'Class 10 CBSE Maths Board Mastery Batch',
-          'teacherName': 'Ananya Sharma',
-          'teacherCity': 'Kanpur',
-          'teacherLocality': 'Swaroop Nagar',
-          'qualification': 'M.Sc. Mathematics, B.Ed.',
-          'subject': 'Mathematics',
-          'classGrade': 'Class 10',
-          'scheduleText': 'Mon-Wed-Fri 6:30 PM IST',
-          'monthlyFee': 999.0,
-          'isLive': true,
-          'activeSessionTitle': 'Quadratic Equations - Lecture 1 (Live)',
-          'youtubeVideoId': 'dQw4w9WgXcQ',
-        },
-        {
-          'id': 2,
-          'teacherId': 3,
-          'title': 'Class 12 Physics & JEE Mains/Adv Foundation Batch',
-          'teacherName': 'Rajesh Verma',
-          'teacherCity': 'Kanpur',
-          'teacherLocality': 'Kakadeo',
-          'qualification': 'B.Tech IIT Kanpur',
-          'subject': 'Physics',
-          'classGrade': 'JEE Mains',
-          'scheduleText': 'Tue-Thu-Sat 7:00 PM IST',
-          'monthlyFee': 1499.0,
-          'isLive': false,
-          'activeSessionTitle': 'Electrostatics & Gauss Law - Unlisted Stream',
-          'youtubeVideoId': 'dQw4w9WgXcQ',
-        },
-        {
-          'id': 3,
-          'teacherId': 4,
-          'title': 'SSC CGL, CHSL & UP Police Quantitative Batch',
-          'teacherName': 'Vikram Rathore',
-          'teacherCity': 'Lucknow',
-          'teacherLocality': 'Gomti Nagar',
-          'qualification': 'Ex-Income Tax Inspector, SSC Ranker',
-          'subject': 'Quantitative Aptitude',
-          'classGrade': 'One-Day Exams',
-          'scheduleText': 'Daily 8:00 AM IST',
-          'monthlyFee': 799.0,
-          'isLive': true,
-          'activeSessionTitle': 'Speed Math & Percentage Shortcuts',
-          'youtubeVideoId': 'dQw4w9WgXcQ',
-        },
-      ];
 
   List<dynamic> get _filteredBatches {
     return _batches.where((b) {

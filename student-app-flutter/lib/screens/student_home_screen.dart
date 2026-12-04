@@ -123,62 +123,16 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
         mode: _selectedMode != 'All' ? _selectedMode : null,
       );
       if (mounted) {
-        if (data.isNotEmpty) {
-          setState(() => _tutors = _applyClientModeFilter(data));
-        } else {
-          setState(() => _tutors = _applyClientModeFilter(_fallbackTutors()));
-        }
+        setState(() => _tutors = _applyClientModeFilter(data));
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _tutors = _applyClientModeFilter(_fallbackTutors()));
+        setState(() => _tutors = []);
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
-
-  List<dynamic> _fallbackTutors() => [
-        {
-          'id': 2,
-          'name': 'Ananya Sharma',
-          'qualification': 'M.Sc. Mathematics, B.Ed.',
-          'exp': '6 yrs',
-          'subjects': 'Maths, Science, Physics (Class 1-12)',
-          'fee': '₹2,500/mo',
-          'mode': 'Both',
-          'locality': 'Swaroop Nagar, Kanpur',
-          'rating': 4.85,
-          'match': 96,
-          'badges': ['Mobile', 'ID', 'Qualification', 'Background'],
-        },
-        {
-          'id': 3,
-          'name': 'Rajesh Verma',
-          'qualification': 'B.Tech IIT Kanpur',
-          'exp': '8 yrs',
-          'subjects': 'Physics, Maths, JEE Mains & Advanced',
-          'fee': '₹3,000/mo',
-          'mode': 'Online',
-          'locality': 'Kakadeo, Kanpur',
-          'rating': 4.92,
-          'match': 91,
-          'badges': ['Mobile', 'ID', 'Qualification'],
-        },
-        {
-          'id': 4,
-          'name': 'Priya Mishra',
-          'qualification': 'M.A. English, CTET Qualified',
-          'exp': '4.5 yrs',
-          'subjects': 'Biology, NEET UG, Class 9-12 Science',
-          'fee': '₹1,800/mo',
-          'mode': 'Offline',
-          'locality': 'Kalyanpur, Kanpur',
-          'rating': 4.70,
-          'match': 86,
-          'badges': ['Mobile', 'ID', 'Qualification'],
-        },
-      ];
 
   List<dynamic> _applyClientModeFilter(List<dynamic> list) {
     if (_selectedMode == 'All') return list;
@@ -364,7 +318,7 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                   child: Tooltip(
                     message: 'My Profile, Subscriptions & Downloads',
                     child: TutorAvatar(
-                      name: (_studentProfile['fullName'] ?? 'Aarav Gupta').toString(),
+                      name: (_studentProfile['fullName'] ?? 'Student').toString(),
                       photoUrl: _studentProfile['profilePhotoUrl']?.toString(),
                       radius: 17,
                     ),

@@ -34,29 +34,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     final list = await TeacherApiService.getMyBatches();
     if (mounted) {
       setState(() {
-        _myBatches = list.isNotEmpty
-            ? list
-            : [
-                {
-                  'id': 1,
-                  'title': 'Class 10 CBSE Maths Board Mastery Batch',
-                  'subject': 'Mathematics',
-                  'classGrade': 'Class 10',
-                  'enrolledCount': 24,
-                  'maxStudents': 40,
-                  'monthlyFee': 999,
-                  'scheduleText': 'Mon-Wed-Fri 6:30 PM IST',
-                  'folders': [
-                    {
-                      'id': 1,
-                      'folderName': 'Module 1: Real Numbers & Polynomials',
-                      'items': [
-                        {'title': 'Lecture 1: Euclid Division Lemma', 'itemType': 'Video'},
-                      ],
-                    }
-                  ],
-                },
-              ];
+        _myBatches = list;
         if (_myBatches.isNotEmpty) {
           _selectedBatchId = ((_myBatches.first['id'] ?? 1) as num).toInt();
         }
@@ -79,9 +57,10 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
-          child: SingleChildScrollView(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -157,6 +136,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
               ],
             ),
           ),
+        ),
         ),
       ),
     );
@@ -313,6 +293,23 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
               ],
             ),
             const SizedBox(height: 8),
+            if (_myBatches.isEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      const Icon(Icons.layers_outlined, size: 42, color: TutorSetuTeacherTheme.saffronOrange),
+                      const SizedBox(height: 8),
+                      const Text('No batches yet', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue)),
+                      const SizedBox(height: 4),
+                      const Text('Tap + New Batch to create your first batch and add subject playlists.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.textMuted)),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(onPressed: _showCreateBatchModal, icon: const Icon(Icons.add), label: const Text('Create First Batch')),
+                    ],
+                  ),
+                ),
+              ),
             ..._myBatches.map((b) {
               final bid = ((b['id'] ?? 1) as num).toInt();
               final isSelected = bid == _selectedBatchId;

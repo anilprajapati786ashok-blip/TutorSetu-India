@@ -84,18 +84,18 @@ class _TeacherOverviewTab extends StatefulWidget {
 
 class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
   Map<String, dynamic> _dashboard = {
-    'fullName': 'Ananya Sharma',
-    'ratingAvg': 4.85,
-    'totalReviews': 14,
-    'activeStudents': 6,
-    'newLeadsCount': 4,
-    'pendingDemos': 2,
-    'totalNetEarnings': 18500.0,
-    'walletBalance': 4500.0,
+    'fullName': 'Teacher Partner',
+    'ratingAvg': 0.0,
+    'totalReviews': 0,
+    'activeStudents': 0,
+    'newLeadsCount': 0,
+    'pendingDemos': 0,
+    'totalNetEarnings': 0.0,
+    'walletBalance': 0.0,
     'isPausedForLeads': false,
-    'verificationStatus': 'Approved',
-    'subscriptionTier': 'Pro',
-    'badges': {'mobileVerified': true, 'idVerified': true, 'qualificationVerified': true, 'backgroundVerified': true},
+    'verificationStatus': 'Draft',
+    'subscriptionTier': 'Free',
+    'badges': {'mobileVerified': true, 'idVerified': false, 'qualificationVerified': false, 'backgroundVerified': false},
   };
 
   @override

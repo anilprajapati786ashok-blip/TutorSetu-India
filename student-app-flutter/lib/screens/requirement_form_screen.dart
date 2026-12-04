@@ -72,34 +72,7 @@ class _RequirementFormScreenState extends State<RequirementFormScreen> {
     );
     if (mounted) {
       setState(() {
-        _matches = fallback.isNotEmpty
-            ? fallback
-            : [
-                {
-                  'id': 2,
-                  'fullName': 'Ananya Sharma',
-                  'qualification': 'M.Sc. Mathematics, B.Ed.',
-                  'experienceYears': 6,
-                  'subjectsCsv': 'Mathematics, Science, Physics',
-                  'monthlyFee': 2500,
-                  'teachingMode': 'Online & Offline',
-                  'locality': 'Swaroop Nagar, Kanpur',
-                  'ratingAvg': 4.85,
-                  'matchScore': 96,
-                },
-                {
-                  'id': 3,
-                  'fullName': 'Rajesh Verma',
-                  'qualification': 'B.Tech IIT Kanpur',
-                  'experienceYears': 8,
-                  'subjectsCsv': 'Physics, Mathematics, JEE Mains',
-                  'monthlyFee': 3000,
-                  'teachingMode': 'Online & Offline',
-                  'locality': 'Kakadeo, Kanpur',
-                  'ratingAvg': 4.92,
-                  'matchScore': 92,
-                },
-              ];
+        _matches = fallback;
       });
     }
   }

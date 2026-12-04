@@ -48,55 +48,7 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
     } catch (_) {
       if (mounted) {
         setState(() {
-          _tutor = {
-            'teacherId': widget.teacherId,
-            'fullName': 'Ananya Sharma',
-            'city': 'Kanpur',
-            'locality': 'Swaroop Nagar',
-            'mobileNumber': '9876543210',
-            'email': 'ananya.sharma@tutorsetu.in',
-            'offlineBatchAddress': '42/108 Swaroop Nagar, Near Motijheel, Kanpur',
-            'qualification': 'M.Sc. Mathematics, B.Ed.',
-            'experienceYears': 6,
-            'subjects': 'Mathematics, Physics, JEE Foundation',
-            'teachingMode': 'Online & Offline',
-            'monthlyFee': 2500,
-            'ratingAvg': 4.85,
-            'totalReviews': 14,
-            'bio': '6+ years helping Class 9-12 CBSE & JEE Foundation students build strong conceptual clarity.',
-            'batches': [
-              {
-                'id': 1,
-                'title': 'Class 10 CBSE Maths Board Mastery Batch',
-                'subject': 'Mathematics',
-                'classGrade': 'Class 10',
-                'monthlyFee': 999,
-                'scheduleText': 'Mon-Wed-Fri 6:30 PM',
-                'folders': [
-                  {
-                    'id': 1,
-                    'folderName': 'Module 1: Real Numbers & Polynomials',
-                    'description': 'Concept videos + NCERT Exemplar PDFs',
-                    'items': [
-                      {'id': 1, 'title': 'Lecture 1: Euclid Division Lemma', 'itemType': 'Video', 'youtubeUrl': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'durationMinutes': 48, 'isFreePreview': true},
-                      {'id': 2, 'title': 'Module 1 Formula Sheet PDF', 'itemType': 'Note', 'fileUrl': 'https://tutorsetu.in/materials/real-numbers.pdf', 'durationMinutes': 0, 'isFreePreview': true},
-                    ],
-                  },
-                ],
-              },
-            ],
-            'liveSessions': [
-              {'id': 1, 'sessionTitle': 'Quadratic Equations Live Doubt Clinic', 'scheduledAt': DateTime.now().add(const Duration(days: 1)).toIso8601String(), 'youtubeUnlistedUrl': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'durationMinutes': 60, 'isLiveNow': true},
-            ],
-            'studyMaterials': [
-              {'id': 101, 'title': 'Class 10 Maths Complete Formula & PYQ Pack', 'subject': 'Mathematics', 'classGrade': 'Class 10', 'price': 0, 'isFreeTier': true, 'fileUrl': 'https://tutorsetu.in/materials/maths-pyq.pdf'},
-              {'id': 102, 'title': 'Board Exam 100 Most Expected Questions PDF', 'subject': 'Mathematics', 'classGrade': 'Class 10', 'price': 99, 'isFreeTier': false, 'fileUrl': 'https://tutorsetu.in/materials/expected-100.pdf'},
-            ],
-            'mockTests': [
-              {'id': 1, 'title': 'CBSE Class 10 Maths Weekly Mock Test #1', 'subject': 'Mathematics', 'classGrade': 'Class 10', 'durationMinutes': 30, 'totalMarks': 50, 'price': 0, 'isFree': true},
-              {'id': 2, 'title': 'Full Syllabus Board Test Series (5 Tests)', 'subject': 'Mathematics', 'classGrade': 'Class 10', 'durationMinutes': 45, 'totalMarks': 80, 'price': 149, 'isFree': false},
-            ],
-          };
+          _tutor = {};
           _isLoading = false;
         });
       }

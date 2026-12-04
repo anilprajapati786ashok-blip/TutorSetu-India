@@ -58,69 +58,6 @@ class _NearbyTutorsMapScreenState extends State<NearbyTutorsMapScreen> {
         t['approxLatLng'] = LatLng(base.latitude + offsetLat, base.longitude + offsetLng);
         items.add(t);
       }
-    } else {
-      // Rich fallback demo tutors for Kanpur & Lucknow localities
-      final demoList = _selectedCity == 'Lucknow'
-          ? [
-              {
-                'teacherId': 4,
-                'fullName': 'Vikram Tiwari',
-                'locality': 'Gomti Nagar',
-                'city': 'Lucknow',
-                'subjectsCsv': 'Physics, JEE Prep',
-                'monthlyFee': 3200,
-                'ratingAvg': 4.8,
-                'experienceYears': 8,
-                'approxLatLng': const LatLng(26.8515, 81.0020),
-              },
-              {
-                'teacherId': 5,
-                'fullName': 'Neha Srivastava',
-                'locality': 'Aliganj',
-                'city': 'Lucknow',
-                'subjectsCsv': 'Mathematics, Class 9-12',
-                'monthlyFee': 2600,
-                'ratingAvg': 4.9,
-                'experienceYears': 6,
-                'approxLatLng': const LatLng(26.8935, 80.9480),
-              },
-            ]
-          : [
-              {
-                'teacherId': 2,
-                'fullName': 'Ananya Sharma',
-                'locality': 'Swaroop Nagar',
-                'city': 'Kanpur',
-                'subjectsCsv': 'Mathematics, Physics',
-                'monthlyFee': 2500,
-                'ratingAvg': 4.9,
-                'experienceYears': 6,
-                'approxLatLng': const LatLng(26.4818, 80.3135),
-              },
-              {
-                'teacherId': 3,
-                'fullName': 'Rajesh Verma',
-                'locality': 'Kakadeo',
-                'city': 'Kanpur',
-                'subjectsCsv': 'Physics, Chemistry (JEE/NEET)',
-                'monthlyFee': 3000,
-                'ratingAvg': 4.7,
-                'experienceYears': 9,
-                'approxLatLng': const LatLng(26.4778, 80.2940),
-              },
-              {
-                'teacherId': 6,
-                'fullName': 'Priya Mishra',
-                'locality': 'Kalyanpur',
-                'city': 'Kanpur',
-                'subjectsCsv': 'Biology, Science (Class 8-12)',
-                'monthlyFee': 2200,
-                'ratingAvg': 4.8,
-                'experienceYears': 5,
-                'approxLatLng': const LatLng(26.5060, 80.2480),
-              },
-            ];
-      items.addAll(demoList);
     }
 
     if (mounted) {

@@ -4,6 +4,9 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'teacher_login_screen.dart';
 import 'teacher_policy_pages_screen.dart';
+import 'manage_batches_live_screen.dart';
+import 'teacher_content_studio_screen.dart';
+import 'lead_inbox_screen.dart';
 
 class TeacherProfileScreen extends StatefulWidget {
   const TeacherProfileScreen({super.key});
@@ -12,11 +15,16 @@ class TeacherProfileScreen extends StatefulWidget {
   State<TeacherProfileScreen> createState() => _TeacherProfileScreenState();
 }
 
-class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
+class _TeacherProfileScreenState extends State<TeacherProfileScreen> with SingleTickerProviderStateMixin {
+  late TabController _tabCtrl;
   bool _loading = true;
   bool _saving = false;
   bool _uploadingDp = false;
   String? _photoUrl;
+
+  List<dynamic> _myBatches = [];
+  List<dynamic> _myMaterials = [];
+  List<dynamic> _myTests = [];
 
   final _nameCtrl = TextEditingController();
   final _mobileCtrl = TextEditingController();
@@ -44,11 +52,13 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
   @override
   void initState() {
     super.initState();
+    _tabCtrl = TabController(length: 6, vsync: this);
     _load();
   }
 
   @override
   void dispose() {
+    _tabCtrl.dispose();
     _nameCtrl.dispose();
     _mobileCtrl.dispose();
     _emailCtrl.dispose();
@@ -73,25 +83,28 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final res = await TeacherApiService.getProfile();
+    final batches = await TeacherApiService.getMyBatches();
+    final mats = await TeacherApiService.getMyStudyMaterials();
+    final tests = await TeacherApiService.getMyMockTests();
     final user = (res['user'] as Map?) ?? res;
     final prof = (res['profile'] as Map?) ?? res;
 
-    _nameCtrl.text = (user['fullName'] ?? 'Ananya Sharma').toString();
-    _mobileCtrl.text = (user['mobileNumber'] ?? '9876543210').toString();
-    _emailCtrl.text = (user['email'] ?? 'ananya.sharma@tutorsetu.in').toString();
-    _stateCtrl.text = (user['state'] ?? 'Uttar Pradesh').toString();
-    _cityCtrl.text = (user['city'] ?? 'Kanpur').toString();
-    _localityCtrl.text = (user['locality'] ?? 'Swaroop Nagar').toString();
-    _pincodeCtrl.text = (user['pincode'] ?? '208002').toString();
-    _batchAddrCtrl.text = (prof['offlineBatchAddress'] ?? 'Swaroop Nagar, Kanpur').toString();
-    _qualCtrl.text = (prof['qualification'] ?? 'M.Sc. Mathematics, B.Ed.').toString();
-    _expCtrl.text = (prof['experienceYears'] ?? '6').toString();
-    _subjectsCtrl.text = (prof['subjectsCsv'] ?? prof['primarySubjects'] ?? 'Mathematics, Physics').toString();
-    _classesCtrl.text = (prof['classesCsv'] ?? prof['targetClasses'] ?? 'Class 9, Class 10, JEE Mains').toString();
+    _nameCtrl.text = (user['fullName'] ?? 'Teacher Partner').toString();
+    _mobileCtrl.text = (user['mobileNumber'] ?? '').toString();
+    _emailCtrl.text = (user['email'] ?? '').toString();
+    _stateCtrl.text = (user['state'] ?? '').toString();
+    _cityCtrl.text = (user['city'] ?? '').toString();
+    _localityCtrl.text = (user['locality'] ?? '').toString();
+    _pincodeCtrl.text = (user['pincode'] ?? '').toString();
+    _batchAddrCtrl.text = (prof['offlineBatchAddress'] ?? '').toString();
+    _qualCtrl.text = (prof['qualification'] ?? '').toString();
+    _expCtrl.text = (prof['experienceYears'] ?? '0').toString();
+    _subjectsCtrl.text = (prof['subjectsCsv'] ?? prof['primarySubjects'] ?? '').toString();
+    _classesCtrl.text = (prof['classesCsv'] ?? prof['targetClasses'] ?? '').toString();
     _langsCtrl.text = (prof['languagesCsv'] ?? prof['languagesSpoken'] ?? 'Hindi, English').toString();
-    _monthlyFeeCtrl.text = (prof['monthlyFee'] ?? '2500').toString();
-    _sessionFeeCtrl.text = (prof['perSessionFee'] ?? '400').toString();
-    _bioCtrl.text = (prof['bio'] ?? 'Passionate educator helping students master concepts from basics to exam excellence.').toString();
+    _monthlyFeeCtrl.text = (prof['monthlyFee'] ?? '2000').toString();
+    _sessionFeeCtrl.text = (prof['perSessionFee'] ?? '300').toString();
+    _bioCtrl.text = (prof['bio'] ?? '').toString();
     _chatLimitCtrl.text = (prof['freeChatMessageLimit'] ?? '5').toString();
     _demoFeeCtrl.text = (prof['demoFee'] ?? '0').toString();
     _teachingMode = (prof['teachingMode'] ?? 'Both').toString();
@@ -99,7 +112,14 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
     _demoIsFree = prof['demoIsFree'] != false;
     _photoUrl = prof['profilePhotoUrl']?.toString();
 
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() {
+        _myBatches = batches;
+        _myMaterials = mats;
+        _myTests = tests;
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _pickAndUploadDp() async {
@@ -174,17 +194,39 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
             IconButton(
               icon: const Icon(Icons.logout),
               tooltip: 'Sign Out',
-              onPressed: () => Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const TeacherLoginScreen()), (_) => false),
+              onPressed: () async {
+                await TeacherApiService.logout();
+                if (!context.mounted) return;
+                Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const TeacherLoginScreen()), (_) => false);
+              },
             ),
           ],
+          bottom: TabBar(
+            controller: _tabCtrl,
+            isScrollable: true,
+            labelColor: Colors.white,
+            unselectedLabelColor: Colors.white70,
+            indicatorColor: TutorSetuTeacherTheme.saffronOrange,
+            tabs: const [
+              Tab(text: 'Profile & Settings'),
+              Tab(text: 'Batches & Playlists'),
+              Tab(text: 'Demo Classes'),
+              Tab(text: 'Notes & Syllabus'),
+              Tab(text: 'Test Series'),
+              Tab(text: 'Live Classes'),
+            ],
+          ),
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
-            : SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+            : TabBarView(
+                controller: _tabCtrl,
+                children: [
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
                     // Profile Header Card
                     Container(
                       padding: const EdgeInsets.all(18),
@@ -362,6 +404,121 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> {
                     ),
                   ],
                 ),
+                  ),
+                  // Tab 2: Batches & Playlists
+                  ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ManageBatchesLiveScreen())).then((_) => _load()),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Create / Manage Batches & Subject Playlists'),
+                      ),
+                      const SizedBox(height: 12),
+                      if (_myBatches.isEmpty)
+                        const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No batches created yet. Tap above to create your first batch!')))
+                      else
+                        ..._myBatches.map((b) => Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: ListTile(
+                                  title: Text((b['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
+                                  subtitle: Text('${b['subject']} • ₹${b['monthlyFee'] ?? 0}/mo • ${b['scheduleText'] ?? ''}'),
+                                  trailing: const Icon(Icons.arrow_forward_ios, size: 15),
+                                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ManageBatchesLiveScreen())).then((_) => _load()),
+                                ),
+                              ),
+                            )),
+                    ],
+                  ),
+                  // Tab 3: Demo Classes
+                  ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Demo Class Configuration', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                              const SizedBox(height: 6),
+                              Text(_demoIsFree ? 'Status: FREE Demo Class Enabled' : 'Status: Paid Demo Class (₹${_demoFeeCtrl.text})'),
+                              const SizedBox(height: 12),
+                              ElevatedButton.icon(
+                                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LeadInboxScreen())),
+                                icon: const Icon(Icons.inbox_outlined),
+                                label: const Text('Manage Incoming Demo Requests'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  // Tab 4: Notes & Syllabus
+                  ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherContentStudioScreen(initialTab: 0))).then((_) => _load()),
+                        icon: const Icon(Icons.upload_file),
+                        label: const Text('+ Publish Notes / Syllabus / PYQs'),
+                      ),
+                      const SizedBox(height: 12),
+                      if (_myMaterials.isEmpty)
+                        const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No notes or syllabus uploaded yet.')))
+                      else
+                        ..._myMaterials.map((m) => Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: ListTile(
+                                  title: Text((m['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                                  subtitle: Text('${m['subject']} • ${m['isFreeTier'] == true ? 'FREE' : '₹${m['price']}'}'),
+                                ),
+                              ),
+                            )),
+                    ],
+                  ),
+                  // Tab 5: Test Series
+                  ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherContentStudioScreen(initialTab: 1))).then((_) => _load()),
+                        icon: const Icon(Icons.quiz_outlined),
+                        label: const Text('+ Create Digital Mock Test / Test Series'),
+                      ),
+                      const SizedBox(height: 12),
+                      if (_myTests.isEmpty)
+                        const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No mock tests created yet.')))
+                      else
+                        ..._myTests.map((t) => Card(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: ListTile(
+                                  title: Text((t['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                                  subtitle: Text('${t['subject']} • ${t['durationMinutes']} mins • ${t['isFree'] == true ? 'FREE' : '₹${t['price']}'}'),
+                                ),
+                              ),
+                            )),
+                    ],
+                  ),
+                  // Tab 6: Live Classes
+                  ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ManageBatchesLiveScreen())),
+                        icon: const Icon(Icons.podcasts),
+                        label: const Text('Go Live / Schedule YouTube Unlisted Class'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
       ),
     );

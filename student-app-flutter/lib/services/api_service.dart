@@ -12,6 +12,43 @@ class ApiService {
     return prefs.getString('jwt_token');
   }
 
+  static Future<bool> hasValidSession() async {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('jwt_token');
+    return token != null && token.trim().isNotEmpty && !token.startsWith('mock_');
+  }
+
+  static Future<void> saveSession(String token, Map<String, dynamic>? user) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('jwt_token', token);
+    if (user != null) {
+      await prefs.setString('user_profile_json', jsonEncode(user));
+    }
+  }
+
+  static Future<Map<String, dynamic>?> getCachedUser() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('user_profile_json');
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> logout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('jwt_token');
+    await prefs.remove('user_profile_json');
+  }
+
+  static Future<void> _checkAuth(int statusCode) async {
+    if (statusCode == 401) {
+      await logout();
+    }
+  }
+
   static Future<Map<String, String>> _headers() async {
     final token = await _getToken();
     return {
@@ -93,6 +130,7 @@ class ApiService {
 
       final uri = Uri.parse('$baseUrl/student/tutors').replace(queryParameters: qParams);
       final res = await http.get(uri, headers: await _headers());
+      await _checkAuth(res.statusCode);
       if (res.statusCode == 200) {
         return jsonDecode(res.body) as List<dynamic>;
       }
@@ -461,22 +499,11 @@ class ApiService {
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('jwt_token', data['token'].toString());
+        await saveSession(data['token'].toString(), data['user'] as Map<String, dynamic>?);
       }
       return data;
-    } catch (_) {
-      return {
-        'token': 'mock_student_jwt_token',
-        'user': {
-          'fullName': payload['fullName'] ?? 'Aarav Gupta',
-          'email': payload['email'] ?? '',
-          'city': payload['city'] ?? 'Kanpur',
-          'state': payload['state'] ?? 'Uttar Pradesh',
-          'locality': payload['locality'] ?? 'Swaroop Nagar',
-          'pincode': payload['pincode'] ?? '208002',
-        }
-      };
+    } catch (e) {
+      return {'error': 'Unable to reach server. Please check your internet connection.'};
     }
   }
 
@@ -489,16 +516,14 @@ class ApiService {
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('jwt_token', data['token'].toString());
+        if (data['requiresEmailReverification'] != true) {
+          await saveSession(data['token'].toString(), data['user'] as Map<String, dynamic>?);
+        }
         return data;
       }
       return {'error': data['message'] ?? 'Invalid email or password'};
     } catch (_) {
-      return {
-        'token': 'mock_student_jwt_token',
-        'user': {'fullName': 'Aarav Gupta', 'email': email, 'role': 'Student', 'city': 'Kanpur'}
-      };
+      return {'error': 'Unable to connect to TutorSetu server. Please try again.'};
     }
   }
 
@@ -537,8 +562,7 @@ class ApiService {
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('jwt_token', data['token'].toString());
+        await saveSession(data['token'].toString(), data['user'] as Map<String, dynamic>?);
       }
       return data;
     } catch (_) {
@@ -563,22 +587,11 @@ class ApiService {
   static Future<Map<String, dynamic>> getStudentProfile() async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/student/profile'), headers: await _headers());
+      await _checkAuth(res.statusCode);
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
-    return {
-      'id': 5,
-      'fullName': 'Aarav Gupta',
-      'mobileNumber': '9811122233',
-      'email': 'aarav.gupta@tutorsetu.in',
-      'state': 'Uttar Pradesh',
-      'city': 'Kanpur',
-      'locality': 'Swaroop Nagar',
-      'pincode': '208002',
-      'classGrade': 'Class 10',
-      'referralCode': 'TS5001SETU',
-      'hasUnlimitedChat': false,
-      'profilePhotoUrl': null,
-    };
+    final cached = await getCachedUser();
+    return cached ?? {};
   }
 
   static Future<Map<String, dynamic>> updateStudentProfile(Map<String, dynamic> payload) async {
@@ -744,13 +757,9 @@ class ApiService {
     try {
       final q = (search != null && search.isNotEmpty) ? '?search=${Uri.encodeComponent(search)}' : '';
       final res = await http.get(Uri.parse('$baseUrl/student/chat-contacts$q'), headers: await _headers());
+      await _checkAuth(res.statusCode);
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
-    return {
-      'hasUnlimitedChat': false,
-      'teachers': [
-        {'teacherId': 2, 'fullName': 'Ananya Sharma', 'city': 'Kanpur', 'subjectsCsv': 'Mathematics, Physics', 'freeChatMessageLimit': 5, 'isSubscribed': true},
-      ],
-    };
+    return {'hasUnlimitedChat': false, 'teachers': []};
   }
 }
