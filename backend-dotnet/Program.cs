@@ -80,6 +80,18 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
+try
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<TutorSetuDbContext>();
+    await db.Database.ExecuteSqlRawAsync(
+        "ALTER TABLE weekly_mock_tests ADD COLUMN IF NOT EXISTS test_pdf_url VARCHAR(500) NULL;");
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Startup schema check for weekly_mock_tests.test_pdf_url skipped.");
+}
+
 var webRoot = app.Environment.WebRootPath ?? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot");
 Directory.CreateDirectory(Path.Combine(webRoot, "uploads"));
 
