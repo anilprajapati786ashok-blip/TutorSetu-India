@@ -306,11 +306,141 @@ export default function App() {
   // Initial Fetch (runs whenever adminToken becomes active)
   useEffect(() => {
     if (!isValidAdminSession(adminToken, adminUser)) return;
-    fetchOverview();
-    fetchSettings();
-    fetchCatalogAndPlans();
-    fetchContentModeration();
+    loadAll();
   }, [adminToken]);
+
+  const loadAll = async () => {
+    await Promise.all([
+      fetchOverview(),
+      fetchSettings(),
+      fetchCatalogAndPlans(),
+      fetchContentModeration(),
+      fetchUsers(),
+      fetchDocuments(),
+      fetchUnmatched(),
+      fetchPayouts(),
+      fetchComplaints(),
+      fetchPromos(),
+      fetchBatches(),
+      fetchAuditLogs(),
+    ]);
+  };
+
+  const handleApiFailure = async (res, label) => {
+    let msg = `${label} failed (HTTP ${res.status}).`;
+    try {
+      const err = await res.json();
+      if (err?.message) msg = `${label}: ${err.message}`;
+    } catch (_) {}
+    showNotification(msg);
+  };
+
+  const fetchUsers = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/users`);
+      if (!res.ok) {
+        await handleApiFailure(res, 'Users fetch');
+        return;
+      }
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (data?.users || []);
+      setUsers(list.map((u) => ({
+        id: u.id,
+        fullName: u.fullName || '',
+        mobileNumber: u.mobileNumber || '',
+        email: u.email || '',
+        role: u.role || 'Student',
+        state: u.state || '',
+        city: u.city || '',
+        locality: u.locality || '',
+        isSuspended: !!u.isSuspended,
+        subscriptionTier: u.subscriptionTier || 'Free',
+        verificationStatus: u.verificationStatus || null,
+        verificationBadges: u.verificationBadges || null,
+        createdAt: u.createdAt || '',
+      })));
+    } catch (_) {
+      showNotification('Unable to load Users from server.');
+    }
+  };
+
+  const fetchDocuments = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/documents/pending`);
+      if (!res.ok) {
+        await handleApiFailure(res, 'Pending documents fetch');
+        return;
+      }
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (data?.docs || []);
+      setDocs(list.map((d) => ({
+        id: d.id,
+        teacherId: d.teacherId,
+        teacherName: d.teacherName || 'Teacher',
+        city: d.city || '',
+        docType: d.docType || d.documentType || '',
+        docUrl: d.docUrl || d.fileUrl || '',
+        status: d.status || 'Pending',
+        uploadedAt: d.uploadedAt || '',
+      })));
+    } catch (_) {
+      showNotification('Unable to load Pending Documents.');
+    }
+  };
+
+  const fetchUnmatched = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/unmatched-requirements`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setUnmatched(Array.isArray(data?.unmatched) ? data.unmatched : []);
+    } catch (_) {}
+  };
+
+  const fetchPayouts = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/payouts/pending`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) setPayouts(data);
+    } catch (_) {}
+  };
+
+  const fetchComplaints = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/complaints`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) setComplaints(data);
+    } catch (_) {}
+  };
+
+  const fetchPromos = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/promos`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) setPromos(data);
+    } catch (_) {}
+  };
+
+  const fetchBatches = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/batches`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) setBatches(data);
+    } catch (_) {}
+  };
+
+  const fetchAuditLogs = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/audit-logs`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) setAuditLogs(data);
+    } catch (_) {}
+  };
 
   const fetchContentModeration = async () => {
     try {
@@ -436,11 +566,15 @@ export default function App() {
   const fetchOverview = async () => {
     try {
       const res = await authFetch(`${API_BASE}/overview`);
-      if (res.ok) {
-        const data = await res.json();
-        setOverview((prev) => ({ ...prev, ...data }));
+      if (!res.ok) {
+        await handleApiFailure(res, 'Overview fetch');
+        return;
       }
-    } catch (_) {}
+      const data = await res.json();
+      setOverview((prev) => ({ ...prev, ...data }));
+    } catch (_) {
+      showNotification('Unable to load Overview from server.');
+    }
   };
 
   const fetchSettings = async () => {
@@ -604,7 +738,11 @@ export default function App() {
   };
 
   const filteredUsers = users.filter((u) => {
-    const matchesSearch = u.fullName.toLowerCase().includes(userSearch.toLowerCase()) || u.mobileNumber.includes(userSearch) || u.city.toLowerCase().includes(userSearch.toLowerCase());
+    const q = userSearch.toLowerCase();
+    const matchesSearch =
+      (u.fullName || '').toLowerCase().includes(q) ||
+      (u.mobileNumber || '').includes(userSearch) ||
+      (u.city || '').toLowerCase().includes(q);
     const matchesRole = !userRoleFilter || u.role === userRoleFilter;
     return matchesSearch && matchesRole;
   });
@@ -612,6 +750,8 @@ export default function App() {
   const selectTab = (nextTab) => {
     setTab(nextTab);
     setMobileMenuOpen(false);
+    if (nextTab === 'users') fetchUsers();
+    if (nextTab === 'docs') fetchDocuments();
   };
 
   if (!isValidAdminSession(adminToken, adminUser)) {
@@ -1166,11 +1306,18 @@ export default function App() {
                     <td>
                       <small>{u.subscriptionTier || 'Free'}</small>
                       {u.role === 'Teacher' && (
-                        <div style={{ fontSize: '11px', color: '#15803d', fontWeight: 600 }}>
-                          {u.verificationBadges?.idVerified ? 'ID✓ ' : 'ID✗ '}
-                          {u.verificationBadges?.qualificationVerified ? 'Qual✓ ' : 'Qual✗ '}
-                          {u.verificationBadges?.backgroundVerified ? 'BG✓' : 'BG✗'}
-                        </div>
+                        <>
+                          {u.verificationStatus && (
+                            <div style={{ fontSize: '11px', fontWeight: 700, color: u.verificationStatus === 'Verified' ? '#15803d' : '#ff6b00' }}>
+                              Status: {u.verificationStatus}
+                            </div>
+                          )}
+                          <div style={{ fontSize: '11px', color: '#15803d', fontWeight: 600 }}>
+                            {u.verificationBadges?.idVerified ? 'ID✓ ' : 'ID✗ '}
+                            {u.verificationBadges?.qualificationVerified ? 'Qual✓ ' : 'Qual✗ '}
+                            {u.verificationBadges?.backgroundVerified ? 'BG✓' : 'BG✗'}
+                          </div>
+                        </>
                       )}
                     </td>
                     <td>

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/comments_sheet.dart';
@@ -583,6 +584,15 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
                       icon: const Icon(Icons.timer_outlined, size: 15),
                       label: const Text('Take Digital Test'),
                     ),
+                    if ((t['testPdfUrl'] ?? '').toString().isNotEmpty)
+                      OutlinedButton.icon(
+                        onPressed: () => launchUrl(
+                          Uri.parse(t['testPdfUrl'].toString()),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
+                        label: const Text('Download / View Test PDF'),
+                      ),
                     if (price > 0)
                       OutlinedButton(
                         onPressed: () => _buyItem('MockTest', tid, (t['title'] ?? 'Test Series').toString(), price),

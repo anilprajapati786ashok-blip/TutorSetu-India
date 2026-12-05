@@ -373,6 +373,7 @@ public class WeeklyMockTest
     [Column("category_name")] public string? CategoryName { get; set; }
     [Column("sub_category_name")] public string? SubCategoryName { get; set; }
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
+    [Column("test_pdf_url")] public string? TestPdfUrl { get; set; }
     [Column("price")] public decimal Price { get; set; }
     [Column("is_free")] public bool IsFree { get; set; } = true;
     [Column("syllabus_summary")] public string? SyllabusSummary { get; set; }

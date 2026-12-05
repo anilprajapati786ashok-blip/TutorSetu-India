@@ -869,6 +869,7 @@ public class TeacherController : ControllerBase
             DurationMinutes = dto.DurationMinutes,
             TotalMarks = dto.TotalMarks,
             ThumbnailUrl = dto.ThumbnailUrl,
+            TestPdfUrl = dto.TestPdfUrl,
             Price = dto.IsFree ? 0m : dto.Price,
             IsFree = dto.IsFree,
             SyllabusSummary = dto.SyllabusSummary,

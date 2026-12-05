@@ -218,6 +218,8 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
     bool isFree = true;
     String? thumbUrl;
     String? thumbName;
+    String? pdfUrl;
+    String? pdfName;
 
     showModalBottomSheet(
       context: context,
@@ -291,6 +293,21 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                   icon: const Icon(Icons.image_outlined),
                   label: Text(thumbName ?? 'Upload Thumbnail Image (Optional)'),
                 ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf'], withData: true);
+                    if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                    final f = picked.files.first;
+                    final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                    setModalState(() {
+                      pdfUrl = res['url']?.toString();
+                      pdfName = f.name;
+                    });
+                  },
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  label: Text(pdfName ?? 'Upload Test Paper PDF (Optional)'),
+                ),
                 const SizedBox(height: 14),
                 ElevatedButton(
                   onPressed: () async {
@@ -305,6 +322,7 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                       'durationMinutes': int.tryParse(durCtrl.text) ?? 30,
                       'totalMarks': double.tryParse(marksCtrl.text) ?? 50,
                       'thumbnailUrl': thumbUrl,
+                      'testPdfUrl': pdfUrl,
                       'price': isFree ? 0 : (double.tryParse(priceCtrl.text) ?? 99),
                       'isFree': isFree,
                     });

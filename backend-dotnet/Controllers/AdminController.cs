@@ -29,8 +29,8 @@ public class AdminController : ControllerBase
         var pendingVerifications = await _db.TeacherProfiles.CountAsync(t => t.VerificationStatus == "Submitted" || t.VerificationStatus == "UnderReview");
         var activeTuitions = await _db.TuitionConnections.CountAsync(c => c.Status == "Active");
         var unmatchedCount = await _db.TuitionRequirements.CountAsync(r => r.Status == "Unmatched" || r.Status == "Open");
-        var monthlyRevenue = await _db.PaymentTransactions.Where(p => p.Status == "Paid").SumAsync(p => p.GrossAmount);
-        var platformCommission = await _db.PaymentTransactions.Where(p => p.Status == "Paid").SumAsync(p => p.PlatformCommission);
+        var monthlyRevenue = await _db.PaymentTransactions.Where(p => p.Status == "Paid").SumAsync(p => (decimal?)p.GrossAmount) ?? 0m;
+        var platformCommission = await _db.PaymentTransactions.Where(p => p.Status == "Paid").SumAsync(p => (decimal?)p.PlatformCommission) ?? 0m;
         var openComplaints = await _db.ComplaintsDisputes.CountAsync(c => c.Status == "Open");
         var pendingPayoutCount = await _db.TeacherPayouts.CountAsync(p => p.Status == "Requested");
         var activeBatches = await _db.CourseBatches.CountAsync(b => b.IsActive);
@@ -40,18 +40,18 @@ public class AdminController : ControllerBase
         var teachers = await _db.TeacherProfiles.ToListAsync();
 
         var cityAnalytics = requirements
-            .GroupBy(r => r.City)
+            .GroupBy(r => r.City ?? "Unknown")
             .Select(g => new
             {
                 city = g.Key,
                 studentDemand = g.Count(),
-                teacherSupply = teachers.Count() // In real multi-city, join users.city
+                teacherSupply = teachers.Count()
             })
             .OrderByDescending(x => x.studentDemand)
             .Take(10);
 
         var subjectAnalytics = requirements
-            .GroupBy(r => r.Subject)
+            .GroupBy(r => r.Subject ?? "General")
             .Select(g => new
             {
                 subject = g.Key,
@@ -62,16 +62,14 @@ public class AdminController : ControllerBase
 
         var leadTotal = await _db.TutorMatches.CountAsync();
         var leadAccepted = await _db.TutorMatches.CountAsync(m => m.LeadStatus == "Accepted" || m.LeadStatus == "DemoBooked");
-        var leadConversionRate = leadTotal > 0 ? Math.Round((decimal)leadAccepted * 100m / leadTotal, 1) : 64.5m;
+        var leadConversionRate = leadTotal > 0 ? Math.Round((decimal)leadAccepted * 100m / leadTotal, 1) : 0m;
 
-        var monthlyRevenueTrend = new[]
-        {
-            new { month = "Jul", revenue = 42000m, commission = 4200m },
-            new { month = "Aug", revenue = 58000m, commission = 5800m },
-            new { month = "Sep", revenue = 71000m, commission = 7100m },
-            new { month = "Oct", revenue = 84000m, commission = 8400m },
-            new { month = "Nov", revenue = monthlyRevenue > 0 ? monthlyRevenue : 96000m, commission = platformCommission > 0 ? platformCommission : 9600m },
-        };
+        var monthlyRevenueTrend = monthlyRevenue > 0
+            ? new[]
+            {
+                new { month = DateTime.UtcNow.ToString("MMM"), revenue = monthlyRevenue, commission = platformCommission }
+            }
+            : Array.Empty<object>();
 
         return Ok(new
         {
@@ -184,20 +182,25 @@ public class AdminController : ControllerBase
     {
         var docs = await (
             from d in _db.TeacherDocuments
-            join u in _db.Users on d.TeacherId equals u.Id
-            join tp in _db.TeacherProfiles on u.Id equals tp.UserId
+            join u in _db.Users on d.TeacherId equals u.Id into uJoin
+            from u in uJoin.DefaultIfEmpty()
+            join tp in _db.TeacherProfiles on d.TeacherId equals tp.UserId into tpJoin
+            from tp in tpJoin.DefaultIfEmpty()
             where d.ReviewStatus == "Pending"
-            orderby d.UploadedAt
+            orderby d.UploadedAt descending
             select new
             {
                 d.Id,
                 d.TeacherId,
-                teacherName = u.FullName,
-                mobile = u.MobileNumber,
-                u.City,
-                tp.Qualification,
+                teacherName = u != null ? u.FullName : "Unknown Teacher",
+                mobile = u != null ? u.MobileNumber : "",
+                city = u != null ? (u.City ?? "") : "",
+                qualification = tp != null ? tp.Qualification : null,
                 d.DocumentType,
+                docType = d.DocumentType,
                 d.FileUrl,
+                docUrl = d.FileUrl,
+                status = d.ReviewStatus,
                 d.UploadedAt
             }
         ).ToListAsync();
@@ -206,12 +209,15 @@ public class AdminController : ControllerBase
     }
 
     [HttpPost("documents/{docId}/review")]
+    [HttpPost("documents-queue/{docId}/review")]
     public async Task<IActionResult> ReviewDocument(ulong docId, [FromBody] ReviewDocumentRequest dto)
     {
         var doc = await _db.TeacherDocuments.FirstOrDefaultAsync(d => d.Id == docId);
         if (doc == null) return NotFound();
 
-        doc.ReviewStatus = dto.Decision == "Approve" ? "Approved" : "Rejected";
+        var isApprove = string.Equals(dto.Decision, "Approve", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(dto.Decision, "Approved", StringComparison.OrdinalIgnoreCase);
+        doc.ReviewStatus = isApprove ? "Approved" : "Rejected";
         doc.RejectionReason = dto.RejectionReason;
         doc.ReviewedByAdminId = CurrentAdminId;
         doc.ReviewedAt = DateTime.UtcNow;
@@ -243,22 +249,30 @@ public class AdminController : ControllerBase
     public async Task<IActionResult> GetUsers([FromQuery] string? role, [FromQuery] string? search, [FromQuery] string? city)
     {
         var query = _db.Users.AsQueryable();
-        if (!string.IsNullOrWhiteSpace(role)) query = query.Where(u => u.Role == role);
-        if (!string.IsNullOrWhiteSpace(city)) query = query.Where(u => (u.City ?? "").Contains(city));
+        if (!string.IsNullOrWhiteSpace(role))
+            query = query.Where(u => u.Role == role);
+        else
+            query = query.Where(u => u.Role == "Student" || u.Role == "Parent" || u.Role == "Teacher");
+
+        if (!string.IsNullOrWhiteSpace(city))
+            query = query.Where(u => (u.City ?? "").Contains(city));
+
         if (!string.IsNullOrWhiteSpace(search))
         {
-            query = query.Where(u => u.FullName.Contains(search) || u.MobileNumber.Contains(search) || (u.Email != null && u.Email.Contains(search)));
+            query = query.Where(u =>
+                (u.FullName ?? "").Contains(search) ||
+                (u.MobileNumber ?? "").Contains(search) ||
+                (u.Email != null && u.Email.Contains(search)));
         }
 
-        var users = await query.OrderByDescending(u => u.CreatedAt).Take(100).ToListAsync();
-        var teacherProfiles = await _db.TeacherProfiles.ToDictionaryAsync(t => t.UserId);
-        var studentProfiles = await _db.StudentProfiles.ToDictionaryAsync(s => s.UserId);
-
-        var enriched = users.Select(u =>
-        {
-            teacherProfiles.TryGetValue(u.Id, out var tp);
-            studentProfiles.TryGetValue(u.Id, out var sp);
-            return new
+        var enriched = await (
+            from u in query
+            join tp in _db.TeacherProfiles on u.Id equals tp.UserId into tpJoin
+            from tp in tpJoin.DefaultIfEmpty()
+            join sp in _db.StudentProfiles on u.Id equals sp.UserId into spJoin
+            from sp in spJoin.DefaultIfEmpty()
+            orderby u.CreatedAt descending
+            select new
             {
                 u.Id,
                 u.FullName,
@@ -272,17 +286,23 @@ public class AdminController : ControllerBase
                 u.SuspensionReason,
                 u.IsActive,
                 u.CreatedAt,
-                profilePhotoUrl = u.ProfilePhotoUrl ?? tp?.ProfilePhotoUrl,
-                subscriptionTier = u.Role == "Teacher" ? (tp?.SubscriptionTier ?? "Free") : (sp?.SubscriptionTier ?? "Free"),
+                profilePhotoUrl = u.ProfilePhotoUrl ?? (tp != null ? tp.ProfilePhotoUrl : null),
+                subscriptionTier = u.Role == "Teacher"
+                    ? (tp != null && tp.SubscriptionTier != null ? tp.SubscriptionTier : "Free")
+                    : (sp != null && sp.SubscriptionTier != null ? sp.SubscriptionTier : "Free"),
+                verificationStatus = u.Role == "Teacher"
+                    ? (tp != null && tp.VerificationStatus != null ? tp.VerificationStatus : "Draft")
+                    : null,
                 verificationBadges = u.Role == "Teacher" ? new
                 {
                     mobileVerified = u.IsMobileVerified,
-                    idVerified = tp?.IsIdVerified ?? false,
-                    qualificationVerified = tp?.IsQualificationVerified ?? false,
-                    backgroundVerified = tp?.IsBackgroundVerified ?? false
+                    idVerified = tp != null && tp.IsIdVerified,
+                    qualificationVerified = tp != null && tp.IsQualificationVerified,
+                    backgroundVerified = tp != null && tp.IsBackgroundVerified
                 } : null
-            };
-        });
+            }
+        ).Take(200).ToListAsync();
+
         return Ok(enriched);
     }
 

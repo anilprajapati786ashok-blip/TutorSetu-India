@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/comments_sheet.dart';
@@ -486,6 +487,15 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
                                   label: const Text('Take Test'),
                                   style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTheme.navyBlue, foregroundColor: Colors.white),
                                 ),
+                                if ((t['testPdfUrl'] ?? '').toString().isNotEmpty)
+                                  OutlinedButton.icon(
+                                    onPressed: () => launchUrl(
+                                      Uri.parse(t['testPdfUrl'].toString()),
+                                      mode: LaunchMode.externalApplication,
+                                    ),
+                                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
+                                    label: const Text('Download / View Test PDF'),
+                                  ),
                                 if (price > 0)
                                   OutlinedButton(
                                     onPressed: () async {

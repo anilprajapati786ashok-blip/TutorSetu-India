@@ -184,7 +184,8 @@ public record CreateMockTestRequest(
     string? ThumbnailUrl,
     decimal Price,
     bool IsFree,
-    string? SyllabusSummary
+    string? SyllabusSummary,
+    string? TestPdfUrl = null
 );
 
 public record AddTestQuestionRequest(
