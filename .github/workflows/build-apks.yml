@@ -1,57 +1,17 @@
-name: Build TutorSetu 3 APKs & Auto-Deploy Plesk
+name: Build TutorSetu 3 Shell APKs
 
 on:
   push:
     branches: [ main, master ]
+    paths:
+      - '*_shell_flutter/**'
+      - 'admin_app_flutter/**'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  deploy-plesk:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '8.0.x'
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Publish .NET 8 Backend
-        working-directory: backend-dotnet
-        run: dotnet publish -c Release -o ../publish-api
-
-      - name: Build React Admin Panel
-        working-directory: admin-panel-web
-        run: |
-          npm ci
-          npm run build
-
-      - name: Auto-Deploy Backend & Admin to Plesk via FTPS
-        env:
-          FTP_HOST: ${{ secrets.PLESK_FTP_HOST }}
-          FTP_USER: ${{ secrets.PLESK_FTP_USER }}
-          FTP_PASS: ${{ secrets.PLESK_FTP_PASS }}
-        run: |
-          sudo apt-get update && sudo apt-get install -y lftp
-          echo "Updating..." > app_offline.htm
-          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" << 'EOF'
-          set ssl:verify-certificate no
-          set ftp:ssl-allow true
-          cd /ts-api.DiziGrow.com
-          put app_offline.htm
-          mirror -R --exclude appsettings.Production.json --exclude logs/ --exclude wwwroot/uploads/ ./publish-api/ /ts-api.DiziGrow.com/
-          rm -f /ts-api.DiziGrow.com/app_offline.htm
-          mkdir -p /DiziGrow.com/tutorsetu/admin
-          mirror -R ./admin-panel-web/dist/ /DiziGrow.com/tutorsetu/admin/
-          bye
-          EOF
-
   build-apks:
     runs-on: ubuntu-latest
     steps:
@@ -67,37 +27,37 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Build Student APK
-        working-directory: student-app-flutter
+      - name: Build Student Shell APK
+        working-directory: student_shell_flutter
         run: |
           flutter pub get
           find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
           flutter build apk --release --build-number=${{ github.run_number }} --android-skip-build-dependency-validation
 
-      - name: Build Teacher APK
-        working-directory: teacher-app-flutter
+      - name: Build Teacher Shell APK
+        working-directory: teacher_shell_flutter
         run: |
           flutter pub get
           find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
           flutter build apk --release --build-number=${{ github.run_number }} --android-skip-build-dependency-validation
 
-      - name: Build Admin APK
+      - name: Build Admin Shell APK
         working-directory: admin_app_flutter
         run: |
           flutter pub get
           find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
           flutter build apk --release --build-number=${{ github.run_number }} --android-skip-build-dependency-validation
 
-      - name: Collect APKs
+      - name: Collect Shell APKs
         run: |
           mkdir -p release-apks
-          cp student-app-flutter/build/app/outputs/flutter-apk/app-release.apk release-apks/TutorSetu_Student_v3.apk
-          cp teacher-app-flutter/build/app/outputs/flutter-apk/app-release.apk release-apks/TutorSetu_Teacher_v3.apk
-          cp admin_app_flutter/build/app/outputs/flutter-apk/app-release.apk release-apks/TutorSetu_Admin_v3.apk
+          cp student_shell_flutter/build/app/outputs/flutter-apk/app-release.apk release-apks/TutorSetu_Student_Shell.apk
+          cp teacher_shell_flutter/build/app/outputs/flutter-apk/app-release.apk release-apks/TutorSetu_Teacher_Shell.apk
+          cp admin_app_flutter/build/app/outputs/flutter-apk/app-release.apk release-apks/TutorSetu_Admin_Shell.apk
 
-      - name: Publish Direct APKs to GitHub Releases
+      - name: Publish Shell APKs to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.0-build-${{ github.run_number }}
-          name: TutorSetu India v3 APKs (Build #${{ github.run_number }})
+          tag_name: shell-v1.0-build-${{ github.run_number }}
+          name: TutorSetu India Shell APKs (Build #${{ github.run_number }})
           files: release-apks/*.apk

@@ -1,0 +1,78 @@
+name: Deploy TutorSetu Backend, Admin & Flutter Web to Plesk
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'backend-dotnet/**'
+      - 'admin-panel-web/**'
+      - 'student-app-flutter/**'
+      - 'teacher-app-flutter/**'
+  workflow_dispatch:
+
+jobs:
+  deploy-plesk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Publish .NET 8 Backend
+        working-directory: backend-dotnet
+        run: dotnet publish -c Release -o ../publish-api
+
+      - name: Build React Admin Panel
+        working-directory: admin-panel-web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build Student Flutter Web
+        working-directory: student-app-flutter
+        run: |
+          flutter pub get
+          flutter build web --release --base-href "/plesk-site-preview/DiziGrow.com/tutorsetu/student/"
+          sed -i 's|<base href="[^"]*">|<base href="./">|g' build/web/index.html
+
+      - name: Build Teacher Flutter Web
+        working-directory: teacher-app-flutter
+        run: |
+          flutter pub get
+          flutter build web --release --base-href "/plesk-site-preview/DiziGrow.com/tutorsetu/teacher/"
+          sed -i 's|<base href="[^"]*">|<base href="./">|g' build/web/index.html
+
+      - name: Auto-Deploy All 4 Apps to Plesk via FTPS
+        env:
+          FTP_HOST: ${{ secrets.PLESK_FTP_HOST }}
+          FTP_USER: ${{ secrets.PLESK_FTP_USER }}
+          FTP_PASS: ${{ secrets.PLESK_FTP_PASS }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y lftp
+          echo "Updating..." > app_offline.htm
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" << 'EOF'
+          set ssl:verify-certificate no
+          set ftp:ssl-allow true
+          cd /ts-api.DiziGrow.com
+          put app_offline.htm
+          mirror -R --exclude appsettings.Production.json --exclude logs/ --exclude wwwroot/uploads/ ./publish-api/ /ts-api.DiziGrow.com/
+          rm -f /ts-api.DiziGrow.com/app_offline.htm
+          mkdir -p /DiziGrow.com/tutorsetu/admin
+          mirror -R ./admin-panel-web/dist/ /DiziGrow.com/tutorsetu/admin/
+          mkdir -p /DiziGrow.com/tutorsetu/student
+          mirror -R ./student-app-flutter/build/web/ /DiziGrow.com/tutorsetu/student/
+          mkdir -p /DiziGrow.com/tutorsetu/teacher
+          mirror -R ./teacher-app-flutter/build/web/ /DiziGrow.com/tutorsetu/teacher/
+          bye
+          EOF

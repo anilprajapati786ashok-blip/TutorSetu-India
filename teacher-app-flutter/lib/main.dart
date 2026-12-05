@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'theme/app_theme.dart';
 import 'services/api_service.dart';
-import 'services/update_service.dart';
 import 'screens/teacher_login_screen.dart';
 import 'screens/teacher_dashboard_screen.dart';
 
@@ -43,11 +42,6 @@ class _TeacherAuthGateState extends State<_TeacherAuthGate> {
     final valid = await TeacherApiService.hasValidSession();
     if (!mounted) return;
     setState(() => _hasSession = valid);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        AutoUpdateService.checkForUpdate(context, apkAssetName: 'TutorSetu_Teacher_v3.apk');
-      }
-    });
   }
 
   @override

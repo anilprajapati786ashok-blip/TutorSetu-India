@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'update_service.dart';
 
 void main() => runApp(const TutorSetuAdminApp());
 
 class TutorSetuAdminApp extends StatelessWidget {
   const TutorSetuAdminApp({super.key});
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -19,6 +21,7 @@ class TutorSetuAdminApp extends StatelessWidget {
 
 class AdminWebScreen extends StatefulWidget {
   const AdminWebScreen({super.key});
+
   @override
   State<AdminWebScreen> createState() => _AdminWebScreenState();
 }
@@ -32,13 +35,29 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
   void initState() {
     super.initState();
     _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted);
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (request) {
+            if (_isExternalUrl(request.url)) {
+              launchUrl(Uri.parse(request.url), mode: LaunchMode.externalApplication);
+              return NavigationDecision.prevent;
+            }
+            return NavigationDecision.navigate;
+          },
+        ),
+      );
     _clearCacheAndLoad();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        AutoUpdateService.checkForUpdate(context, apkAssetName: 'TutorSetu_Admin_v3.apk');
-      }
-    });
+  }
+
+  bool _isExternalUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.startsWith('tel:') ||
+        lower.startsWith('mailto:') ||
+        lower.startsWith('whatsapp:') ||
+        lower.contains('youtube.com') ||
+        lower.contains('youtu.be') ||
+        lower.contains('wa.me');
   }
 
   Future<void> _clearCacheAndLoad() async {
@@ -58,14 +77,25 @@ class _AdminWebScreenState extends State<AdminWebScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF0A1F5C),
-        foregroundColor: Colors.white,
-        title: const Text('TutorSetu Admin Console'),
-        actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _clearCacheAndLoad)],
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (await _controller.canGoBack()) {
+          await _controller.goBack();
+        } else {
+          await SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF0A1F5C),
+          foregroundColor: Colors.white,
+          title: const Text('TutorSetu Admin Console'),
+          actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _clearCacheAndLoad)],
+        ),
+        body: SafeArea(child: WebViewWidget(controller: _controller)),
       ),
-      body: SafeArea(child: WebViewWidget(controller: _controller)),
     );
   }
 }
