@@ -9,10 +9,37 @@ const ROLE_TABS = {
   FinanceAdmin: ['overview', 'payouts', 'promos', 'audit'],
 };
 
+const isValidAdminSession = (token, user) => {
+  if (!token || typeof token !== 'string') return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (payload.exp && Date.now() >= payload.exp * 1000) return false;
+    const roleClaim =
+      payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'] ||
+      payload.role ||
+      user?.role;
+    return roleClaim === 'Admin';
+  } catch {
+    return false;
+  }
+};
+
 export default function App() {
-  const [adminToken, setAdminToken] = useState(() => localStorage.getItem('admin_jwt') || '');
   const [adminUser, setAdminUser] = useState(() => {
     try { return JSON.parse(localStorage.getItem('admin_user') || 'null'); } catch { return null; }
+  });
+  const [adminToken, setAdminToken] = useState(() => {
+    const tok = localStorage.getItem('admin_jwt') || '';
+    let usr = null;
+    try { usr = JSON.parse(localStorage.getItem('admin_user') || 'null'); } catch { usr = null; }
+    if (!isValidAdminSession(tok, usr)) {
+      localStorage.removeItem('admin_jwt');
+      localStorage.removeItem('admin_user');
+      return '';
+    }
+    return tok;
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -41,116 +68,70 @@ export default function App() {
 
   // Platform Settings State
   const [platformSettings, setPlatformSettings] = useState({
-    active_subjects: 'Mathematics,Physics,Chemistry,Biology,English,Accountancy,Economics,Computer Science,Reasoning,General Studies',
-    active_classes: 'Class 1-5,Class 6-8,Class 9,Class 10,Class 11,Class 12,JEE Main/Adv,NEET UG,UPSC / State PSC,One-Day Exams (SSC/Banking)',
-    active_cities: 'Kanpur,Lucknow,Varanasi,Prayagraj,Delhi NCR,Jaipur,Patna,Indore',
-    default_commission_pct: '10',
+    active_subjects: '',
+    active_classes: '',
+    active_cities: '',
+    default_commission_pct: '0',
     replacement_guarantee_days: '14',
-    student_referral_reward: '50',
-    teacher_referral_reward: '200',
+    student_referral_reward: '0',
+    teacher_referral_reward: '0',
   });
 
   // Content Moderation State
   const [moderation, setModeration] = useState({
-    batches: [
-      { id: 1, title: 'Class 10 CBSE Maths Board Mastery Batch', subject: 'Mathematics', classGrade: 'Class 10', monthlyFee: 999, isActive: true, teacherName: 'Ananya Sharma' },
-    ],
-    studyMaterials: [
-      { id: 101, title: 'JEE Main Physics: Rotational Motion Formula & PYQ Sheet', subject: 'Physics', classGrade: 'Class 11-12', price: 0, isActive: true },
-    ],
-    mockTests: [
-      { id: 1, title: 'CBSE Class 10 Maths Weekly Mock Test #1', subject: 'Mathematics', classGrade: 'Class 10', price: 0, isActive: true },
-    ],
-    comments: [
-      { id: 1, userName: 'Aarav Gupta', itemType: 'Batch', itemId: 1, commentText: 'Great explanation of Quadratic Equations!' },
-    ],
+    batches: [],
+    studyMaterials: [],
+    mockTests: [],
+    comments: [],
   });
   const [modSubTab, setModSubTab] = useState('batches');
 
   // Catalog Categories & Student Premium Plans (Admin Controlled)
-  const [catalogCats, setCatalogCats] = useState([
-    { id: 1, parentName: 'Class 1-12', subName: 'Class 10', subjectsCsv: 'Mathematics,Science,English,Social Science', isActive: true },
-    { id: 2, parentName: 'JEE', subName: 'JEE Mains', subjectsCsv: 'Physics,Chemistry,Mathematics', isActive: true },
-    { id: 3, parentName: 'JEE', subName: 'JEE Advanced', subjectsCsv: 'Physics,Chemistry,Mathematics', isActive: true },
-    { id: 4, parentName: 'NEET', subName: 'NEET UG', subjectsCsv: 'Biology,Physics,Chemistry', isActive: true },
-    { id: 5, parentName: 'UPSC', subName: 'UPSC CSE (Prelims & Mains)', subjectsCsv: 'General Studies,CSAT,Polity,History', isActive: true },
-    { id: 6, parentName: 'One-Day Exams', subName: 'SSC CGL', subjectsCsv: 'Quantitative Aptitude,Reasoning,English,GA', isActive: true },
-    { id: 7, parentName: 'One-Day Exams', subName: 'UP Police', subjectsCsv: 'General Hindi,Numerical Ability,Reasoning,UP GK', isActive: true },
-  ]);
+  const [catalogCats, setCatalogCats] = useState([]);
   const [newCat, setNewCat] = useState({ parentName: 'One-Day Exams', subName: '', subjectsCsv: '' });
 
-  const [premiumPlans, setPremiumPlans] = useState([
-    { id: 1, planName: 'TutorSetu Starter Pass', durationMonths: 1, price: 149, allowsUnlimitedTeacherChat: true, featuresSummary: 'Unlimited Chat with ANY Verified Teacher', isActive: true },
-    { id: 2, planName: 'TutorSetu Scholar Pass', durationMonths: 3, price: 399, allowsUnlimitedTeacherChat: true, featuresSummary: '3 Months Unlimited Chat • All PYQ Notes', isActive: true },
-  ]);
-  const [newPlan, setNewPlan] = useState({ planName: '', targetRole: 'Student', durationMonths: 1, price: 199, allowsUnlimitedTeacherChat: true, featuresSummary: '' });
+  const [premiumPlans, setPremiumPlans] = useState([]);
+  const [newPlan, setNewPlan] = useState({ planName: '', targetRole: 'Student', durationMonths: 1, price: 0, allowsUnlimitedTeacherChat: true, featuresSummary: '' });
 
   // Overview Data
   const [overview, setOverview] = useState({
-    totalStudents: 1240,
-    verifiedTeachers: 318,
-    pendingTeachers: 24,
-    activeConnections: 412,
-    platformCommissionMonthly: 82400,
-    demandSupplyBreakdown: [
-      { city: 'Kanpur', locality: 'Kalyanpur', subject: 'Physics (Class 11)', openDemand: 14, verifiedTutors: 2 },
-      { city: 'Lucknow', locality: 'Gomti Nagar', subject: 'Mathematics (Class 10)', openDemand: 9, verifiedTutors: 5 },
-      { city: 'Kanpur', locality: 'Swaroop Nagar', subject: 'Chemistry (Class 12)', openDemand: 11, verifiedTutors: 3 },
-      { city: 'Varanasi', locality: 'Lanka', subject: 'Biology & NEET Prep', openDemand: 8, verifiedTutors: 4 },
-    ],
+    totalStudents: 0,
+    verifiedTeachers: 0,
+    pendingTeachers: 0,
+    activeConnections: 0,
+    platformCommissionMonthly: 0,
+    leadConversionRate: 0,
+    cityAnalytics: [],
+    subjectAnalytics: [],
+    monthlyRevenueTrend: [],
+    demandSupplyBreakdown: [],
   });
 
   // Unmatched Requirements
-  const [unmatched, setUnmatched] = useState([
-    { id: 2, studentName: 'Aarav Gupta', subject: 'Physics', classGrade: 'Class 11', city: 'Kanpur', locality: 'Kalyanpur', budgetMin: 2000, budgetMax: 3500, preferredTiming: '06:00 PM - 07:00 PM', createdAt: '2026-11-26' },
-    { id: 4, studentName: 'Meera Trivedi', subject: 'Accountancy', classGrade: 'Class 12 (Commerce)', city: 'Lucknow', locality: 'Aliganj', budgetMin: 2500, budgetMax: 4000, preferredTiming: '05:00 PM - 06:30 PM', createdAt: '2026-11-27' },
-  ]);
+  const [unmatched, setUnmatched] = useState([]);
 
   // Documents Queue
-  const [docs, setDocs] = useState([
-    { id: 101, teacherId: 3, teacherName: 'Rajesh Verma', city: 'Kanpur', docType: 'GovernmentID (Aadhaar)', docUrl: 'https://storage.tutorsetu.in/docs/aadhaar_rajesh.pdf', status: 'Pending', uploadedAt: '2026-11-26' },
-    { id: 102, teacherId: 4, teacherName: 'Priya Mishra', city: 'Kanpur', docType: 'Qualification (B.Ed/CTET)', docUrl: 'https://storage.tutorsetu.in/docs/degree_priya.pdf', status: 'Pending', uploadedAt: '2026-11-27' },
-    { id: 103, teacherId: 5, teacherName: 'Vikram Tiwari', city: 'Lucknow', docType: 'Police Background Verification', docUrl: 'https://storage.tutorsetu.in/docs/pcc_vikram.pdf', status: 'Pending', uploadedAt: '2026-11-27' },
-  ]);
+  const [docs, setDocs] = useState([]);
 
   // Users Management
-  const [users, setUsers] = useState([
-    { id: 1, mobileNumber: '9811122233', fullName: 'Aarav Gupta', role: 'Student', city: 'Kanpur', isSuspended: false, createdAt: '2026-11-20' },
-    { id: 2, mobileNumber: '9876543210', fullName: 'Ananya Sharma', role: 'Teacher', city: 'Kanpur', isSuspended: false, createdAt: '2026-11-18' },
-    { id: 3, mobileNumber: '9822233445', fullName: 'Rajesh Verma', role: 'Teacher', city: 'Kanpur', isSuspended: false, createdAt: '2026-11-19' },
-    { id: 4, mobileNumber: '9833344556', fullName: 'Priya Mishra', role: 'Teacher', city: 'Kanpur', isSuspended: false, createdAt: '2026-11-21' },
-  ]);
+  const [users, setUsers] = useState([]);
   const [userSearch, setUserSearch] = useState('');
   const [userRoleFilter, setUserRoleFilter] = useState('');
 
   // Payouts
-  const [payouts, setPayouts] = useState([
-    { id: 501, teacherId: 2, teacherName: 'Ananya Sharma', amount: 4500, status: 'Requested', bankUpi: 'ananya@oksbi', requestedAt: '2026-11-27' },
-    { id: 502, teacherId: 3, teacherName: 'Rajesh Verma', amount: 6200, status: 'Requested', bankUpi: 'rajesh@okhdfcbank', requestedAt: '2026-11-26' },
-  ]);
+  const [payouts, setPayouts] = useState([]);
 
   // Complaints & Replacements
-  const [complaints, setComplaints] = useState([
-    { id: 1, studentId: 1, studentName: 'Aarav Gupta', teacherId: 4, teacherName: 'Priya Mishra', reason: 'Tutor relocated to another city; need a replacement for Class 10 Maths.', requestedNewSubject: 'Mathematics', status: 'Pending', requestedAt: '2026-11-27' },
-  ]);
+  const [complaints, setComplaints] = useState([]);
 
   // Promo Codes
-  const [promos, setPromos] = useState([
-    { id: 1, code: 'SETU100', discountPercent: 20, maxDiscount: 100, validUntil: '2026-12-31', isActive: true },
-    { id: 2, code: 'FIRSTDEMO', discountPercent: 50, maxDiscount: 250, validUntil: '2026-12-31', isActive: true },
-  ]);
+  const [promos, setPromos] = useState([]);
 
   // Batches Monitor
-  const [batches, setBatches] = useState([
-    { id: 1, title: 'Class 10 CBSE Maths Mastery', teacherName: 'Ananya Sharma', schedule: 'Mon-Wed-Fri 6:30 PM', enrolledCount: 24, maxStudents: 40, isLiveNow: true, currentSessionTitle: 'Quadratic Equations Live', youtubeUnlistedUrl: 'https://youtube.com/watch?v=dQw4w9WgXcQ' },
-    { id: 2, title: 'Class 12 Physics & JEE Foundation', teacherName: 'Rajesh Verma', schedule: 'Tue-Thu-Sat 7:00 PM', enrolledCount: 18, maxStudents: 35, isLiveNow: false, currentSessionTitle: 'Electrostatics & Gauss Law', youtubeUnlistedUrl: 'https://youtube.com/watch?v=dQw4w9WgXcQ' },
-  ]);
+  const [batches, setBatches] = useState([]);
 
   // Audit Logs
-  const [auditLogs, setAuditLogs] = useState([
-    { id: 901, adminUser: 'SuperAdmin', actionType: 'DOCUMENT_APPROVED', entityName: 'TeacherDocuments', entityId: 101, changeDetails: 'Approved Government ID for Rajesh Verma', ipAddress: '103.117.180.196', createdAt: '2026-11-27 15:40:00' },
-    { id: 902, adminUser: 'SuperAdmin', actionType: 'PAYOUT_SETTLED', entityName: 'TeacherPayouts', entityId: 499, changeDetails: 'Settled ₹3,800 to ananya@oksbi via UTR 202611270001', ipAddress: '103.117.180.196', createdAt: '2026-11-27 16:10:00' },
-  ]);
+  const [auditLogs, setAuditLogs] = useState([]);
 
   // Modals state
   const [activeModal, setActiveModal] = useState(null); // 'assign' | 'docReview' | 'userStatus' | 'settlePayout' | 'addPromo' | 'resolveComplaint'
@@ -324,7 +305,7 @@ export default function App() {
 
   // Initial Fetch (runs whenever adminToken becomes active)
   useEffect(() => {
-    if (!adminToken) return;
+    if (!isValidAdminSession(adminToken, adminUser)) return;
     fetchOverview();
     fetchSettings();
     fetchCatalogAndPlans();
@@ -633,7 +614,7 @@ export default function App() {
     setMobileMenuOpen(false);
   };
 
-  if (!adminToken) {
+  if (!isValidAdminSession(adminToken, adminUser)) {
     return (
       <div className="login-shell">
         <div className="login-card">
@@ -777,10 +758,10 @@ export default function App() {
         {tab === 'overview' && (
           <>
             <div className="kpi-grid">
-              <div className="kpi-card"><div className="kpi-label">Total Registered Students</div><div className="kpi-val">{overview.totalStudents?.toLocaleString() || '1,240'}</div></div>
-              <div className="kpi-card green"><div className="kpi-label">4-Level Verified Teachers</div><div className="kpi-val">{overview.verifiedTeachers || '318'}</div></div>
-              <div className="kpi-card orange"><div className="kpi-label">Active Tuitions in Progress</div><div className="kpi-val">{overview.activeConnections || '412'}</div></div>
-              <div className="kpi-card orange"><div className="kpi-label">Monthly Platform Commission</div><div className="kpi-val">₹{(overview.platformCommission ?? overview.platformCommissionMonthly ?? 82400).toLocaleString()}</div></div>
+              <div className="kpi-card"><div className="kpi-label">Total Registered Students</div><div className="kpi-val">{(overview.totalStudents ?? 0).toLocaleString()}</div></div>
+              <div className="kpi-card green"><div className="kpi-label">4-Level Verified Teachers</div><div className="kpi-val">{overview.verifiedTeachers ?? 0}</div></div>
+              <div className="kpi-card orange"><div className="kpi-label">Active Tuitions in Progress</div><div className="kpi-val">{overview.activeConnections ?? 0}</div></div>
+              <div className="kpi-card orange"><div className="kpi-label">Monthly Platform Commission</div><div className="kpi-val">₹{(overview.platformCommission ?? overview.platformCommissionMonthly ?? 0).toLocaleString()}</div></div>
             </div>
 
             {/* Visual Analytics Charts */}
@@ -791,19 +772,16 @@ export default function App() {
                   <h3>City-wise Demand vs Supply</h3>
                   <span className="badge badge-blue">Students vs Tutors</span>
                 </div>
-                {(overview.cityAnalytics || [
-                  { city: 'Kanpur', studentDemand: 25, teacherSupply: 18 },
-                  { city: 'Lucknow', studentDemand: 19, teacherSupply: 14 },
-                  { city: 'Varanasi', studentDemand: 12, teacherSupply: 8 },
-                  { city: 'Prayagraj', studentDemand: 9, teacherSupply: 6 },
-                ]).map((c, idx) => (
+                {(overview.cityAnalytics || []).length === 0 ? (
+                  <p style={{ fontSize: '12.5px', color: '#5a657d', padding: '12px 0' }}>No city demand/supply data yet.</p>
+                ) : (overview.cityAnalytics || []).map((c, idx) => (
                   <div key={idx} className="chart-bar-row">
                     <div className="chart-bar-label">{c.city}</div>
                     <div className="chart-bar-track">
-                      <div className="chart-bar-fill" style={{ width: `${Math.min(100, (c.studentDemand || 1) * 3.5)}%`, background: '#0a1f5c' }} title={`Demand: ${c.studentDemand}`} />
+                      <div className="chart-bar-fill" style={{ width: `${Math.min(100, (c.studentDemand || 0) * 3.5)}%`, background: '#0a1f5c' }} title={`Demand: ${c.studentDemand}`} />
                     </div>
                     <div className="chart-bar-track">
-                      <div className="chart-bar-fill" style={{ width: `${Math.min(100, (c.teacherSupply || 1) * 3.5)}%`, background: '#ff6b00' }} title={`Supply: ${c.teacherSupply}`} />
+                      <div className="chart-bar-fill" style={{ width: `${Math.min(100, (c.teacherSupply || 0) * 3.5)}%`, background: '#ff6b00' }} title={`Supply: ${c.teacherSupply}`} />
                     </div>
                     <span style={{ fontSize: '11px', fontWeight: 700, width: '54px', textAlign: 'right' }}>{c.studentDemand}/{c.teacherSupply}</span>
                   </div>
@@ -816,16 +794,13 @@ export default function App() {
                   <h3>Subject Demand Breakdown</h3>
                   <span className="badge">Top Subjects</span>
                 </div>
-                {(overview.subjectAnalytics || [
-                  { subject: 'Mathematics', studentDemand: 32 },
-                  { subject: 'Physics', studentDemand: 24 },
-                  { subject: 'Chemistry', studentDemand: 19 },
-                  { subject: 'Biology (NEET)', studentDemand: 15 },
-                ]).map((s, idx) => (
+                {(overview.subjectAnalytics || []).length === 0 ? (
+                  <p style={{ fontSize: '12.5px', color: '#5a657d', padding: '12px 0' }}>No subject demand data yet.</p>
+                ) : (overview.subjectAnalytics || []).map((s, idx) => (
                   <div key={idx} className="chart-bar-row">
                     <div className="chart-bar-label">{s.subject}</div>
                     <div className="chart-bar-track">
-                      <div className="chart-bar-fill" style={{ width: `${Math.min(100, (s.studentDemand || 1) * 2.8)}%`, background: 'linear-gradient(90deg, #0a1f5c, #ff6b00)' }} />
+                      <div className="chart-bar-fill" style={{ width: `${Math.min(100, (s.studentDemand || 0) * 2.8)}%`, background: 'linear-gradient(90deg, #0a1f5c, #ff6b00)' }} />
                     </div>
                     <span style={{ fontSize: '11px', fontWeight: 700, width: '40px', textAlign: 'right' }}>{s.studentDemand}</span>
                   </div>
@@ -839,7 +814,7 @@ export default function App() {
                   <span className="badge badge-green">Demo → Active</span>
                 </div>
                 {(() => {
-                  const rate = Number(overview.leadConversionRate ?? 64.5);
+                  const rate = Number(overview.leadConversionRate ?? 0);
                   const circumference = 2 * Math.PI * 42;
                   const dashOffset = circumference * (1 - Math.min(100, rate) / 100);
                   return (
@@ -854,7 +829,7 @@ export default function App() {
                         <text x="55" y="60" textAnchor="middle" fontSize="18" fontWeight="800" fill="#0a1f5c">{rate}%</text>
                       </svg>
                       <div style={{ fontSize: '13px', color: '#5a657d', lineHeight: 1.6 }}>
-                        <div><strong style={{ color: '#0a1f5c' }}>60%+ Target Met</strong></div>
+                        <div><strong style={{ color: '#0a1f5c' }}>{rate}% Conversion Rate</strong></div>
                         <div>Free Demos converted to paid monthly 1-on-1 tuitions or live batches.</div>
                       </div>
                     </div>
@@ -866,16 +841,13 @@ export default function App() {
               <div className="panel">
                 <div className="panel-header">
                   <h3>Monthly Revenue vs Commission</h3>
-                  <span className="badge badge-green">{platformSettings.default_commission_pct}% Commission</span>
+                  <span className="badge badge-green">{platformSettings.default_commission_pct || 0}% Commission</span>
                 </div>
                 {(() => {
-                  const trend = overview.monthlyRevenueTrend || [
-                    { month: 'Jul', revenue: 42000, commission: 4200 },
-                    { month: 'Aug', revenue: 58000, commission: 5800 },
-                    { month: 'Sep', revenue: 71000, commission: 7100 },
-                    { month: 'Oct', revenue: 84000, commission: 8400 },
-                    { month: 'Nov', revenue: 96000, commission: 9600 },
-                  ];
+                  const trend = overview.monthlyRevenueTrend || [];
+                  if (trend.length === 0) {
+                    return <p style={{ fontSize: '12.5px', color: '#5a657d', padding: '12px 0' }}>No monthly revenue data yet.</p>;
+                  }
                   const maxRev = Math.max(...trend.map((t) => t.revenue || 1), 1);
                   return (
                     <svg width="100%" height="130" viewBox="0 0 320 130">

@@ -101,7 +101,7 @@ public record RegisterStudentRequest(
     bool ParentConsentGiven = false
 );
 
-public record EmailLoginRequest(string Email, string Password);
+public record EmailLoginRequest(string Email, string Password, string? ExpectedRole = null);
 public record ForgotPasswordRequest(string Email, string NewPassword);
 
 public record UpdateStudentProfileRequest(

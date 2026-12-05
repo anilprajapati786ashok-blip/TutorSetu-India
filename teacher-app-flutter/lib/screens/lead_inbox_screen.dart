@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import 'availability_and_docs_screen.dart';
 
 class LeadInboxScreen extends StatefulWidget {
   const LeadInboxScreen({super.key});
@@ -12,6 +13,7 @@ class LeadInboxScreen extends StatefulWidget {
 class _LeadInboxScreenState extends State<LeadInboxScreen> {
   bool _loading = false;
   List<dynamic> _leads = [];
+  String _verificationStatus = 'Draft';
 
   @override
   void initState() {
@@ -22,15 +24,50 @@ class _LeadInboxScreenState extends State<LeadInboxScreen> {
   Future<void> _fetchLeads() async {
     setState(() => _loading = true);
     try {
-      final data = await TeacherApiService.getLeads();
-      if (mounted) setState(() => _leads = data);
+      final results = await Future.wait([
+        TeacherApiService.getLeads(),
+        TeacherApiService.getDashboard(),
+      ]);
+      if (mounted) {
+        setState(() {
+          _leads = results[0] as List<dynamic>;
+          final dash = results[1] as Map<String, dynamic>;
+          _verificationStatus = (dash['verificationStatus'] ?? 'Draft').toString();
+        });
+      }
     } catch (_) {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  void _showVerificationRequiredDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Verification Required', style: TextStyle(color: TutorSetuTeacherTheme.navyBlue, fontWeight: FontWeight.w800)),
+        content: Text(
+          'Your educator account status is "$_verificationStatus". Please upload your Govt ID & Qualification Certificate and wait for Admin verification before accepting student leads.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const AvailabilityAndDocsScreen())).then((_) => _fetchLeads());
+            },
+            child: const Text('Upload Govt ID & Certificate'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showAcceptDemoModal(Map<String, dynamic> lead) {
+    if (_verificationStatus != 'Verified') {
+      _showVerificationRequiredDialog();
+      return;
+    }
     final dateCtrl = TextEditingController(text: DateTime.now().add(const Duration(days: 1)).toString().split(' ').first);
     final slotCtrl = TextEditingController(text: lead['preferredTiming'] ?? '05:00 PM - 06:00 PM');
     final linkCtrl = TextEditingController(text: 'https://meet.google.com/xyz-demo-tutorsetu');
@@ -123,11 +160,41 @@ class _LeadInboxScreenState extends State<LeadInboxScreen> {
           IconButton(onPressed: _fetchLeads, icon: const Icon(Icons.refresh)),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _fetchLeads,
-        child: _loading && _leads.isEmpty
-            ? const Center(child: CircularProgressIndicator())
-            : ListView.builder(
+      body: Column(
+        children: [
+          if (_verificationStatus != 'Verified')
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF4E5),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: TutorSetuTeacherTheme.saffronOrange),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.verified_user_outlined, color: TutorSetuTeacherTheme.saffronOrange),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Verification Required ($_verificationStatus): Upload Govt ID & Qualification Certificate to accept leads.',
+                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TutorSetuTeacherTheme.navyBlue),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AvailabilityAndDocsScreen())).then((_) => _fetchLeads()),
+                    child: const Text('Upload', style: TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _fetchLeads,
+              child: _loading && _leads.isEmpty
+                  ? const Center(child: CircularProgressIndicator())
+                  : ListView.builder(
                 padding: const EdgeInsets.all(16),
                 itemCount: _leads.length,
                 itemBuilder: (context, i) {
@@ -185,9 +252,10 @@ class _LeadInboxScreenState extends State<LeadInboxScreen> {
                               ),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: ElevatedButton(
+                                child: ElevatedButton.icon(
                                   onPressed: () => _showAcceptDemoModal(l),
-                                  child: const Text('Accept & Propose Demo'),
+                                  icon: Icon(_verificationStatus == 'Verified' ? Icons.check_circle_outline : Icons.lock_outline, size: 16),
+                                  label: Text(_verificationStatus == 'Verified' ? 'Accept & Propose Demo' : 'Verify to Accept'),
                                 ),
                               ),
                             ],
@@ -198,6 +266,9 @@ class _LeadInboxScreenState extends State<LeadInboxScreen> {
                   );
                 },
               ),
+            ),
+          ),
+        ],
       ),
     );
   }

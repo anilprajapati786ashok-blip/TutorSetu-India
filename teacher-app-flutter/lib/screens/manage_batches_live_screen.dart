@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import 'availability_and_docs_screen.dart';
 
 class ManageBatchesLiveScreen extends StatefulWidget {
   const ManageBatchesLiveScreen({super.key});
@@ -23,6 +24,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
 
   List<dynamic> _myBatches = [];
   int _selectedBatchId = 1;
+  String _verificationStatus = 'Draft';
 
   @override
   void initState() {
@@ -31,10 +33,16 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
   }
 
   Future<void> _loadBatches() async {
-    final list = await TeacherApiService.getMyBatches();
+    final results = await Future.wait([
+      TeacherApiService.getMyBatches(),
+      TeacherApiService.getDashboard(),
+    ]);
+    final list = results[0] as List<dynamic>;
+    final dash = results[1] as Map<String, dynamic>;
     if (mounted) {
       setState(() {
         _myBatches = list;
+        _verificationStatus = (dash['verificationStatus'] ?? 'Draft').toString();
         if (_myBatches.isNotEmpty) {
           _selectedBatchId = ((_myBatches.first['id'] ?? 1) as num).toInt();
         }
@@ -42,7 +50,33 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     }
   }
 
+  void _showVerificationRequiredDialog() {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Verification Required', style: TextStyle(color: TutorSetuTeacherTheme.navyBlue, fontWeight: FontWeight.w800)),
+        content: Text(
+          'Your educator account status is "$_verificationStatus". Please upload your Govt ID & Qualification Certificate and wait for Admin verification before publishing live batches.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const AvailabilityAndDocsScreen())).then((_) => _loadBatches());
+            },
+            child: const Text('Upload Govt ID & Certificate'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showCreateBatchModal() {
+    if (_verificationStatus != 'Verified') {
+      _showVerificationRequiredDialog();
+      return;
+    }
     final bTitleCtrl = TextEditingController();
     final bSubjectCtrl = TextEditingController(text: 'Mathematics');
     final bClassCtrl = TextEditingController(text: 'Class 10');
@@ -246,6 +280,10 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
   }
 
   Future<void> _publishSession() async {
+    if (_verificationStatus != 'Verified') {
+      _showVerificationRequiredDialog();
+      return;
+    }
     setState(() => _submitting = true);
     try {
       await TeacherApiService.scheduleYouTubeLiveSession({
@@ -285,6 +323,45 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
         body: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (_verificationStatus != 'Verified') ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF4E5),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: TutorSetuTeacherTheme.saffronOrange),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.lock_outline, color: TutorSetuTeacherTheme.saffronOrange),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Verification Required ($_verificationStatus)',
+                            style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Publishing live batches and course playlists is locked until Admin verifies your Govt ID & Qualification Certificate.',
+                      style: TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.textMuted),
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AvailabilityAndDocsScreen())).then((_) => _loadBatches()),
+                      icon: const Icon(Icons.upload_file, size: 18),
+                      label: const Text('Upload Govt ID & Qualification Certificate'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [

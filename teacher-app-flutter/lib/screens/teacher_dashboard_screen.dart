@@ -143,12 +143,14 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
   @override
   Widget build(BuildContext context) {
     final bool isPaused = _dashboard['isPausedForLeads'] == true;
+    final String verificationStatus = (_dashboard['verificationStatus'] ?? 'Draft').toString();
+    final bool isVerified = verificationStatus == 'Verified';
     final String name = (_dashboard['fullName'] ?? 'Teacher').toString();
-    final double rating = (_dashboard['ratingAvg'] as num?)?.toDouble() ?? 4.85;
-    final int students = ((_dashboard['activeStudents'] ?? _dashboard['activeStudentsCount'] ?? 6) as num).toInt();
-    final int enquiries = ((_dashboard['newLeadsCount'] ?? 4) as num).toInt();
-    final int demos = ((_dashboard['pendingDemos'] ?? 2) as num).toInt();
-    final double netEarnings = ((_dashboard['totalNetEarnings'] ?? _dashboard['walletBalance'] ?? 18500) as num).toDouble();
+    final double rating = (_dashboard['ratingAvg'] as num?)?.toDouble() ?? 0.0;
+    final int students = ((_dashboard['activeStudents'] ?? _dashboard['activeStudentsCount'] ?? 0) as num).toInt();
+    final int enquiries = ((_dashboard['newLeadsCount'] ?? 0) as num).toInt();
+    final int demos = ((_dashboard['pendingDemos'] ?? 0) as num).toInt();
+    final double netEarnings = ((_dashboard['totalNetEarnings'] ?? _dashboard['walletBalance'] ?? 0) as num).toDouble();
     final int verifiedCount = _countVerifiedBadges();
 
     return Scaffold(
@@ -193,6 +195,50 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (!isVerified) ...[
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF4E5),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: TutorSetuTeacherTheme.saffronOrange, width: 1.5),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.verified_user_outlined, color: TutorSetuTeacherTheme.saffronOrange),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            verificationStatus == 'Draft'
+                                ? 'Verification Required — Action Needed'
+                                : 'Verification Status: $verificationStatus',
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: TutorSetuTeacherTheme.navyBlue),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      verificationStatus == 'Draft'
+                          ? 'Upload your Govt ID & Qualification Certificate to unlock Accepting Student Leads and Publishing Live Batches.'
+                          : 'Your documents are under review by Admin. Accepting Student Leads and Publishing Live Batches will unlock once Verified.',
+                      style: const TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.textMuted),
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.saffronOrange, foregroundColor: Colors.white),
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AvailabilityAndDocsScreen())).then((_) => _fetchDashboard()),
+                      icon: const Icon(Icons.upload_file, size: 18),
+                      label: const Text('Upload Govt ID & Qualification Certificate'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
             // Hero Welcome & KPIs Card
             Container(
               padding: const EdgeInsets.all(18),

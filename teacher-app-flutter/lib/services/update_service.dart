@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class AutoUpdateService {
@@ -30,6 +31,10 @@ class AutoUpdateService {
       final remoteBuild = int.tryParse(match.group(1)!) ?? 0;
       if (remoteBuild <= localBuild) return;
 
+      final prefs = await SharedPreferences.getInstance();
+      final dismissedBuild = prefs.getInt('dismissed_update_build') ?? 0;
+      if (remoteBuild <= dismissedBuild) return;
+
       final assets = data['assets'] as List<dynamic>? ?? [];
       String? downloadUrl;
       for (final a in assets) {
@@ -50,7 +55,13 @@ class AutoUpdateService {
             style: const TextStyle(fontSize: 13.5),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Later')),
+            TextButton(
+              onPressed: () async {
+                await prefs.setInt('dismissed_update_build', remoteBuild);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Later'),
+            ),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF6B00), foregroundColor: Colors.white),
               onPressed: () async {

@@ -210,6 +210,22 @@ public class AuthController : ControllerBase
         if (user.IsSuspended)
             return StatusCode(403, new { message = "Your account has been suspended. Please contact TutorSetu Support." });
 
+        if (!string.IsNullOrWhiteSpace(req.ExpectedRole))
+        {
+            var expected = req.ExpectedRole.Trim();
+            var roleMatches = string.Equals(user.Role, expected, StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(expected, "Student", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(user.Role, "Parent", StringComparison.OrdinalIgnoreCase));
+            if (!roleMatches)
+            {
+                return StatusCode(403, new
+                {
+                    code = "ROLE_MISMATCH",
+                    message = $"This account is registered as {user.Role}. Please use the {user.Role} app, or register a separate {expected} account."
+                });
+            }
+        }
+
         // Transparently upgrade legacy SHA256 hashes to PBKDF2 on successful login
         if (!user.PasswordHash.StartsWith("pbkdf2$", StringComparison.Ordinal))
         {
