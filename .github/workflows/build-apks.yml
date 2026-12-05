@@ -1,4 +1,4 @@
-name: Build TutorSetu 3 APKs
+name: Build TutorSetu 3 APKs & Auto-Deploy Plesk
 
 on:
   push:
@@ -9,6 +9,49 @@ permissions:
   contents: write
 
 jobs:
+  deploy-plesk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Publish .NET 8 Backend
+        working-directory: backend-dotnet
+        run: dotnet publish -c Release -o ../publish-api
+
+      - name: Build React Admin Panel
+        working-directory: admin-panel-web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Auto-Deploy Backend & Admin to Plesk via FTPS
+        env:
+          FTP_HOST: ${{ secrets.PLESK_FTP_HOST }}
+          FTP_USER: ${{ secrets.PLESK_FTP_USER }}
+          FTP_PASS: ${{ secrets.PLESK_FTP_PASS }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y lftp
+          echo "Updating..." > app_offline.htm
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" << 'EOF'
+          set ssl:verify-certificate no
+          set ftp:ssl-allow true
+          cd /ts-api.DiziGrow.com
+          put app_offline.htm
+          mirror -R --exclude appsettings.Production.json --exclude logs/ --exclude wwwroot/uploads/ ./publish-api/ /ts-api.DiziGrow.com/
+          rm -f /ts-api.DiziGrow.com/app_offline.htm
+          mkdir -p /DiziGrow.com/tutorsetu/admin
+          mirror -R ./admin-panel-web/dist/ /DiziGrow.com/tutorsetu/admin/
+          bye
+          EOF
+
   build-apks:
     runs-on: ubuntu-latest
     steps:
@@ -29,21 +72,21 @@ jobs:
         run: |
           flutter pub get
           find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
-          flutter build apk --release --android-skip-build-dependency-validation --build-number=${{ github.run_number }}
+          flutter build apk --release --build-number=${{ github.run_number }} --android-skip-build-dependency-validation
 
       - name: Build Teacher APK
         working-directory: teacher-app-flutter
         run: |
           flutter pub get
           find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
-          flutter build apk --release --android-skip-build-dependency-validation --build-number=${{ github.run_number }}
+          flutter build apk --release --build-number=${{ github.run_number }} --android-skip-build-dependency-validation
 
       - name: Build Admin APK
         working-directory: admin_app_flutter
         run: |
           flutter pub get
           find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
-          flutter build apk --release --android-skip-build-dependency-validation --build-number=${{ github.run_number }}
+          flutter build apk --release --build-number=${{ github.run_number }} --android-skip-build-dependency-validation
 
       - name: Collect APKs
         run: |
