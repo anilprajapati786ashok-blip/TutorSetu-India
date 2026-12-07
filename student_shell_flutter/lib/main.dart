@@ -1,7 +1,9 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 void main() => runApp(const TutorSetuStudentShellApp());
 
@@ -50,6 +52,16 @@ class _StudentWebShellScreenState extends State<StudentWebShellScreen> {
           },
         ),
       );
+    if (_controller.platform is AndroidWebViewController) {
+      (_controller.platform as AndroidWebViewController).setOnShowFileSelector((params) async {
+        final result = await FilePicker.platform.pickFiles(
+          allowMultiple: params.mode == FileSelectorMode.openMultiple,
+          type: FileType.any,
+        );
+        if (result == null) return [];
+        return result.paths.whereType<String>().map((p) => Uri.file(p).toString()).toList();
+      });
+    }
     _clearCacheAndLoad();
   }
 

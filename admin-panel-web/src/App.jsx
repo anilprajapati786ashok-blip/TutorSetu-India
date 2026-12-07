@@ -1474,14 +1474,37 @@ export default function App() {
                   <input className="input-control" style={{ width: '100%' }} value={adminPaySettings.paymentPhone} onChange={(e) => setAdminPaySettings((p) => ({ ...p, paymentPhone: e.target.value }))} />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Upload / Change Admin QR Image</label>
-                  <input type="file" accept="image/png,image/jpeg,image/jpg" onChange={handleUploadAdminQr} className="input-control" style={{ width: '100%' }} />
-                  {uploadingAdminQr && <small style={{ color: '#ff6b00' }}>Uploading QR...</small>}
-                  {adminPaySettings.paymentQrUrl && (
-                    <div style={{ marginTop: '6px' }}>
-                      <img src={adminPaySettings.paymentQrUrl} alt="Admin QR" style={{ height: '64px', borderRadius: '8px', border: '1px solid #dce3f0' }} />
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '6px' }}>Live Branded UPI QR Preview</label>
+                  <div className="upi-qr-card">
+                    <div className="upi-qr-card-header">SCAN &amp; PAY WITH ANY UPI APP</div>
+                    <div className="upi-qr-card-body">
+                      <div className="upi-qr-frame">
+                        {(() => {
+                          const rawQr = (adminPaySettings.paymentQrUrl || '').trim();
+                          const apiOrigin = ROOT_API.replace(/\/api$/, '');
+                          const resolvedQr = rawQr
+                            ? (rawQr.startsWith('http') ? rawQr : `${apiOrigin}${rawQr.startsWith('/') ? '' : '/'}${rawQr}`)
+                            : `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(`upi://pay?pa=${adminPaySettings.paymentUpiId || 'punee98395@barodampay'}&pn=TutorSetu%20India&cu=INR`)}`;
+                          return <img src={resolvedQr} alt="Admin UPI QR" />;
+                        })()}
+                      </div>
+                      <div><span className="upi-pill">{adminPaySettings.paymentUpiId || 'punee98395@barodampay'}</span></div>
+                      <div style={{ fontSize: '11.5px', color: '#5a657d', marginTop: '4px', fontWeight: 600 }}>
+                        Phone: {adminPaySettings.paymentPhone || '9005719111'}
+                      </div>
                     </div>
-                  )}
+                  </div>
+                  <div style={{ marginTop: '10px' }}>
+                    <label className="upload-qr-label">
+                      <span>📷 {uploadingAdminQr ? 'Uploading QR...' : 'Upload / Change Admin QR Photo'}</span>
+                      <input type="file" accept="image/png,image/jpeg,image/jpg" onChange={handleUploadAdminQr} style={{ display: 'none' }} disabled={uploadingAdminQr} />
+                    </label>
+                    {adminPaySettings.paymentQrUrl && (
+                      <div style={{ fontSize: '11.5px', color: '#15803d', fontWeight: 600, marginTop: '4px' }}>
+                        ✓ Custom QR attached (click Save Admin UPI Settings)
+                      </div>
+                    )}
+                  </div>
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
                   <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Approval Message Shown to Students & Teachers</label>

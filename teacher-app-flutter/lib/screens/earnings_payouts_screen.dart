@@ -1,6 +1,8 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 
@@ -70,7 +72,25 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
   }
 
   void _showPayAdminKhataModal() {
-    final amtCtrl = TextEditingController(text: _udharBalance > 0 ? _udharBalance.toStringAsFixed(0) : '100');
+    _showAdminUpiPaymentModal(
+      modalTitle: 'Pay Admin 10% Commission (Udhar Khata)',
+      payeeType: 'TeacherCommission',
+      itemType: 'UdharKhata',
+      itemTitle: 'Udhar Khata 10% Commission Settlement',
+      defaultAmount: _udharBalance > 0 ? _udharBalance : 100,
+      amountEditable: true,
+    );
+  }
+
+  void _showAdminUpiPaymentModal({
+    required String modalTitle,
+    required String payeeType,
+    required String itemType,
+    required String itemTitle,
+    required double defaultAmount,
+    bool amountEditable = false,
+  }) {
+    final amtCtrl = TextEditingController(text: defaultAmount.toStringAsFixed(0));
     final upiCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final refCtrl = TextEditingController();
@@ -84,6 +104,8 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
     final adminName = (_adminPayInfo['merchantName'] ?? 'MR PUNEET OJHA').toString();
     final adminQr = (_adminPayInfo['paymentQrUrl'] ?? '').toString();
     final adminMsg = (_adminPayInfo['paymentApprovalMessage'] ?? '').toString();
+    final upiDeepLink =
+        'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&am=${defaultAmount.toStringAsFixed(2)}&cu=INR';
 
     showModalBottomSheet(
       context: context,
@@ -98,48 +120,112 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text('Pay Admin 10% Commission (Udhar Khata)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: adminQr.isNotEmpty
-                        ? Image.network(
-                            adminQr,
-                            height: 150,
-                            width: 150,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => QrImageView(
-                              data: 'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&cu=INR',
-                              size: 150,
-                            ),
-                          )
-                        : QrImageView(
-                            data: 'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&cu=INR',
-                            size: 150,
-                          ),
-                  ),
-                  const SizedBox(height: 8),
+                  Text(modalTitle, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                  const SizedBox(height: 10),
+                  // Branded UPI QR Card
                   Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: const Color(0xFFF4F7FC), borderRadius: BorderRadius.circular(10)),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.16)),
+                      boxShadow: TutorSetuTeacherTheme.softShadow,
+                    ),
+                    clipBehavior: Clip.antiAlias,
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Account: $adminName', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
-                        Text('UPI ID: $adminUpi', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: TutorSetuTeacherTheme.navyBlue)),
-                        Text('Phone: $adminPhone', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
-                        if (adminMsg.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(adminMsg, style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
-                        ],
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                          color: TutorSetuTeacherTheme.navyBlue,
+                          child: const Text(
+                            'SCAN & PAY WITH ANY UPI APP',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.8),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: Colors.grey.shade200),
+                                ),
+                                child: adminQr.isNotEmpty
+                                    ? Image.network(
+                                        adminQr,
+                                        height: 155,
+                                        width: 155,
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) => QrImageView(data: upiDeepLink, size: 155),
+                                      )
+                                    : QrImageView(data: upiDeepLink, size: 155),
+                              ),
+                              const SizedBox(height: 10),
+                              Text(adminName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: TutorSetuTeacherTheme.navyBlue)),
+                              const SizedBox(height: 6),
+                              InkWell(
+                                onTap: () {
+                                  Clipboard.setData(ClipboardData(text: adminUpi));
+                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID copied!')));
+                                },
+                                borderRadius: BorderRadius.circular(20),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF4F7FC),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.15)),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(adminUpi, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: TutorSetuTeacherTheme.navyBlue)),
+                                      const SizedBox(width: 6),
+                                      const Icon(Icons.copy, size: 14, color: TutorSetuTeacherTheme.saffronOrange),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(color: const Color(0xFFFFF4E5), borderRadius: BorderRadius.circular(12)),
+                                child: Text('Phone: $adminPhone', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.saffronOrange)),
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: () => launchUrl(Uri.parse(upiDeepLink), mode: LaunchMode.externalApplication),
+                                  icon: const Icon(Icons.open_in_new, size: 16),
+                                  label: const Text('Pay with UPI App'),
+                                ),
+                              ),
+                              if (adminMsg.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(adminMsg, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
+                              ],
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 10),
-                  TextField(controller: amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount Paid (₹)')),
+                  TextField(
+                    controller: amtCtrl,
+                    readOnly: !amountEditable,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Amount Paid (₹)'),
+                  ),
                   const SizedBox(height: 8),
-                  TextField(controller: upiCtrl, decoration: const InputDecoration(labelText: 'Your UPI ID (used to pay)')),
+                  TextField(controller: upiCtrl, decoration: const InputDecoration(labelText: 'Your UPI ID (used to pay) *')),
                   const SizedBox(height: 8),
-                  TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Your Phone Number')),
+                  TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Your Phone Number *')),
                   const SizedBox(height: 8),
                   TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'UTR / Transaction Ref (Optional)')),
                   const SizedBox(height: 10),
@@ -172,10 +258,10 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
                             }
                             setModalState(() => submitting = true);
                             final res = await TeacherApiService.submitPaymentProof({
-                              'payeeType': 'TeacherCommission',
-                              'itemType': 'UdharKhata',
-                              'itemTitle': 'Udhar Khata 10% Commission Settlement',
-                              'amount': double.tryParse(amtCtrl.text) ?? _udharBalance,
+                              'payeeType': payeeType,
+                              'itemType': itemType,
+                              'itemTitle': itemTitle,
+                              'amount': double.tryParse(amtCtrl.text) ?? defaultAmount,
                               'screenshotUrl': screenshotUrl,
                               'payerUpiId': upiCtrl.text.trim(),
                               'payerPhone': phoneCtrl.text.trim(),
@@ -239,14 +325,25 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
     );
   }
 
-  void _handlePlanUpgrade(String planName) async {
-    await TeacherApiService.upgradePlan(planName);
-    setState(() => _currentPlan = planName);
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Plan updated to $planName! Priority visibility activated.')),
-      );
+  void _handlePlanUpgrade(String planName, double price) async {
+    if (price <= 0 || planName == 'Free') {
+      await TeacherApiService.upgradePlan('Free');
+      setState(() => _currentPlan = 'Free');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Switched to Free Plan.')),
+        );
+      }
+      return;
     }
+    _showAdminUpiPaymentModal(
+      modalTitle: 'Upgrade to $planName Plan (₹${price.toStringAsFixed(0)}/mo)',
+      payeeType: 'Admin',
+      itemType: 'TeacherPlan',
+      itemTitle: planName,
+      defaultAmount: price,
+      amountEditable: false,
+    );
   }
 
   @override
@@ -454,7 +551,7 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
               price: '₹0 / month',
               features: ['Standard profile listing', 'Respond to up to 3 student leads/mo', '10% platform fee on tuition'],
               isSelected: _currentPlan == 'Free',
-              onSelect: () => _handlePlanUpgrade('Free'),
+              onSelect: () => _handlePlanUpgrade('Free', 0),
             ),
             const SizedBox(height: 8),
             _buildPlanCard(
@@ -463,7 +560,7 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
               features: ['Priority profile search ranking', 'Unlimited student lead inquiries', 'Verified Teacher Pro Badge', 'Transparent 10% platform fee'],
               isSelected: _currentPlan == 'Pro',
               isPopular: true,
-              onSelect: () => _handlePlanUpgrade('Pro'),
+              onSelect: () => _handlePlanUpgrade('Pro', 299),
             ),
             const SizedBox(height: 8),
             _buildPlanCard(
@@ -471,7 +568,7 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
               price: '₹599 / month',
               features: ['Top-of-page featured listing', 'Dedicated Relationship Manager', 'Custom YouTube Batch Branding', 'Zero commission on 1st tuition'],
               isSelected: _currentPlan == 'Premium',
-              onSelect: () => _handlePlanUpgrade('Premium'),
+              onSelect: () => _handlePlanUpgrade('Premium', 599),
             ),
             const SizedBox(height: 14),
 

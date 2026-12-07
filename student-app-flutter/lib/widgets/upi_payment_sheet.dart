@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 
@@ -59,60 +60,100 @@ Future<bool> showUpiPaymentSheet(
                   style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TutorSetuTheme.textMuted),
                 ),
                 const SizedBox(height: 12),
-                Center(
-                  child: qrUrl.isNotEmpty
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.network(
-                            qrUrl,
-                            height: 170,
-                            width: 170,
-                            fit: BoxFit.contain,
-                            errorBuilder: (_, __, ___) => QrImageView(
-                              data: 'upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(merchantName)}&am=${amount.toStringAsFixed(2)}&cu=INR',
-                              size: 170,
-                            ),
-                          ),
-                        )
-                      : QrImageView(
-                          data: 'upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(merchantName)}&am=${amount.toStringAsFixed(2)}&cu=INR',
-                          size: 170,
-                        ),
-                ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: TutorSetuTheme.iceBackground,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: TutorSetuTheme.navyBlue.withValues(alpha: 0.14)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                // Branded UPI QR Card
+                Builder(
+                  builder: (_) {
+                    final upiDeepLink =
+                        'upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(merchantName)}&am=${amount.toStringAsFixed(2)}&cu=INR';
+                    return Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: TutorSetuTheme.navyBlue.withValues(alpha: 0.16)),
+                        boxShadow: TutorSetuTheme.softShadow,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
                         children: [
-                          Expanded(
-                            child: Text(
-                              'UPI ID: $upiId',
-                              style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue, fontSize: 13),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                            color: TutorSetuTheme.navyBlue,
+                            child: const Text(
+                              'SCAN & PAY WITH ANY UPI APP',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.8),
                             ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.copy, size: 18, color: TutorSetuTheme.saffronOrange),
-                            tooltip: 'Copy UPI ID',
-                            onPressed: () {
-                              Clipboard.setData(ClipboardData(text: upiId));
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID copied!')));
-                            },
+                          Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: Colors.grey.shade200),
+                                  ),
+                                  child: qrUrl.isNotEmpty
+                                      ? Image.network(
+                                          qrUrl,
+                                          height: 160,
+                                          width: 160,
+                                          fit: BoxFit.contain,
+                                          errorBuilder: (_, __, ___) => QrImageView(data: upiDeepLink, size: 160),
+                                        )
+                                      : QrImageView(data: upiDeepLink, size: 160),
+                                ),
+                                const SizedBox(height: 10),
+                                InkWell(
+                                  onTap: () {
+                                    Clipboard.setData(ClipboardData(text: upiId));
+                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID copied!')));
+                                  },
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: TutorSetuTheme.iceBackground,
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(color: TutorSetuTheme.navyBlue.withValues(alpha: 0.15)),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(upiId, style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue, fontSize: 12.5)),
+                                        const SizedBox(width: 6),
+                                        const Icon(Icons.copy, size: 14, color: TutorSetuTheme.saffronOrange),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                  decoration: BoxDecoration(color: const Color(0xFFFFF4E5), borderRadius: BorderRadius.circular(12)),
+                                  child: Text('Phone: $phone', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: TutorSetuTheme.saffronOrange)),
+                                ),
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => launchUrl(Uri.parse(upiDeepLink), mode: LaunchMode.externalApplication),
+                                    icon: const Icon(Icons.open_in_new, size: 16),
+                                    label: const Text('Pay with UPI App'),
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: TutorSetuTheme.textMuted)),
+                              ],
+                            ),
                           ),
                         ],
                       ),
-                      Text('Phone / Number: $phone', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
-                      const SizedBox(height: 6),
-                      Text(message, style: const TextStyle(fontSize: 12, color: TutorSetuTheme.textMuted)),
-                    ],
-                  ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
