@@ -200,3 +200,28 @@ public record AddTestQuestionRequest(
 );
 
 public record ReplyCommentRequest(string ReplyText);
+
+public record UpdatePaymentSettingsRequest(
+    string? PaymentQrUrl,
+    string PaymentUpiId,
+    string PaymentPhone,
+    string PaymentApprovalMessage
+);
+
+public record SubmitPaymentProofRequest(
+    string PayeeType,
+    ulong? PayeeTeacherId,
+    string ItemType,
+    ulong? ItemId,
+    string ItemTitle,
+    decimal Amount,
+    string ScreenshotUrl,
+    string PayerUpiId,
+    string PayerPhone,
+    string? TransactionRef = null
+);
+
+public record ReviewPaymentProofRequest(
+    string Decision,
+    string? ReviewNote = null
+);

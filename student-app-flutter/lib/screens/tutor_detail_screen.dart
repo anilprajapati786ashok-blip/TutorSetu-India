@@ -4,6 +4,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/comments_sheet.dart';
 import '../widgets/safe_youtube_player.dart';
+import '../widgets/upi_payment_sheet.dart';
 import 'doubt_chat_screen.dart';
 import 'mock_test_quiz_screen.dart';
 
@@ -67,18 +68,15 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
   }
 
   Future<void> _buyItem(String itemType, int itemId, String title, double price) async {
-    await ApiService.subscribeItem(
+    await showUpiPaymentSheet(
+      context,
+      payeeType: 'Teacher',
+      payeeTeacherId: widget.teacherId,
       itemType: itemType,
       itemId: itemId,
-      teacherId: widget.teacherId,
       itemTitle: title,
-      amountPaid: price,
+      amount: price,
     );
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: TutorSetuTheme.successGreen, content: Text('Unlocked "$title" (Demo RZP_TS Checkout)!')),
-      );
-    }
   }
 
   void _openDemoBookingModal() {

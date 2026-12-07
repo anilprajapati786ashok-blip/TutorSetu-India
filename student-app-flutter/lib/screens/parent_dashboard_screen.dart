@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../widgets/upi_payment_sheet.dart';
 import '../theme/app_theme.dart';
 import 'doubt_chat_screen.dart';
 
@@ -177,18 +178,17 @@ class _ParentDashboardScreenState extends State<ParentDashboardScreen> {
               style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8)),
               onPressed: () async {
                 Navigator.pop(context);
-                await ApiService.subscribeItem(
+                await showUpiPaymentSheet(
+                  context,
+                  payeeType: 'Admin',
                   itemType: 'AppPremium',
                   itemId: pid,
                   itemTitle: (p['planName'] ?? 'TutorSetu Premium').toString(),
-                  amountPaid: price,
+                  amount: price,
                 );
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: TutorSetuTheme.successGreen, content: Text('TutorSetu App Premium Activated! Unlimited Teacher Chat unlocked.')));
-                  _fetchDashboard();
-                }
+                if (mounted) _fetchDashboard();
               },
-              child: const Text('Subscribe'),
+              child: const Text('Pay via UPI'),
             ),
           ],
         ),

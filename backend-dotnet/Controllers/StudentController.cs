@@ -227,6 +227,12 @@ public class StudentController : ControllerBase
             travelRadiusKm = profile?.TravelRadiusKm ?? 5,
             bio = profile?.Bio ?? "",
             demoAvailable = profile?.DemoAvailable ?? true,
+            paymentQrUrl = profile?.PaymentQrUrl ?? "",
+            paymentUpiId = string.IsNullOrWhiteSpace(profile?.PaymentUpiId) ? "punee98395@barodampay" : profile!.PaymentUpiId,
+            paymentPhone = string.IsNullOrWhiteSpace(profile?.PaymentPhone) ? "9005719111" : profile!.PaymentPhone,
+            paymentApprovalMessage = string.IsNullOrWhiteSpace(profile?.PaymentApprovalMessage)
+                ? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega."
+                : profile!.PaymentApprovalMessage,
             ratingAvg = profile?.RatingAvg ?? 0,
             totalReviews = profile?.TotalReviews ?? 0,
             verificationBadges = new

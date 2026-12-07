@@ -365,6 +365,9 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
                         _buildQuickAction('Policies', Icons.policy_outlined, () {
                           Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherPolicyPagesScreen()));
                         }),
+                        _buildQuickAction('Proofs & Khata', Icons.qr_code_2_outlined, () {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsPayoutsScreen())).then((_) => _fetchDashboard());
+                        }),
                       ],
                     ),
                   ],

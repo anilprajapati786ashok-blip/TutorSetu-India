@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 
 const API_BASE = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api/admin';
 const AUTH_BASE = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api/auth';
+const ROOT_API = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api';
 
 const ROLE_TABS = {
   SuperAdmin: ['overview', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],
@@ -133,8 +134,19 @@ export default function App() {
   // Audit Logs
   const [auditLogs, setAuditLogs] = useState([]);
 
+  // Admin UPI / QR & Manual Payment Proofs State
+  const [adminPaySettings, setAdminPaySettings] = useState({
+    paymentQrUrl: '',
+    paymentUpiId: 'punee98395@barodampay',
+    paymentPhone: '9005719111',
+    paymentApprovalMessage: 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
+  });
+  const [paymentProofs, setPaymentProofs] = useState([]);
+  const [proofFilter, setProofFilter] = useState('Admin'); // 'Admin' | 'TeacherCommission' | 'Teacher'
+  const [uploadingAdminQr, setUploadingAdminQr] = useState(false);
+
   // Modals state
-  const [activeModal, setActiveModal] = useState(null); // 'assign' | 'docReview' | 'userStatus' | 'settlePayout' | 'addPromo' | 'resolveComplaint'
+  const [activeModal, setActiveModal] = useState(null); // 'assign' | 'docReview' | 'userStatus' | 'settlePayout' | 'addPromo' | 'resolveComplaint' | 'viewProofScreenshot'
   const [modalData, setModalData] = useState({});
 
   const showNotification = (msg) => {
@@ -323,7 +335,94 @@ export default function App() {
       fetchPromos(),
       fetchBatches(),
       fetchAuditLogs(),
+      fetchAdminPaySettings(),
+      fetchPaymentProofs(),
     ]);
+  };
+
+  const fetchAdminPaySettings = async () => {
+    try {
+      const res = await fetch(`${ROOT_API}/payments/admin-info`);
+      if (res.ok) {
+        const data = await res.json();
+        setAdminPaySettings({
+          paymentQrUrl: data.paymentQrUrl || '',
+          paymentUpiId: data.paymentUpiId || 'punee98395@barodampay',
+          paymentPhone: data.paymentPhone || '9005719111',
+          paymentApprovalMessage: data.paymentApprovalMessage || 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
+        });
+      }
+    } catch (_) {}
+  };
+
+  const fetchPaymentProofs = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/payment-proofs`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data)) setPaymentProofs(data);
+    } catch (_) {}
+  };
+
+  const handleUploadAdminQr = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAdminQr(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('category', 'documents');
+      const res = await authFetch(`${ROOT_API}/upload?categoryQuery=documents`, { method: 'POST', body: fd });
+      const data = await res.json();
+      if (res.ok && data.url) {
+        setAdminPaySettings((prev) => ({ ...prev, paymentQrUrl: data.url }));
+        showNotification('Admin QR image uploaded! Click "Save Admin UPI Settings" to apply.');
+      } else {
+        showNotification(data.message || 'QR upload failed.');
+      }
+    } catch (_) {
+      showNotification('Failed to upload QR image.');
+    } finally {
+      setUploadingAdminQr(false);
+    }
+  };
+
+  const handleSaveAdminPaySettings = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await authFetch(`${API_BASE}/payment-settings`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(adminPaySettings),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showNotification(data.message || 'Admin UPI / QR settings saved!');
+      } else {
+        showNotification(data.message || 'Failed to save payment settings.');
+      }
+    } catch (_) {
+      showNotification('Unable to save payment settings.');
+    }
+  };
+
+  const handleReviewPaymentProof = async (id, decision) => {
+    try {
+      const res = await authFetch(`${API_BASE}/payment-proofs/${id}/review`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, reviewNote: `${decision} by Admin` }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showNotification(data.message || 'Failed to review proof.');
+        return;
+      }
+      setPaymentProofs((prev) => prev.map((p) => (p.id === id ? { ...p, status: decision } : p)));
+      showNotification(data.message || `Payment proof #${id} ${decision}!`);
+    } catch (_) {
+      showNotification('Unable to review payment proof.');
+    }
   };
 
   const handleApiFailure = async (res, label) => {
@@ -752,6 +851,10 @@ export default function App() {
     setMobileMenuOpen(false);
     if (nextTab === 'users') fetchUsers();
     if (nextTab === 'docs') fetchDocuments();
+    if (nextTab === 'payouts') {
+      fetchAdminPaySettings();
+      fetchPaymentProofs();
+    }
   };
 
   if (!isValidAdminSession(adminToken, adminUser)) {
@@ -1353,42 +1456,132 @@ export default function App() {
           </div>
         )}
 
-        {/* Tab 5: Payouts & 10% Commission */}
+        {/* Tab 5: Payouts, UPI Settings & Payment Proofs */}
         {tab === 'payouts' && (
-          <div className="panel">
-            <div className="panel-header">
-              <h3>Teacher Payouts & 10% Platform Fee Reconciliation</h3>
-              <span className="badge badge-green">Zero Discrepancy Ledger</span>
+          <>
+            <div className="panel" style={{ marginBottom: '18px' }}>
+              <div className="panel-header">
+                <h3>Admin Payment QR, UPI ID, Number & Approval Message</h3>
+                <span className="badge badge-blue">Default: punee98395@barodampay</span>
+              </div>
+              <form onSubmit={handleSaveAdminPaySettings} className="settings-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Admin UPI ID</label>
+                  <input className="input-control" style={{ width: '100%' }} value={adminPaySettings.paymentUpiId} onChange={(e) => setAdminPaySettings((p) => ({ ...p, paymentUpiId: e.target.value }))} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Admin Phone Number</label>
+                  <input className="input-control" style={{ width: '100%' }} value={adminPaySettings.paymentPhone} onChange={(e) => setAdminPaySettings((p) => ({ ...p, paymentPhone: e.target.value }))} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Upload / Change Admin QR Image</label>
+                  <input type="file" accept="image/png,image/jpeg,image/jpg" onChange={handleUploadAdminQr} className="input-control" style={{ width: '100%' }} />
+                  {uploadingAdminQr && <small style={{ color: '#ff6b00' }}>Uploading QR...</small>}
+                  {adminPaySettings.paymentQrUrl && (
+                    <div style={{ marginTop: '6px' }}>
+                      <img src={adminPaySettings.paymentQrUrl} alt="Admin QR" style={{ height: '64px', borderRadius: '8px', border: '1px solid #dce3f0' }} />
+                    </div>
+                  )}
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>Approval Message Shown to Students & Teachers</label>
+                  <textarea rows="2" className="input-control" style={{ width: '100%' }} value={adminPaySettings.paymentApprovalMessage} onChange={(e) => setAdminPaySettings((p) => ({ ...p, paymentApprovalMessage: e.target.value }))} />
+                </div>
+                <div>
+                  <button type="submit" className="btn btn-orange">Save Admin UPI Settings</button>
+                </div>
+              </form>
             </div>
-            <div className="table-wrap"><table>
-              <thead>
-                <tr><th>Payout ID</th><th>Teacher</th><th>Amount</th><th>UPI / Bank ID</th><th>Date Requested</th><th>Status</th><th>Action</th></tr>
-              </thead>
-              <tbody>
-                {payouts.map((p) => (
-                  <tr key={p.id}>
-                    <td>#{p.id}</td>
-                    <td><strong>{p.teacherName}</strong></td>
-                    <td><strong>₹{p.amount.toLocaleString()}</strong></td>
-                    <td><code>{p.bankUpi}</code></td>
-                    <td>{p.requestedAt}</td>
-                    <td>
-                      <span className={`badge ${p.status === 'Settled' ? 'badge-green' : 'badge-red'}`}>{p.status}</span>
-                    </td>
-                    <td>
-                      {p.status === 'Requested' ? (
-                        <button className="btn btn-approve" onClick={() => { setActiveModal('settlePayout'); setModalData(p); }}>
-                          Settle IMPS/UPI
+
+            <div className="panel" style={{ marginBottom: '18px' }}>
+              <div className="panel-header">
+                <h3>Manual Payment Proofs & Udhar Khata Approvals</h3>
+                <div className="filter-bar">
+                  <button className={`btn ${proofFilter === 'Admin' ? 'btn-orange' : 'btn-outline'}`} onClick={() => setProofFilter('Admin')}>Student → Admin (Subscriptions)</button>
+                  <button className={`btn ${proofFilter === 'TeacherCommission' ? 'btn-orange' : 'btn-outline'}`} onClick={() => setProofFilter('TeacherCommission')}>Teacher → Admin (Udhar Khata)</button>
+                  <button className={`btn ${proofFilter === 'Teacher' ? 'btn-orange' : 'btn-outline'}`} onClick={() => setProofFilter('Teacher')}>Student → Teacher (Audit Log)</button>
+                </div>
+              </div>
+              <div className="table-wrap"><table>
+                <thead>
+                  <tr><th>ID</th><th>Payer</th><th>Teacher</th><th>Item Bought</th><th>Amount</th><th>10% Fee</th><th>Payer UPI & Phone</th><th>Screenshot</th><th>Status</th><th>Decision</th></tr>
+                </thead>
+                <tbody>
+                  {paymentProofs.filter((p) => p.payType === proofFilter || p.payeeType === proofFilter).map((p) => (
+                    <tr key={p.id}>
+                      <td>#{p.id}</td>
+                      <td><strong>{p.payerName}</strong><br /><small>{p.payerRole}</small></td>
+                      <td>{p.teacherName || 'Platform Admin'}</td>
+                      <td>{p.itemTitle} <small>({p.itemType})</small></td>
+                      <td><strong>₹{Number(p.amount || 0).toLocaleString()}</strong></td>
+                      <td>₹{Number(p.commissionAmount || 0).toLocaleString()}</td>
+                      <td><code>{p.payerUpiId}</code><br /><small>{p.payerPhone}</small></td>
+                      <td>
+                        <button className="btn btn-outline" onClick={() => { setModalData(p); setActiveModal('viewProofScreenshot'); }}>
+                          View Screenshot
                         </button>
-                      ) : (
-                        <span style={{ fontSize: '12px', color: '#15803d', fontWeight: 600 }}>Settled ✓</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
-          </div>
+                      </td>
+                      <td>
+                        <span className={`badge ${p.status === 'Approved' ? 'badge-green' : p.status === 'Rejected' ? 'badge-red' : 'badge-orange'}`}>
+                          {p.status}
+                        </span>
+                      </td>
+                      <td>
+                        {p.payeeType === 'Teacher' ? (
+                          <span style={{ fontSize: '12px', color: '#5a657d' }}>Teacher Approves (Audit Only)</span>
+                        ) : p.status === 'Pending' ? (
+                          <>
+                            <button className="btn btn-approve" style={{ marginRight: '6px' }} onClick={() => handleReviewPaymentProof(p.id, 'Approved')}>Approve</button>
+                            <button className="btn btn-reject" onClick={() => handleReviewPaymentProof(p.id, 'Rejected')}>Reject</button>
+                          </>
+                        ) : (
+                          <span style={{ fontSize: '12px', color: '#5a657d' }}>{p.status}</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {paymentProofs.filter((p) => p.payeeType === proofFilter).length === 0 && (
+                    <tr><td colSpan="10" style={{ textAlign: 'center', color: '#5a657d', padding: '16px' }}>No payment proofs in this category yet.</td></tr>
+                  )}
+                </tbody>
+              </table></div>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Teacher Payouts & 10% Platform Fee Reconciliation</h3>
+                <span className="badge badge-green">Zero Discrepancy Ledger</span>
+              </div>
+              <div className="table-wrap"><table>
+                <thead>
+                  <tr><th>Payout ID</th><th>Teacher</th><th>Amount</th><th>UPI / Bank ID</th><th>Date Requested</th><th>Status</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  {payouts.map((p) => (
+                    <tr key={p.id}>
+                      <td>#{p.id}</td>
+                      <td><strong>{p.teacherName}</strong></td>
+                      <td><strong>₹{p.amount.toLocaleString()}</strong></td>
+                      <td><code>{p.bankUpi}</code></td>
+                      <td>{p.requestedAt}</td>
+                      <td>
+                        <span className={`badge ${p.status === 'Settled' ? 'badge-green' : 'badge-red'}`}>{p.status}</span>
+                      </td>
+                      <td>
+                        {p.status === 'Requested' ? (
+                          <button className="btn btn-approve" onClick={() => { setActiveModal('settlePayout'); setModalData(p); }}>
+                            Settle IMPS/UPI
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '12px', color: '#15803d', fontWeight: 600 }}>Settled ✓</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </div>
+          </>
         )}
 
         {/* Tab 6: 14-Day Replacement Guarantee */}
@@ -1867,6 +2060,28 @@ export default function App() {
                   if (!code) return;
                   handleAddPromo({ code, discountPercent: pct, maxDiscount: max, validUntil: date });
                 }}>Save Promo Code</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'viewProofScreenshot' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Payment Screenshot — Proof #{modalData.id}</h3>
+              <p style={{ fontSize: '13px', color: '#5a657d', marginBottom: '10px' }}>
+                <strong>{modalData.payerName}</strong> • ₹{modalData.amount} • UPI: <code>{modalData.payerUpiId}</code> • Phone: {modalData.payerPhone}
+              </p>
+              {modalData.screenshotUrl ? (
+                <div style={{ textAlign: 'center', marginBottom: '12px' }}>
+                  <img src={modalData.screenshotUrl} alt="Payment Screenshot" style={{ maxWidth: '100%', maxHeight: '55vh', borderRadius: '10px', border: '1px solid #dce3f0' }} />
+                </div>
+              ) : (
+                <p style={{ color: '#dc2626' }}>No screenshot image URL attached.</p>
+              )}
+              <div className="modal-actions">
+                <a href={modalData.screenshotUrl} target="_blank" rel="noreferrer" className="btn btn-outline">Open Full Image ↗</a>
+                <button className="btn btn-orange" onClick={() => setActiveModal(null)}>Close</button>
               </div>
             </div>
           </div>

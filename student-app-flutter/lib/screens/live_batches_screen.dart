@@ -3,6 +3,7 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/safe_youtube_player.dart';
 import '../widgets/comments_sheet.dart';
+import '../widgets/upi_payment_sheet.dart';
 import 'tutor_detail_screen.dart';
 
 class LiveBatchesScreen extends StatefulWidget {
@@ -92,7 +93,7 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
             Text('Instructor: ${b['teacherName']}'),
             Text('Monthly Fee: ₹$fee'),
             const SizedBox(height: 12),
-            const Text('Demo Mock Payment: Instant activation via RZP_TS_... test hook.'),
+            const Text('Pay directly to Teacher via UPI / QR and upload screenshot for approval.'),
           ],
         ),
         actions: [
@@ -100,24 +101,17 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(ctx);
-              try {
-                await ApiService.processPayment(batchId: batchId, paymentType: 'BatchEnrollment', grossAmount: fee);
-                await ApiService.subscribeItem(
-                  itemType: 'Batch',
-                  itemId: batchId,
-                  teacherId: teacherId,
-                  itemTitle: (b['title'] ?? 'Batch').toString(),
-                  amountPaid: fee,
-                );
-              } catch (_) {}
-              if (mounted) {
-                setState(() => _enrolledBatchIds.add(batchId));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(backgroundColor: TutorSetuTheme.successGreen, content: Text('Enrolled in ${b['title']}!')),
-                );
-              }
+              await showUpiPaymentSheet(
+                context,
+                payeeType: teacherId != null ? 'Teacher' : 'Admin',
+                payeeTeacherId: teacherId,
+                itemType: 'Batch',
+                itemId: batchId,
+                itemTitle: (b['title'] ?? 'Batch').toString(),
+                amount: fee,
+              );
             },
-            child: const Text('Pay & Subscribe'),
+            child: const Text('Pay via UPI / QR'),
           ),
         ],
       ),

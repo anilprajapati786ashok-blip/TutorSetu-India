@@ -84,6 +84,12 @@ public class TeacherProfile
     [Column("offline_batch_address")] public string? OfflineBatchAddress { get; set; }
     [Column("demo_is_free")] public bool DemoIsFree { get; set; } = true;
     [Column("demo_fee")] public decimal DemoFee { get; set; }
+    [Column("payment_qr_url")] public string? PaymentQrUrl { get; set; }
+    [Column("payment_upi_id")] public string PaymentUpiId { get; set; } = "punee98395@barodampay";
+    [Column("payment_phone")] public string PaymentPhone { get; set; } = "9005719111";
+    [Column("payment_approval_message")] public string PaymentApprovalMessage { get; set; } = "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.";
+    [Column("udhar_khata_balance")] public decimal UdharKhataBalance { get; set; }
+    [Column("udhar_khata_limit")] public decimal UdharKhataLimit { get; set; } = 2000.00m;
 }
 
 [Table("teacher_documents")]
@@ -642,4 +648,26 @@ public class ContentComment
     [Column("comment_text")] public string CommentText { get; set; } = string.Empty;
     [Column("teacher_reply")] public string? TeacherReply { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("manual_payment_proofs")]
+public class ManualPaymentProof
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("payer_user_id")] public ulong PayerUserId { get; set; }
+    [Column("payee_type")] public string PayeeType { get; set; } = "Admin";
+    [Column("payee_teacher_id")] public ulong? PayeeTeacherId { get; set; }
+    [Column("item_type")] public string ItemType { get; set; } = "Batch";
+    [Column("item_id")] public ulong? ItemId { get; set; }
+    [Column("item_title")] public string ItemTitle { get; set; } = string.Empty;
+    [Column("amount")] public decimal Amount { get; set; }
+    [Column("commission_amount")] public decimal CommissionAmount { get; set; }
+    [Column("screenshot_url")] public string ScreenshotUrl { get; set; } = string.Empty;
+    [Column("payer_upi_id")] public string PayerUpiId { get; set; } = string.Empty;
+    [Column("payer_phone")] public string PayerPhone { get; set; } = string.Empty;
+    [Column("transaction_ref")] public string? TransactionRef { get; set; }
+    [Column("status")] public string Status { get; set; } = "Pending";
+    [Column("review_note")] public string? ReviewNote { get; set; }
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    [Column("reviewed_at")] public DateTime? ReviewedAt { get; set; }
 }

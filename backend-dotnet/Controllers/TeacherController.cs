@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TutorSetu.API.Data;
@@ -54,6 +55,12 @@ public class TeacherController : ControllerBase
             platformCommissionPaid = platformCommission,
             walletBalance = profile?.WalletBalance ?? 0m,
             pendingPayouts,
+            udharKhataBalance = profile?.UdharKhataBalance ?? 0m,
+            udharKhataLimit = profile?.UdharKhataLimit ?? 2000.00m,
+            paymentQrUrl = profile?.PaymentQrUrl ?? "",
+            paymentUpiId = profile?.PaymentUpiId ?? "punee98395@barodampay",
+            paymentPhone = profile?.PaymentPhone ?? "9005719111",
+            paymentApprovalMessage = profile?.PaymentApprovalMessage ?? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.",
             badges = new
             {
                 mobileVerified = user?.IsMobileVerified ?? false,
@@ -930,5 +937,165 @@ public class TeacherController : ControllerBase
         comment.TeacherReply = dto.ReplyText.Trim();
         await _db.SaveChangesAsync();
         return Ok(new { message = "Reply posted!", comment });
+    }
+
+    // 22. Teacher UPI / QR Payment Settings, Incoming Student Proofs & ₹2,000 Udhar Khata
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPut("payment-settings")]
+    public async Task<IActionResult> UpdatePaymentSettings([FromBody] UpdatePaymentSettingsRequest dto)
+    {
+        var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+        if (tp == null) return NotFound(new { message = "Teacher profile not found." });
+
+        tp.PaymentQrUrl = dto.PaymentQrUrl?.Trim();
+        tp.PaymentUpiId = string.IsNullOrWhiteSpace(dto.PaymentUpiId) ? "punee98395@barodampay" : dto.PaymentUpiId.Trim();
+        tp.PaymentPhone = string.IsNullOrWhiteSpace(dto.PaymentPhone) ? "9005719111" : dto.PaymentPhone.Trim();
+        tp.PaymentApprovalMessage = string.IsNullOrWhiteSpace(dto.PaymentApprovalMessage)
+            ? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega."
+            : dto.PaymentApprovalMessage.Trim();
+
+        await _db.SaveChangesAsync();
+        return Ok(new
+        {
+            message = "Teacher UPI / QR payment settings saved!",
+            paymentQrUrl = tp.PaymentQrUrl ?? "",
+            paymentUpiId = tp.PaymentUpiId,
+            paymentPhone = tp.PaymentPhone,
+            paymentApprovalMessage = tp.PaymentApprovalMessage
+        });
+    }
+
+    [HttpGet("payment-proofs")]
+    public async Task<IActionResult> GetStudentPaymentProofs()
+    {
+        var tid = CurrentUserId;
+        var list = await (
+            from p in _db.ManualPaymentProofs
+            join s in _db.Users on p.PayerUserId equals s.Id into sJoin
+            from s in sJoin.DefaultIfEmpty()
+            where p.PayeeType == "Teacher" && p.PayeeTeacherId == tid
+            orderby p.CreatedAt descending
+            select new
+            {
+                p.Id,
+                p.PayerUserId,
+                studentName = s != null ? s.FullName : $"Student #{p.PayerUserId}",
+                studentMobile = s != null ? s.MobileNumber : "",
+                p.ItemType,
+                p.ItemId,
+                p.ItemTitle,
+                p.Amount,
+                p.CommissionAmount,
+                p.ScreenshotUrl,
+                p.PayerUpiId,
+                p.PayerPhone,
+                p.TransactionRef,
+                p.Status,
+                p.ReviewNote,
+                p.CreatedAt,
+                p.ReviewedAt
+            }
+        ).Take(200).ToListAsync();
+
+        return Ok(list);
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("payment-proofs/{id}/review")]
+    public async Task<IActionResult> ReviewStudentPaymentProof(ulong id, [FromBody] ReviewPaymentProofRequest dto)
+    {
+        var tid = CurrentUserId;
+        var proof = await _db.ManualPaymentProofs.FirstOrDefaultAsync(p => p.Id == id && p.PayeeType == "Teacher" && p.PayeeTeacherId == tid);
+        if (proof == null) return NotFound(new { message = "Payment proof not found." });
+
+        if (proof.Status == "Approved")
+            return BadRequest(new { message = "This payment proof is already approved." });
+
+        var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == tid);
+        if (tp == null) return NotFound(new { message = "Teacher profile not found." });
+
+        var isApprove = string.Equals(dto.Decision, "Approve", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(dto.Decision, "Approved", StringComparison.OrdinalIgnoreCase);
+
+        if (isApprove)
+        {
+            if (tp.UdharKhataBalance + proof.CommissionAmount > tp.UdharKhataLimit)
+            {
+                return BadRequest(new
+                {
+                    code = "UDHAR_LIMIT_EXCEEDED",
+                    message = $"Udhar Khata ₹{tp.UdharKhataLimit:0} limit reached! Please pay your pending 10% commission (₹{tp.UdharKhataBalance:0}) to Admin first to approve more students."
+                });
+            }
+
+            proof.Status = "Approved";
+            proof.ReviewNote = dto.ReviewNote;
+            proof.ReviewedAt = DateTime.UtcNow;
+
+            tp.UdharKhataBalance += proof.CommissionAmount;
+            tp.WalletBalance += Math.Max(0m, proof.Amount - proof.CommissionAmount);
+
+            _db.StudentSubscriptions.Add(new StudentSubscription
+            {
+                StudentId = proof.PayerUserId,
+                ItemType = proof.ItemType,
+                ItemId = proof.ItemId ?? 0,
+                TeacherId = tid,
+                ItemTitle = proof.ItemTitle,
+                AmountPaid = proof.Amount,
+                PaymentReference = proof.TransactionRef ?? $"UPI_TCH_{proof.Id}",
+                SubscribedAt = DateTime.UtcNow,
+                ExpiresAt = DateTime.UtcNow.AddMonths(1),
+                IsActive = true
+            });
+
+            if (proof.ItemType == "Batch" && proof.ItemId.HasValue)
+            {
+                var enrolled = await _db.BatchEnrollments.FirstOrDefaultAsync(e => e.BatchId == proof.ItemId.Value && e.StudentId == proof.PayerUserId);
+                if (enrolled == null)
+                {
+                    _db.BatchEnrollments.Add(new BatchEnrollment
+                    {
+                        BatchId = proof.ItemId.Value,
+                        StudentId = proof.PayerUserId,
+                        PaymentStatus = "Paid"
+                    });
+                }
+                else
+                {
+                    enrolled.PaymentStatus = "Paid";
+                }
+            }
+
+            _db.PaymentTransactions.Add(new PaymentTransaction
+            {
+                PayerUserId = proof.PayerUserId,
+                PayeeTeacherId = tid,
+                BatchId = proof.ItemType == "Batch" ? proof.ItemId : null,
+                PaymentType = proof.ItemType,
+                GrossAmount = proof.Amount,
+                PlatformCommission = proof.CommissionAmount,
+                NetTeacherAmount = Math.Max(0m, proof.Amount - proof.CommissionAmount),
+                GatewayReference = proof.TransactionRef ?? $"UPI_TCH_{proof.Id}",
+                Status = "Paid"
+            });
+        }
+        else
+        {
+            proof.Status = "Rejected";
+            proof.ReviewNote = dto.ReviewNote;
+            proof.ReviewedAt = DateTime.UtcNow;
+        }
+
+        await _db.SaveChangesAsync();
+        return Ok(new
+        {
+            message = isApprove
+                ? $"Payment approved! Student unlocked & ₹{proof.CommissionAmount:0.00} added to Udhar Khata."
+                : "Payment proof rejected.",
+            proof,
+            udharKhataBalance = tp.UdharKhataBalance,
+            udharKhataLimit = tp.UdharKhataLimit
+        });
     }
 }

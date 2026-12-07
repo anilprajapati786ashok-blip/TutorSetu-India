@@ -793,4 +793,85 @@ class TeacherApiService {
       );
     } catch (_) {}
   }
+
+  // Teacher UPI / QR Payment Settings, Incoming Student Proofs & Udhar Khata
+  static Future<Map<String, dynamic>> updatePaymentSettings(Map<String, dynamic> payload) async {
+    try {
+      final res = await http.put(
+        Uri.parse('$baseUrl/teacher/payment-settings'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      await _checkAuth(res.statusCode);
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      return {'message': 'Unable to save payment settings.'};
+    }
+  }
+
+  static Future<List<dynamic>> getStudentPaymentProofs() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/teacher/payment-proofs'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> reviewStudentPaymentProof(int id, String decision, {String? reviewNote}) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/teacher/payment-proofs/$id/review'),
+        headers: await _headers(),
+        body: jsonEncode({'decision': decision, 'reviewNote': reviewNote}),
+      );
+      await _checkAuth(res.statusCode);
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode != 200) {
+        return {'error': data['message'] ?? 'Unable to review payment proof', ...data};
+      }
+      return data;
+    } catch (_) {
+      return {'error': 'Unable to connect to server.'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> getAdminPaymentInfo() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/payments/admin-info'));
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {
+      'merchantName': 'MR PUNEET OJHA',
+      'paymentQrUrl': '',
+      'paymentUpiId': 'punee98395@barodampay',
+      'paymentPhone': '9005719111',
+      'paymentApprovalMessage': 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
+    };
+  }
+
+  static Future<Map<String, dynamic>> submitPaymentProof(Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/payments/submit-proof'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      await _checkAuth(res.statusCode);
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode != 200) return {'error': data['message'] ?? 'Submission failed'};
+      return data;
+    } catch (_) {
+      return {'error': 'Unable to reach server.'};
+    }
+  }
+
+  static Future<List<dynamic>> getMyPaymentProofs() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/payments/my-proofs'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
 }

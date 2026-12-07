@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/comments_sheet.dart';
+import '../widgets/upi_payment_sheet.dart';
 import 'mock_test_quiz_screen.dart';
 import 'doubt_chat_screen.dart';
 
@@ -499,8 +500,16 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
                                 if (price > 0)
                                   OutlinedButton(
                                     onPressed: () async {
-                                      await ApiService.subscribeItem(itemType: 'MockTest', itemId: tid, itemTitle: (t['title'] ?? 'Mock Test').toString(), amountPaid: price);
-                                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Test Series subscribed!')));
+                                      final tidTeacher = t['teacherId'] != null ? ((t['teacherId'] as num).toInt()) : null;
+                                      await showUpiPaymentSheet(
+                                        context,
+                                        payeeType: tidTeacher != null ? 'Teacher' : 'Admin',
+                                        payeeTeacherId: tidTeacher,
+                                        itemType: 'MockTest',
+                                        itemId: tid,
+                                        itemTitle: (t['title'] ?? 'Mock Test').toString(),
+                                        amount: price,
+                                      );
                                     },
                                     child: Text('Buy ₹$price'),
                                   ),
@@ -630,14 +639,16 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
                                       )
                                     : ElevatedButton(
                                         onPressed: () async {
-                                          try {
-                                            await ApiService.unlockStudyMaterial(mid);
-                                            await ApiService.subscribeItem(itemType: 'StudyMaterial', itemId: mid, itemTitle: (m['title'] ?? 'Notes').toString(), amountPaid: price);
-                                          } catch (_) {}
-                                          if (mounted) {
-                                            setState(() => _studyMaterials[i]['isUnlocked'] = true);
-                                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unlocked ${m['title']}!')));
-                                          }
+                                          final tidTeacher = m['teacherId'] != null ? ((m['teacherId'] as num).toInt()) : null;
+                                          await showUpiPaymentSheet(
+                                            context,
+                                            payeeType: tidTeacher != null ? 'Teacher' : 'Admin',
+                                            payeeTeacherId: tidTeacher,
+                                            itemType: 'StudyMaterial',
+                                            itemId: mid,
+                                            itemTitle: (m['title'] ?? 'Notes').toString(),
+                                            amount: price,
+                                          );
                                         },
                                         child: Text('Buy ₹$price'),
                                       ),

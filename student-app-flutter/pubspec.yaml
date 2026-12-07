@@ -19,6 +19,7 @@ dependencies:
   flutter_map: ^7.0.2
   latlong2: ^0.9.1
   package_info_plus: ^8.1.2
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:

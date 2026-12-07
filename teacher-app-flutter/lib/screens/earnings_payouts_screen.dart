@@ -1,4 +1,6 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 
@@ -26,6 +28,16 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
   };
 
   String _currentPlan = 'Pro';
+  double _udharBalance = 0.0;
+  double _udharLimit = 2000.0;
+  Map<String, dynamic> _adminPayInfo = {
+    'merchantName': 'MR PUNEET OJHA',
+    'paymentQrUrl': '',
+    'paymentUpiId': 'punee98395@barodampay',
+    'paymentPhone': '9005719111',
+    'paymentApprovalMessage': 'Payment karne ke baad apna screenshot aur UPI details submit karein.',
+  };
+  List<dynamic> _studentProofs = [];
 
   @override
   void initState() {
@@ -35,16 +47,154 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
 
   Future<void> _loadData() async {
     try {
-      final ledger = await TeacherApiService.getEarningsLedger();
-      final refs = await TeacherApiService.getReferrals();
+      final results = await Future.wait([
+        TeacherApiService.getEarningsLedger(),
+        TeacherApiService.getReferrals(),
+        TeacherApiService.getDashboard(),
+        TeacherApiService.getAdminPaymentInfo(),
+        TeacherApiService.getStudentPaymentProofs(),
+      ]);
       if (mounted) {
+        final dash = results[2] as Map<String, dynamic>;
         setState(() {
-          _ledger = ledger;
-          _referrals = refs;
+          _ledger = results[0] as Map<String, dynamic>;
+          _referrals = results[1] as Map<String, dynamic>;
+          _udharBalance = ((dash['udharKhataBalance'] ?? 0) as num).toDouble();
+          _udharLimit = ((dash['udharKhataLimit'] ?? 2000) as num).toDouble();
+          _adminPayInfo = results[3] as Map<String, dynamic>;
+          _studentProofs = results[4] as List<dynamic>;
         });
       }
     } catch (_) {
     }
+  }
+
+  void _showPayAdminKhataModal() {
+    final amtCtrl = TextEditingController(text: _udharBalance > 0 ? _udharBalance.toStringAsFixed(0) : '100');
+    final upiCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final refCtrl = TextEditingController();
+    String? screenshotUrl;
+    String? screenshotName;
+    bool uploading = false;
+    bool submitting = false;
+
+    final adminUpi = (_adminPayInfo['paymentUpiId'] ?? 'punee98395@barodampay').toString();
+    final adminPhone = (_adminPayInfo['paymentPhone'] ?? '9005719111').toString();
+    final adminName = (_adminPayInfo['merchantName'] ?? 'MR PUNEET OJHA').toString();
+    final adminQr = (_adminPayInfo['paymentQrUrl'] ?? '').toString();
+    final adminMsg = (_adminPayInfo['paymentApprovalMessage'] ?? '').toString();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Pay Admin 10% Commission (Udhar Khata)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                  const SizedBox(height: 8),
+                  Center(
+                    child: adminQr.isNotEmpty
+                        ? Image.network(
+                            adminQr,
+                            height: 150,
+                            width: 150,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => QrImageView(
+                              data: 'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&cu=INR',
+                              size: 150,
+                            ),
+                          )
+                        : QrImageView(
+                            data: 'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&cu=INR',
+                            size: 150,
+                          ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0xFFF4F7FC), borderRadius: BorderRadius.circular(10)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Account: $adminName', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        Text('UPI ID: $adminUpi', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: TutorSetuTeacherTheme.navyBlue)),
+                        Text('Phone: $adminPhone', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                        if (adminMsg.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(adminMsg, style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(controller: amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount Paid (₹)')),
+                  const SizedBox(height: 8),
+                  TextField(controller: upiCtrl, decoration: const InputDecoration(labelText: 'Your UPI ID (used to pay)')),
+                  const SizedBox(height: 8),
+                  TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Your Phone Number')),
+                  const SizedBox(height: 8),
+                  TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'UTR / Transaction Ref (Optional)')),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: uploading
+                        ? null
+                        : () async {
+                            final picked = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+                            if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                            setModalState(() => uploading = true);
+                            final f = picked.files.first;
+                            final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'documents');
+                            setModalState(() {
+                              screenshotUrl = res['url']?.toString();
+                              screenshotName = f.name;
+                              uploading = false;
+                            });
+                          },
+                    icon: const Icon(Icons.upload_file),
+                    label: Text(uploading ? 'Uploading Screenshot...' : (screenshotName ?? 'Upload Payment Screenshot *')),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            if (screenshotUrl == null || screenshotUrl!.isEmpty || upiCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty) {
+                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please upload screenshot and enter UPI ID & Phone.')));
+                              return;
+                            }
+                            setModalState(() => submitting = true);
+                            final res = await TeacherApiService.submitPaymentProof({
+                              'payeeType': 'TeacherCommission',
+                              'itemType': 'UdharKhata',
+                              'itemTitle': 'Udhar Khata 10% Commission Settlement',
+                              'amount': double.tryParse(amtCtrl.text) ?? _udharBalance,
+                              'screenshotUrl': screenshotUrl,
+                              'payerUpiId': upiCtrl.text.trim(),
+                              'payerPhone': phoneCtrl.text.trim(),
+                              'transactionRef': refCtrl.text.trim(),
+                            });
+                            if (!ctx.mounted) return;
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? res['error'] ?? 'Submitted!').toString())));
+                            _loadData();
+                          },
+                    child: Text(submitting ? 'Submitting...' : 'Submit Payment Proof to Admin'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _showPayoutModal() {
@@ -117,6 +267,140 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            // Udhar Khata (10% Commission) Card
+            Card(
+              color: _udharBalance >= _udharLimit ? const Color(0xFFFFEBEE) : const Color(0xFFFFF4E5),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Udhar Khata (10% Commission)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: TutorSetuTeacherTheme.navyBlue)),
+                        Text('₹${_udharBalance.toStringAsFixed(0)} / ₹${_udharLimit.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.saffronOrange)),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: LinearProgressIndicator(
+                        value: _udharLimit > 0 ? (_udharBalance / _udharLimit).clamp(0.0, 1.0) : 0.0,
+                        minHeight: 8,
+                        backgroundColor: Colors.white,
+                        valueColor: AlwaysStoppedAnimation<Color>(_udharBalance >= _udharLimit ? Colors.red : TutorSetuTeacherTheme.saffronOrange),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _udharBalance >= _udharLimit
+                          ? 'Limit reached! Pay your pending 10% commission to Admin to approve more students.'
+                          : 'When you approve a student payment, 10% commission is added to your Udhar Khata (₹2,000 limit).',
+                      style: const TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
+                    ),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.navyBlue, foregroundColor: Colors.white),
+                      onPressed: _showPayAdminKhataModal,
+                      icon: const Icon(Icons.qr_code_scanner, size: 18),
+                      label: const Text('Pay Admin & Upload Screenshot'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Incoming Student Payment Proofs
+            const Text('Student Payment Proofs (Approval Queue)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: TutorSetuTeacherTheme.navyBlue)),
+            const SizedBox(height: 8),
+            if (_studentProofs.isEmpty)
+              const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No student payment proofs submitted yet.')))
+            else
+              ..._studentProofs.map((sp) {
+                final pid = ((sp['id'] ?? 0) as num).toInt();
+                final status = (sp['status'] ?? 'Pending').toString();
+                final screenshotUrl = (sp['screenshotUrl'] ?? '').toString();
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${sp['studentName'] ?? 'Student'} • ₹${sp['amount'] ?? 0}',
+                                style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: status == 'Approved' ? const Color(0xFFEAF7EE) : (status == 'Rejected' ? const Color(0xFFFFEBEE) : const Color(0xFFFFF4E5)),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(status, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: status == 'Approved' ? Colors.green.shade800 : (status == 'Rejected' ? Colors.red.shade800 : TutorSetuTeacherTheme.saffronOrange))),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text('Item: ${sp['itemTitle'] ?? ''} (${sp['itemType'] ?? ''}) • 10% Khata Fee: ₹${sp['commissionAmount'] ?? 0}', style: const TextStyle(fontSize: 12)),
+                        Text('Payer UPI: ${sp['payerUpiId'] ?? ''} • Phone: ${sp['payerPhone'] ?? ''}', style: const TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted)),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            if (screenshotUrl.isNotEmpty)
+                              OutlinedButton.icon(
+                                onPressed: () => showDialog(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: Text('Screenshot #$pid'),
+                                    content: Image.network(screenshotUrl, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Text('Unable to load image')),
+                                    actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+                                  ),
+                                ),
+                                icon: const Icon(Icons.image_outlined, size: 16),
+                                label: const Text('View Screenshot'),
+                              ),
+                            if (status == 'Pending') ...[
+                              ElevatedButton(
+                                style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.successGreen, foregroundColor: Colors.white),
+                                onPressed: () async {
+                                  final res = await TeacherApiService.reviewStudentPaymentProof(pid, 'Approved');
+                                  if (!mounted) return;
+                                  if (res['error'] != null) {
+                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(res['error'].toString())));
+                                  } else {
+                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: TutorSetuTeacherTheme.successGreen, content: Text((res['message'] ?? 'Approved!').toString())));
+                                    _loadData();
+                                  }
+                                },
+                                child: const Text('Approve'),
+                              ),
+                              OutlinedButton(
+                                onPressed: () async {
+                                  await TeacherApiService.reviewStudentPaymentProof(pid, 'Rejected');
+                                  _loadData();
+                                },
+                                child: const Text('Reject', style: TextStyle(color: Colors.red)),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            const SizedBox(height: 14),
+
             // Wallet Card
             Card(
               color: TutorSetuTeacherTheme.navyBlue,

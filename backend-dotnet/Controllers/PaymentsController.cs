@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TutorSetu.API.Data;
@@ -133,5 +134,107 @@ public class PaymentsController : ControllerBase
             .OrderByDescending(p => p.CreatedAt)
             .ToListAsync();
         return Ok(history);
+    }
+
+    [AllowAnonymous]
+    [HttpGet("admin-info")]
+    public async Task<IActionResult> GetAdminPaymentInfo()
+    {
+        var settings = await _db.PlatformSettings
+            .Where(s => s.SettingKey.StartsWith("admin_payment_"))
+            .ToDictionaryAsync(s => s.SettingKey, s => s.SettingValue);
+
+        var qrUrl = settings.GetValueOrDefault("admin_payment_qr_url") ?? "";
+        var upiId = settings.GetValueOrDefault("admin_payment_upi_id");
+        if (string.IsNullOrWhiteSpace(upiId)) upiId = "punee98395@barodampay";
+        var phone = settings.GetValueOrDefault("admin_payment_phone");
+        if (string.IsNullOrWhiteSpace(phone)) phone = "9005719111";
+        var message = settings.GetValueOrDefault("admin_payment_message");
+        if (string.IsNullOrWhiteSpace(message))
+            message = "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.";
+
+        return Ok(new
+        {
+            merchantName = "MR PUNEET OJHA",
+            paymentQrUrl = qrUrl,
+            paymentUpiId = upiId,
+            paymentPhone = phone,
+            paymentApprovalMessage = message
+        });
+    }
+
+    [AllowAnonymous]
+    [HttpGet("teacher-info/{teacherId}")]
+    public async Task<IActionResult> GetTeacherPaymentInfo(ulong teacherId)
+    {
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == teacherId && u.Role == "Teacher");
+        var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == teacherId);
+        if (user == null || tp == null) return NotFound(new { message = "Teacher not found." });
+
+        return Ok(new
+        {
+            teacherId,
+            merchantName = string.IsNullOrWhiteSpace(user.FullName) ? "MR PUNEET OJHA" : user.FullName,
+            paymentQrUrl = tp.PaymentQrUrl ?? "",
+            paymentUpiId = string.IsNullOrWhiteSpace(tp.PaymentUpiId) ? "punee98395@barodampay" : tp.PaymentUpiId,
+            paymentPhone = string.IsNullOrWhiteSpace(tp.PaymentPhone) ? "9005719111" : tp.PaymentPhone,
+            paymentApprovalMessage = string.IsNullOrWhiteSpace(tp.PaymentApprovalMessage)
+                ? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega."
+                : tp.PaymentApprovalMessage
+        });
+    }
+
+    [Authorize]
+    [HttpPost("submit-proof")]
+    public async Task<IActionResult> SubmitPaymentProof([FromBody] SubmitPaymentProofRequest dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.ScreenshotUrl))
+            return BadRequest(new { message = "Please upload payment screenshot." });
+        if (string.IsNullOrWhiteSpace(dto.PayerUpiId) || string.IsNullOrWhiteSpace(dto.PayerPhone))
+            return BadRequest(new { message = "Please enter your UPI ID and Phone Number." });
+
+        var payeeType = string.IsNullOrWhiteSpace(dto.PayeeType) ? "Admin" : dto.PayeeType.Trim();
+        var commissionAmount = string.Equals(payeeType, "Teacher", StringComparison.OrdinalIgnoreCase)
+            ? Math.Round(dto.Amount * 0.10m, 2)
+            : 0m;
+
+        var proof = new ManualPaymentProof
+        {
+            PayerUserId = CurrentUserId,
+            PayeeType = payeeType,
+            PayeeTeacherId = dto.PayeeTeacherId,
+            ItemType = string.IsNullOrWhiteSpace(dto.ItemType) ? "Batch" : dto.ItemType.Trim(),
+            ItemId = dto.ItemId,
+            ItemTitle = dto.ItemTitle.Trim(),
+            Amount = dto.Amount,
+            CommissionAmount = commissionAmount,
+            ScreenshotUrl = dto.ScreenshotUrl.Trim(),
+            PayerUpiId = dto.PayerUpiId.Trim(),
+            PayerPhone = dto.PayerPhone.Trim(),
+            TransactionRef = dto.TransactionRef?.Trim(),
+            Status = "Pending",
+            CreatedAt = DateTime.UtcNow
+        };
+
+        _db.ManualPaymentProofs.Add(proof);
+        await _db.SaveChangesAsync();
+
+        return Ok(new
+        {
+            message = "Payment proof submitted! Status: Pending Approval.",
+            proof
+        });
+    }
+
+    [Authorize]
+    [HttpGet("my-proofs")]
+    public async Task<IActionResult> GetMyPaymentProofs()
+    {
+        var list = await _db.ManualPaymentProofs
+            .Where(p => p.PayerUserId == CurrentUserId)
+            .OrderByDescending(p => p.CreatedAt)
+            .Take(100)
+            .ToListAsync();
+        return Ok(list);
     }
 }

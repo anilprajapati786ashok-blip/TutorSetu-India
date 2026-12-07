@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TutorSetu.API.Data;
@@ -854,5 +855,175 @@ public class AdminController : ControllerBase
         });
         await _db.SaveChangesAsync();
         return Ok(new { message = "Teacher verification badges updated!", verificationStatus = tp.VerificationStatus });
+    }
+
+    // 15. Admin Payment QR / UPI / Message Settings & Manual Payment Proofs
+    [Authorize(Roles = "Admin")]
+    [HttpPut("payment-settings")]
+    public async Task<IActionResult> UpdateAdminPaymentSettings([FromBody] UpdatePaymentSettingsRequest dto)
+    {
+        var pairs = new Dictionary<string, string>
+        {
+            ["admin_payment_qr_url"] = dto.PaymentQrUrl?.Trim() ?? "",
+            ["admin_payment_upi_id"] = string.IsNullOrWhiteSpace(dto.PaymentUpiId) ? "punee98395@barodampay" : dto.PaymentUpiId.Trim(),
+            ["admin_payment_phone"] = string.IsNullOrWhiteSpace(dto.PaymentPhone) ? "9005719111" : dto.PaymentPhone.Trim(),
+            ["admin_payment_message"] = string.IsNullOrWhiteSpace(dto.PaymentApprovalMessage)
+                ? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega."
+                : dto.PaymentApprovalMessage.Trim()
+        };
+
+        foreach (var kv in pairs)
+        {
+            var existing = await _db.PlatformSettings.FirstOrDefaultAsync(s => s.SettingKey == kv.Key);
+            if (existing == null)
+                _db.PlatformSettings.Add(new PlatformSetting { SettingKey = kv.Key, SettingValue = kv.Value });
+            else
+                existing.SettingValue = kv.Value;
+        }
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = "ADMIN_PAYMENT_SETTINGS_UPDATED",
+            TargetEntity = "platform_settings",
+            TargetId = 0,
+            DetailsJson = JsonSerializer.Serialize(pairs)
+        });
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Admin UPI / QR payment settings updated!", settings = pairs });
+    }
+
+    [HttpGet("payment-proofs")]
+    public async Task<IActionResult> GetAllPaymentProofs()
+    {
+        var list = await (
+            from p in _db.ManualPaymentProofs
+            join payer in _db.Users on p.PayerUserId equals payer.Id into payerJoin
+            from payer in payerJoin.DefaultIfEmpty()
+            join teacher in _db.Users on p.PayeeTeacherId equals teacher.Id into teacherJoin
+            from teacher in teacherJoin.DefaultIfEmpty()
+            orderby p.CreatedAt descending
+            select new
+            {
+                p.Id,
+                p.PayerUserId,
+                payerName = payer != null ? payer.FullName : $"User #{p.PayerUserId}",
+                payerRole = payer != null ? payer.Role : "",
+                p.PayeeType,
+                p.PayeeTeacherId,
+                teacherName = teacher != null ? teacher.FullName : null,
+                p.ItemType,
+                p.ItemId,
+                p.ItemTitle,
+                p.Amount,
+                p.CommissionAmount,
+                p.ScreenshotUrl,
+                p.PayerUpiId,
+                p.PayerPhone,
+                p.TransactionRef,
+                p.Status,
+                p.ReviewNote,
+                p.CreatedAt,
+                p.ReviewedAt
+            }
+        ).Take(200).ToListAsync();
+
+        return Ok(list);
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("payment-proofs/{id}/review")]
+    public async Task<IActionResult> ReviewPaymentProof(ulong id, [FromBody] ReviewPaymentProofRequest dto)
+    {
+        var proof = await _db.ManualPaymentProofs.FirstOrDefaultAsync(p => p.Id == id);
+        if (proof == null) return NotFound(new { message = "Payment proof not found." });
+
+        if (string.Equals(proof.PayeeType, "Teacher", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = "Student -> Teacher payments can only be approved/rejected by the Teacher." });
+
+        var isApprove = string.Equals(dto.Decision, "Approve", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(dto.Decision, "Approved", StringComparison.OrdinalIgnoreCase);
+
+        proof.Status = isApprove ? "Approved" : "Rejected";
+        proof.ReviewNote = dto.ReviewNote;
+        proof.ReviewedAt = DateTime.UtcNow;
+
+        if (isApprove)
+        {
+            if (string.Equals(proof.PayeeType, "TeacherCommission", StringComparison.OrdinalIgnoreCase))
+            {
+                var teacherId = proof.PayeeTeacherId ?? proof.PayerUserId;
+                var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == teacherId);
+                if (tp != null)
+                {
+                    tp.UdharKhataBalance = Math.Max(0m, tp.UdharKhataBalance - proof.Amount);
+                }
+
+                _db.PaymentTransactions.Add(new PaymentTransaction
+                {
+                    PayerUserId = proof.PayerUserId,
+                    PayeeTeacherId = teacherId,
+                    PaymentType = "UdharKhata",
+                    GrossAmount = proof.Amount,
+                    PlatformCommission = proof.Amount,
+                    NetTeacherAmount = 0m,
+                    GatewayReference = proof.TransactionRef ?? $"UPI_KHT_{proof.Id}",
+                    Status = "Paid"
+                });
+            }
+            else if (string.Equals(proof.PayeeType, "Admin", StringComparison.OrdinalIgnoreCase))
+            {
+                if (string.Equals(proof.ItemType, "TeacherPlan", StringComparison.OrdinalIgnoreCase))
+                {
+                    var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == proof.PayerUserId);
+                    if (tp != null) tp.SubscriptionTier = string.IsNullOrWhiteSpace(proof.ItemTitle) ? "Pro" : proof.ItemTitle;
+                }
+                else
+                {
+                    DateTime? expiresAt = DateTime.UtcNow.AddMonths(1);
+                    if (proof.ItemType == "AppPremium" && proof.ItemId.HasValue)
+                    {
+                        var plan = await _db.StudentPremiumPlans.FirstOrDefaultAsync(p => p.Id == proof.ItemId.Value);
+                        if (plan != null) expiresAt = DateTime.UtcNow.AddMonths(plan.DurationMonths);
+                    }
+                    _db.StudentSubscriptions.Add(new StudentSubscription
+                    {
+                        StudentId = proof.PayerUserId,
+                        ItemType = proof.ItemType,
+                        ItemId = proof.ItemId ?? 0,
+                        TeacherId = proof.PayeeTeacherId,
+                        ItemTitle = proof.ItemTitle,
+                        AmountPaid = proof.Amount,
+                        PaymentReference = proof.TransactionRef ?? $"UPI_ADM_{proof.Id}",
+                        SubscribedAt = DateTime.UtcNow,
+                        ExpiresAt = expiresAt,
+                        IsActive = true
+                    });
+                }
+
+                _db.PaymentTransactions.Add(new PaymentTransaction
+                {
+                    PayerUserId = proof.PayerUserId,
+                    PayeeTeacherId = proof.PayeeTeacherId,
+                    PaymentType = proof.ItemType,
+                    GrossAmount = proof.Amount,
+                    PlatformCommission = proof.Amount,
+                    NetTeacherAmount = 0m,
+                    GatewayReference = proof.TransactionRef ?? $"UPI_ADM_{proof.Id}",
+                    Status = "Paid"
+                });
+            }
+        }
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            ActorAdminId = CurrentAdminId,
+            ActionType = $"PAYMENT_PROOF_{proof.Status.ToUpper()}",
+            TargetEntity = "manual_payment_proofs",
+            TargetId = proof.Id,
+            DetailsJson = JsonSerializer.Serialize(new { proof.PayeeType, proof.ItemType, proof.Amount, dto.ReviewNote })
+        });
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Payment proof #{proof.Id} marked as {proof.Status}.", proof });
     }
 }

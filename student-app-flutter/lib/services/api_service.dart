@@ -762,4 +762,57 @@ class ApiService {
     } catch (_) {}
     return {'hasUnlimitedChat': false, 'teachers': []};
   }
+
+  static Future<Map<String, dynamic>> getAdminPaymentInfo() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/payments/admin-info'));
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {
+      'merchantName': 'MR PUNEET OJHA',
+      'paymentQrUrl': '',
+      'paymentUpiId': 'punee98395@barodampay',
+      'paymentPhone': '9005719111',
+      'paymentApprovalMessage': 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
+    };
+  }
+
+  static Future<Map<String, dynamic>> getTeacherPaymentInfo(int teacherId) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/payments/teacher-info/$teacherId'));
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {
+      'merchantName': 'MR PUNEET OJHA',
+      'paymentQrUrl': '',
+      'paymentUpiId': 'punee98395@barodampay',
+      'paymentPhone': '9005719111',
+      'paymentApprovalMessage': 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
+    };
+  }
+
+  static Future<Map<String, dynamic>> submitPaymentProof(Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/payments/submit-proof'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      await _checkAuth(res.statusCode);
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode != 200) return {'error': data['message'] ?? 'Submission failed'};
+      return data;
+    } catch (_) {
+      return {'error': 'Unable to reach server.'};
+    }
+  }
+
+  static Future<List<dynamic>> getMyPaymentProofs() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/payments/my-proofs'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
 }

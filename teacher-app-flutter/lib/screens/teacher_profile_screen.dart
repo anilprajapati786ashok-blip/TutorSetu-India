@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'teacher_login_screen.dart';
@@ -44,6 +45,13 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
   final _bioCtrl = TextEditingController();
   final _chatLimitCtrl = TextEditingController(text: '5');
   final _demoFeeCtrl = TextEditingController(text: '0');
+  final _payUpiCtrl = TextEditingController(text: 'punee98395@barodampay');
+  final _payPhoneCtrl = TextEditingController(text: '9005719111');
+  final _payMsgCtrl = TextEditingController(
+    text: 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
+  );
+  String? _paymentQrUrl;
+  bool _uploadingQr = false;
 
   String _teachingMode = 'Both';
   bool _demoAvailable = true;
@@ -77,6 +85,9 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
     _bioCtrl.dispose();
     _chatLimitCtrl.dispose();
     _demoFeeCtrl.dispose();
+    _payUpiCtrl.dispose();
+    _payPhoneCtrl.dispose();
+    _payMsgCtrl.dispose();
     super.dispose();
   }
 
@@ -111,6 +122,13 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
     _demoAvailable = prof['demoAvailable'] != false;
     _demoIsFree = prof['demoIsFree'] != false;
     _photoUrl = prof['profilePhotoUrl']?.toString();
+    _paymentQrUrl = prof['paymentQrUrl']?.toString();
+    final upi = (prof['paymentUpiId'] ?? '').toString();
+    if (upi.isNotEmpty) _payUpiCtrl.text = upi;
+    final phone = (prof['paymentPhone'] ?? '').toString();
+    if (phone.isNotEmpty) _payPhoneCtrl.text = phone;
+    final pMsg = (prof['paymentApprovalMessage'] ?? '').toString();
+    if (pMsg.isNotEmpty) _payMsgCtrl.text = pMsg;
 
     if (mounted) {
       setState(() {
@@ -169,6 +187,12 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
       'demoFee': _demoIsFree ? 0 : (double.tryParse(_demoFeeCtrl.text) ?? 99),
       'freeChatMessageLimit': int.tryParse(_chatLimitCtrl.text) ?? 5,
       'profilePhotoUrl': _photoUrl,
+    });
+    await TeacherApiService.updatePaymentSettings({
+      'paymentQrUrl': _paymentQrUrl ?? '',
+      'paymentUpiId': _payUpiCtrl.text.trim(),
+      'paymentPhone': _payPhoneCtrl.text.trim(),
+      'paymentApprovalMessage': _payMsgCtrl.text.trim(),
     });
     if (mounted) {
       setState(() => _saving = false);
@@ -385,6 +409,84 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
                                 labelText: 'Free Chat Message Limit (Non-Premium Students)',
                                 helperText: 'Students with TutorSetu App Premium bypass this limit.',
                               ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Payment QR, UPI ID, Number & Approval Message',
+                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Students will scan this QR or pay to your UPI ID/Phone for your Batches, Notes, Mock Tests & Tuition.',
+                              style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
+                            ),
+                            const SizedBox(height: 12),
+                            Center(
+                              child: (_paymentQrUrl != null && _paymentQrUrl!.isNotEmpty)
+                                  ? ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: Image.network(
+                                        _paymentQrUrl!,
+                                        height: 150,
+                                        width: 150,
+                                        fit: BoxFit.contain,
+                                        errorBuilder: (_, __, ___) => QrImageView(
+                                          data: 'upi://pay?pa=${Uri.encodeComponent(_payUpiCtrl.text.trim())}&pn=${Uri.encodeComponent(_nameCtrl.text.trim().isEmpty ? 'TutorSetu Teacher' : _nameCtrl.text.trim())}&cu=INR',
+                                          size: 150,
+                                        ),
+                                      ),
+                                    )
+                                  : QrImageView(
+                                      data: 'upi://pay?pa=${Uri.encodeComponent(_payUpiCtrl.text.trim().isEmpty ? 'punee98395@barodampay' : _payUpiCtrl.text.trim())}&pn=${Uri.encodeComponent(_nameCtrl.text.trim().isEmpty ? 'MR PUNEET OJHA' : _nameCtrl.text.trim())}&cu=INR',
+                                      size: 150,
+                                    ),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: _uploadingQr
+                                  ? null
+                                  : () async {
+                                      final picked = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+                                      if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                                      setState(() => _uploadingQr = true);
+                                      final f = picked.files.first;
+                                      final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'documents');
+                                      if (mounted) {
+                                        setState(() {
+                                          _paymentQrUrl = res['url']?.toString();
+                                          _uploadingQr = false;
+                                        });
+                                      }
+                                    },
+                              icon: const Icon(Icons.qr_code_2),
+                              label: Text(_uploadingQr ? 'Uploading QR...' : 'Upload / Change Your UPI QR Image'),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _payUpiCtrl,
+                              decoration: const InputDecoration(labelText: 'Your UPI ID (e.g. name@oksbi)', prefixIcon: Icon(Icons.account_balance_wallet_outlined)),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _payPhoneCtrl,
+                              keyboardType: TextInputType.phone,
+                              decoration: const InputDecoration(labelText: 'Your UPI / Contact Phone Number', prefixIcon: Icon(Icons.phone_android)),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _payMsgCtrl,
+                              maxLines: 2,
+                              decoration: const InputDecoration(labelText: 'Approval Message Shown to Students'),
                             ),
                           ],
                         ),
