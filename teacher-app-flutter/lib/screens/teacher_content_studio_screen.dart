@@ -528,13 +528,18 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                   itemBuilder: (_, i) {
                     final t = Map<String, dynamic>.from(_tests[i] as Map);
                     final tid = ((t['id'] ?? 1) as num).toInt();
+                    final hasPdf = (t['testPdfUrl'] ?? '').toString().isNotEmpty;
+                    final mcqCount = ((t['questionCount'] ?? 0) as num).toInt();
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: Material(
                         color: Colors.transparent,
                         child: ListTile(
                           title: Text((t['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-                          subtitle: Text('${t['subject']} • ${t['durationMinutes']} mins • ${t['isFree'] == true ? 'FREE' : '₹${t['price']}'}'),
+                          subtitle: Text(
+                            '${t['subject']} • ${t['durationMinutes']} mins • ${t['isFree'] == true ? 'FREE' : '₹${t['price']}'}\n${hasPdf ? 'PDF Attached' : 'No PDF'} • $mcqCount MCQs',
+                          ),
+                          isThreeLine: true,
                           trailing: OutlinedButton(
                             onPressed: () => _showAddQuestionModal(tid, (t['title'] ?? 'Test').toString()),
                             child: const Text('+ Add MCQ'),

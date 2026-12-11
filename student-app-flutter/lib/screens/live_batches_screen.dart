@@ -39,9 +39,25 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
   Future<void> _loadBatches() async {
     setState(() => _loading = true);
     try {
-      final data = await ApiService.getActiveBatches();
+      final results = await Future.wait([
+        ApiService.getActiveBatches(),
+        ApiService.getMySubscriptions(),
+      ]);
+      final data = results[0];
+      final subs = results[1];
+      final enrolled = <int>{};
+      for (final s in subs) {
+        if (s is Map && (s['itemType'] ?? '') == 'Batch' && s['itemId'] != null) {
+          enrolled.add((s['itemId'] as num).toInt());
+        }
+      }
       if (mounted) {
-        setState(() => _batches = data);
+        setState(() {
+          _batches = data;
+          _enrolledBatchIds
+            ..clear()
+            ..addAll(enrolled);
+        });
       }
     } catch (_) {
       if (mounted) {
@@ -79,7 +95,26 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
   void _handleEnroll(Map<String, dynamic> b) async {
     final batchId = ((b['id'] ?? 1) as num).toInt();
     final teacherId = (b['teacherId'] as num?)?.toInt();
-    final fee = (b['monthlyFee'] as num?)?.toDouble() ?? 999.0;
+    final fee = (b['monthlyFee'] as num?)?.toDouble() ?? 0.0;
+    final isFreeBatch = fee <= 0 || b['isFree'] == true;
+
+    if (isFreeBatch) {
+      await ApiService.subscribeItem(
+        itemType: 'Batch',
+        itemId: batchId,
+        teacherId: teacherId,
+        itemTitle: (b['title'] ?? 'Batch').toString(),
+        amountPaid: 0,
+      );
+      if (mounted) {
+        setState(() => _enrolledBatchIds.add(batchId));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: TutorSetuTheme.successGreen, content: Text('Enrolled for Free in ${b['title']}!')),
+        );
+      }
+      return;
+    }
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -302,13 +337,30 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
                                         alignment: WrapAlignment.spaceBetween,
                                         crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
-                                          Text('₹${b['monthlyFee'] ?? 999}/mo', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: TutorSetuTheme.navyBlue)),
+                                          Builder(
+                                            builder: (_) {
+                                              final fee = ((b['monthlyFee'] ?? 0) as num).toDouble();
+                                              final isFreeBatch = fee <= 0 || b['isFree'] == true;
+                                              return Text(
+                                                isFreeBatch ? 'FREE' : '₹${fee.toStringAsFixed(0)}/mo',
+                                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: isFreeBatch ? TutorSetuTheme.successGreen : TutorSetuTheme.navyBlue),
+                                              );
+                                            },
+                                          ),
                                           Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               OutlinedButton(
-                                                onPressed: () => _openPreviewPlayer(b),
-                                                child: const Text('Preview'),
+                                                onPressed: () {
+                                                  final fee = ((b['monthlyFee'] ?? 0) as num).toDouble();
+                                                  final isFreeBatch = fee <= 0 || b['isFree'] == true;
+                                                  if (!isFreeBatch && !isEnrolled && b['isFreePreview'] != true) {
+                                                    _handleEnroll(b);
+                                                    return;
+                                                  }
+                                                  _openPreviewPlayer(b);
+                                                },
+                                                child: Text((((b['monthlyFee'] ?? 0) as num).toDouble() <= 0 || isEnrolled || b['isFreePreview'] == true) ? 'Watch' : 'Locked 🔒'),
                                               ),
                                               const SizedBox(width: 6),
                                               IconButton(
@@ -316,22 +368,23 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
                                                 tooltip: 'Comments',
                                                 onPressed: () => showCommentsBottomSheet(context, itemType: 'Batch', itemId: bid, title: (b['title'] ?? 'Batch').toString()),
                                               ),
-                                              IconButton(
-                                                icon: const Icon(Icons.download_for_offline_outlined, color: TutorSetuTheme.successGreen),
-                                                tooltip: 'Save Video In-App',
-                                                onPressed: () async {
-                                                  await ApiService.saveInAppDownload(
-                                                    category: 'Videos',
-                                                    title: (b['title'] ?? 'Batch Video').toString(),
-                                                    fileUrl: 'https://www.youtube.com/watch?v=$videoId',
-                                                    teacherName: b['teacherName']?.toString(),
-                                                  );
-                                                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Video saved to In-App Downloads!')));
-                                                },
-                                              ),
+                                              if (((b['monthlyFee'] ?? 0) as num).toDouble() <= 0 || isEnrolled)
+                                                IconButton(
+                                                  icon: const Icon(Icons.download_for_offline_outlined, color: TutorSetuTheme.successGreen),
+                                                  tooltip: 'Save Video In-App',
+                                                  onPressed: () async {
+                                                    await ApiService.saveInAppDownload(
+                                                      category: 'Videos',
+                                                      title: (b['title'] ?? 'Batch Video').toString(),
+                                                      fileUrl: 'https://www.youtube.com/watch?v=$videoId',
+                                                      teacherName: b['teacherName']?.toString(),
+                                                    );
+                                                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Video saved to In-App Downloads!')));
+                                                  },
+                                                ),
                                               ElevatedButton(
                                                 onPressed: isEnrolled ? null : () => _handleEnroll(b),
-                                                child: Text(isEnrolled ? 'Enrolled ✓' : 'Buy'),
+                                                child: Text(isEnrolled ? 'Enrolled ✓' : (((b['monthlyFee'] ?? 0) as num).toDouble() <= 0 || b['isFree'] == true ? 'Enroll Free' : 'Buy')),
                                               ),
                                             ],
                                           ),

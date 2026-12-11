@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../widgets/safe_youtube_player.dart';
+import 'mock_test_quiz_screen.dart';
 import 'tutor_detail_screen.dart';
 import 'splash_login_screen.dart';
 
@@ -435,9 +437,37 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
               subtitle: Text('Teacher: ${d['teacherName'] ?? 'TutorSetu'} • Saved inside App'),
               trailing: OutlinedButton(
                 onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Opening in-app viewer for "${d['title']}"')),
-                  );
+                  final title = (d['title'] ?? 'Resource').toString();
+                  final rawUrl = (d['fileUrl'] ?? '').toString();
+                  final resolvedUrl = ApiService.resolveMediaUrl(rawUrl);
+
+                  if (cat == 'Videos') {
+                    if (resolvedUrl.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Video URL unavailable.')));
+                      return;
+                    }
+                    showEmbeddedYoutubeDialog(context, videoUrlOrId: resolvedUrl, title: title);
+                  } else if (cat == 'TestSeries') {
+                    int? tid = (d['itemId'] as num?)?.toInt();
+                    if (tid == null) {
+                      final m = RegExp(r'/tests/(\d+)').firstMatch(rawUrl);
+                      if (m != null) tid = int.tryParse(m.group(1)!);
+                    }
+                    if (tid != null) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => MockTestQuizScreen(testId: tid!, title: title, durationMinutes: 30)),
+                      );
+                    } else if (resolvedUrl.isNotEmpty) {
+                      showInAppPdfDialog(context, url: resolvedUrl, title: title);
+                    }
+                  } else {
+                    if (resolvedUrl.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('PDF file URL unavailable.')));
+                      return;
+                    }
+                    showInAppPdfDialog(context, url: resolvedUrl, title: title);
+                  }
                 },
                 child: const Text('Open'),
               ),

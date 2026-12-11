@@ -702,13 +702,38 @@ class ApiService {
     return {'isStarred': true, 'message': 'Starred teacher updated.'};
   }
 
+  static String resolveMediaUrl(String rawUrl) {
+    final u = rawUrl.trim();
+    if (u.isEmpty) return '';
+    if (u.startsWith('http://') || u.startsWith('https://')) return u;
+    final origin = baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+    return '$origin${u.startsWith('/') ? '' : '/'}$u';
+  }
+
   static Future<List<dynamic>> getInAppDownloads({String? category}) async {
+    final List<dynamic> combined = [];
     try {
       final q = category != null ? '?category=${Uri.encodeComponent(category)}' : '';
       final res = await http.get(Uri.parse('$baseUrl/student/downloads$q'), headers: await _headers());
-      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+      if (res.statusCode == 200) {
+        combined.addAll(jsonDecode(res.body) as List<dynamic>);
+      }
     } catch (_) {}
-    return [];
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedStr = prefs.getString('in_app_downloads_cache');
+      if (cachedStr != null && cachedStr.isNotEmpty) {
+        final localList = jsonDecode(cachedStr) as List<dynamic>;
+        for (final item in localList) {
+          if (item is Map) {
+            if (category != null && (item['category'] ?? '').toString() != category) continue;
+            final exists = combined.any((c) => c is Map && c['title'] == item['title'] && c['category'] == item['category']);
+            if (!exists) combined.add(item);
+          }
+        }
+      }
+    } catch (_) {}
+    return combined;
   }
 
   static Future<Map<String, dynamic>> saveInAppDownload({
@@ -716,7 +741,24 @@ class ApiService {
     required String title,
     required String fileUrl,
     String? teacherName,
+    int? itemId,
   }) async {
+    final resolved = resolveMediaUrl(fileUrl);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final cachedStr = prefs.getString('in_app_downloads_cache');
+      final List<dynamic> localList = (cachedStr != null && cachedStr.isNotEmpty) ? (jsonDecode(cachedStr) as List<dynamic>) : [];
+      localList.removeWhere((e) => e is Map && e['title'] == title && e['category'] == category);
+      localList.insert(0, {
+        'category': category,
+        'title': title,
+        'fileUrl': resolved,
+        'teacherName': teacherName,
+        'itemId': itemId,
+        'savedAt': DateTime.now().toIso8601String(),
+      });
+      await prefs.setString('in_app_downloads_cache', jsonEncode(localList));
+    } catch (_) {}
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/student/downloads'),
@@ -724,7 +766,7 @@ class ApiService {
         body: jsonEncode({
           'category': category,
           'title': title,
-          'fileUrl': fileUrl,
+          'fileUrl': resolved,
           'teacherName': teacherName,
         }),
       );

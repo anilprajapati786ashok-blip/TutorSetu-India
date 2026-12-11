@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/comments_sheet.dart';
+import '../widgets/safe_youtube_player.dart';
 import '../widgets/upi_payment_sheet.dart';
 import 'mock_test_quiz_screen.dart';
 import 'doubt_chat_screen.dart';
@@ -497,7 +498,7 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
                                     icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
                                     label: const Text('Download / View Test PDF'),
                                   ),
-                                if (price > 0)
+                                if (price > 0 && t['isFree'] != true)
                                   OutlinedButton(
                                     onPressed: () async {
                                       final tidTeacher = t['teacherId'] != null ? ((t['teacherId'] as num).toInt()) : null;
@@ -589,7 +590,7 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
                     final m = Map<String, dynamic>.from(_studyMaterials[i] as Map);
                     final mid = ((m['id'] ?? 1) as num).toInt();
                     final price = ((m['price'] ?? 0) as num).toDouble();
-                    final bool isUnlocked = m['isUnlocked'] == true || price == 0;
+                    final bool isUnlocked = m['isUnlocked'] == true || price <= 0 || m['isFreeTier'] == true || m['isFree'] == true;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 12),
                       child: Padding(
@@ -632,13 +633,20 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
                                 isUnlocked
                                     ? OutlinedButton.icon(
                                         onPressed: () {
-                                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Opening PDF viewer for: ${m['title']}')));
+                                          final rawUrl = (m['fileUrl'] ?? '').toString();
+                                          final resolved = ApiService.resolveMediaUrl(rawUrl);
+                                          if (resolved.isEmpty) {
+                                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('PDF file URL unavailable.')));
+                                            return;
+                                          }
+                                          showInAppPdfDialog(context, url: resolved, title: (m['title'] ?? 'Study Notes').toString());
                                         },
                                         icon: const Icon(Icons.visibility_outlined, size: 15),
                                         label: const Text('View Notes'),
                                       )
                                     : ElevatedButton(
                                         onPressed: () async {
+                                          if (price <= 0) return;
                                           final tidTeacher = m['teacherId'] != null ? ((m['teacherId'] as num).toInt()) : null;
                                           await showUpiPaymentSheet(
                                             context,

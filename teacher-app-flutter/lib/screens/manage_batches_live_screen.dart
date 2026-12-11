@@ -12,10 +12,10 @@ class ManageBatchesLiveScreen extends StatefulWidget {
 }
 
 class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
-  final _titleCtrl = TextEditingController(text: 'Quadratic Equations - Lecture 2 (Live)');
-  final _youtubeUrlCtrl = TextEditingController(text: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  final _summaryCtrl = TextEditingController(text: 'Board Exam PYQs & Live Doubt Clearing');
-  final _durationCtrl = TextEditingController(text: '60');
+  final _titleCtrl = TextEditingController();
+  final _youtubeUrlCtrl = TextEditingController();
+  final _summaryCtrl = TextEditingController();
+  final _durationCtrl = TextEditingController();
   bool _isLiveNow = true;
   bool _submitting = false;
   bool _uploadingPdf = false;
@@ -80,9 +80,10 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     final bTitleCtrl = TextEditingController();
     final bSubjectCtrl = TextEditingController(text: 'Mathematics');
     final bClassCtrl = TextEditingController(text: 'Class 10');
-    final bFeeCtrl = TextEditingController(text: '999');
+    final bFeeCtrl = TextEditingController(text: '0');
     final bSchedCtrl = TextEditingController(text: 'Mon-Wed-Fri 6:30 PM IST');
     String catName = 'Class 1-12';
+    bool isFreeBatch = false;
     String? thumbUrl;
     String? thumbName;
 
@@ -124,10 +125,22 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Offer Batch for FREE (₹0)', style: TextStyle(fontWeight: FontWeight.w700)),
+                  value: isFreeBatch,
+                  activeThumbColor: TutorSetuTeacherTheme.successGreen,
+                  onChanged: (v) => setModalState(() {
+                    isFreeBatch = v;
+                    if (v) bFeeCtrl.text = '0';
+                  }),
+                ),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: bFeeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monthly Fee (₹)'))),
-                    const SizedBox(width: 10),
+                    if (!isFreeBatch) ...[
+                      Expanded(child: TextField(controller: bFeeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Monthly Fee (₹)', hintText: 'e.g. 499'))),
+                      const SizedBox(width: 10),
+                    ],
                     Expanded(child: TextField(controller: bSchedCtrl, decoration: const InputDecoration(labelText: 'Schedule'))),
                   ],
                 ),
@@ -151,11 +164,13 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                   onPressed: () async {
                     if (bTitleCtrl.text.trim().isEmpty) return;
                     Navigator.pop(ctx);
+                    final parsedFee = isFreeBatch ? 0.0 : (double.tryParse(bFeeCtrl.text.trim()) ?? 0.0);
                     await TeacherApiService.createBatch({
                       'title': bTitleCtrl.text.trim(),
                       'subject': bSubjectCtrl.text.trim(),
                       'classGrade': bClassCtrl.text.trim(),
-                      'monthlyFee': double.tryParse(bFeeCtrl.text) ?? 999,
+                      'monthlyFee': parsedFee < 0 ? 0.0 : parsedFee,
+                      'isFree': isFreeBatch || parsedFee <= 0,
                       'scheduleText': bSchedCtrl.text.trim(),
                       'maxStudents': 50,
                       'thumbnailUrl': thumbUrl,
@@ -408,7 +423,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                           contentPadding: EdgeInsets.zero,
                           onTap: () => setState(() => _selectedBatchId = bid),
                           title: Text((b['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
-                          subtitle: Text('Enrolled: ${b['enrolledCount'] ?? 0} • ₹${b['monthlyFee'] ?? 999}/mo • ${b['scheduleText'] ?? ''}'),
+                          subtitle: Text('Enrolled: ${b['enrolledCount'] ?? 0} • ${((b['monthlyFee'] ?? 0) as num) <= 0 ? 'FREE' : '₹${b['monthlyFee']}/mo'} • ${b['scheduleText'] ?? ''}'),
                           trailing: isSelected
                               ? const Icon(Icons.check_circle, color: TutorSetuTeacherTheme.saffronOrange)
                               : const Icon(Icons.radio_button_unchecked, color: TutorSetuTeacherTheme.textMuted),
@@ -467,19 +482,39 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    TextField(controller: _titleCtrl, decoration: const InputDecoration(labelText: 'Live Session Title')),
+                    TextField(
+                      controller: _titleCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Live Session Title',
+                        hintText: 'e.g., Quadratic Equations - Lecture 2 (Live)',
+                      ),
+                    ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: _youtubeUrlCtrl,
                       decoration: const InputDecoration(
                         labelText: 'YouTube Unlisted Video / Stream URL',
+                        hintText: 'https://www.youtube.com/watch?v=...',
                         prefixIcon: Icon(Icons.link, color: TutorSetuTeacherTheme.saffronOrange),
                       ),
                     ),
                     const SizedBox(height: 10),
-                    TextField(controller: _summaryCtrl, decoration: const InputDecoration(labelText: 'Topic Summary & Notes')),
+                    TextField(
+                      controller: _summaryCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Topic Summary & Notes',
+                        hintText: 'e.g., Board Exam PYQs & Live Doubt Clearing',
+                      ),
+                    ),
                     const SizedBox(height: 10),
-                    TextField(controller: _durationCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (Minutes)')),
+                    TextField(
+                      controller: _durationCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Duration (Minutes)',
+                        hintText: '60',
+                      ),
+                    ),
                     const SizedBox(height: 10),
                     OutlinedButton.icon(
                       onPressed: _uploadingPdf

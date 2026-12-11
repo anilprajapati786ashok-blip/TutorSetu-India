@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/web_iframe_stub.dart' if (dart.library.html) '../widgets/web_iframe_web.dart';
 
 class MockTestQuizScreen extends StatefulWidget {
   final int testId;
@@ -28,6 +31,7 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
   int _secondsRemaining = 1800; // 30 min default
   bool _isSubmitted = false;
   Map<String, dynamic>? _result;
+  String _testPdfUrl = '';
 
   @override
   void initState() {
@@ -57,11 +61,16 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
     try {
       final data = await ApiService.getMockTestDetail(widget.testId);
       final qList = data['questions'] as List<dynamic>? ?? [];
+      final testMap = (data['test'] as Map?) ?? {};
+      final pdfUrl = (testMap['testPdfUrl'] ?? testMap['TestPdfUrl'] ?? '').toString();
       setState(() {
         _questions = qList;
+        _testPdfUrl = pdfUrl;
         _isLoading = false;
       });
-      _startTimer();
+      if (qList.isNotEmpty) {
+        _startTimer();
+      }
     } catch (e) {
       setState(() => _isLoading = false);
     }
@@ -151,6 +160,63 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
     }
 
     if (_questions.isEmpty) {
+      final resolvedPdf = ApiService.resolveMediaUrl(_testPdfUrl);
+      if (resolvedPdf.isNotEmpty) {
+        return Scaffold(
+          appBar: AppBar(title: Text(widget.title)),
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.picture_as_pdf, color: TutorSetuTheme.saffronOrange, size: 28),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '${widget.title} — Test Paper PDF',
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'This test uses an uploaded Question Paper PDF. View or download the paper below.',
+                          style: TextStyle(fontSize: 13, color: TutorSetuTheme.textMuted),
+                        ),
+                        const SizedBox(height: 12),
+                        ElevatedButton.icon(
+                          onPressed: () => launchUrl(Uri.parse(resolvedPdf), mode: LaunchMode.externalApplication),
+                          icon: const Icon(Icons.download_rounded, size: 18),
+                          label: const Text('View / Download Test Paper PDF'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (kIsWeb) ...[
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox(
+                      height: 520,
+                      child: WebIframeBox(embedUrl: resolvedPdf, aspectRatio: 4 / 3),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      }
       return Scaffold(
         appBar: AppBar(title: Text(widget.title)),
         body: Center(

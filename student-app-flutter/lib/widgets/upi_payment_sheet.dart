@@ -15,6 +15,7 @@ Future<bool> showUpiPaymentSheet(
   required String itemTitle,
   required double amount,
 }) async {
+  if (amount <= 0) return false;
   final info = (payeeType == 'Teacher' && payeeTeacherId != null)
       ? await ApiService.getTeacherPaymentInfo(payeeTeacherId)
       : await ApiService.getAdminPaymentInfo();

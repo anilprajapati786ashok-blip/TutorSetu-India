@@ -71,7 +71,7 @@ public class BatchesLiveController : ControllerBase
             Subject = dto.Subject,
             ClassGrade = dto.ClassGrade,
             Description = dto.Description,
-            MonthlyFee = dto.MonthlyFee,
+            MonthlyFee = dto.MonthlyFee < 0 ? 0m : dto.MonthlyFee,
             ScheduleText = dto.ScheduleText,
             MaxStudents = dto.MaxStudents,
             ThumbnailUrl = dto.ThumbnailUrl,

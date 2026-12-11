@@ -22,6 +22,7 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
   bool _isLoading = true;
   bool _isStarred = false;
   Map<String, dynamic> _tutor = {};
+  final Set<int> _enrolledBatchIds = {};
 
   @override
   void initState() {
@@ -39,11 +40,25 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
   Future<void> _fetchDetail() async {
     setState(() => _isLoading = true);
     try {
-      final data = await ApiService.getTutorDetail(widget.teacherId);
+      final results = await Future.wait([
+        ApiService.getTutorDetail(widget.teacherId),
+        ApiService.getMySubscriptions(),
+      ]);
+      final data = results[0] as Map<String, dynamic>;
+      final subs = results[1] as List<dynamic>;
+      final batchIds = <int>{};
+      for (final s in subs) {
+        if (s is Map && (s['itemType'] ?? '') == 'Batch' && s['itemId'] != null) {
+          batchIds.add((s['itemId'] as num).toInt());
+        }
+      }
       if (mounted) {
         setState(() {
           _tutor = data;
           _isStarred = data['isStarred'] == true;
+          _enrolledBatchIds
+            ..clear()
+            ..addAll(batchIds);
           _isLoading = false;
         });
       }
@@ -68,6 +83,24 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
   }
 
   Future<void> _buyItem(String itemType, int itemId, String title, double price) async {
+    if (price <= 0) {
+      await ApiService.subscribeItem(
+        itemType: itemType,
+        itemId: itemId,
+        teacherId: widget.teacherId,
+        itemTitle: title,
+        amountPaid: 0,
+      );
+      if (mounted) {
+        if (itemType == 'Batch') {
+          setState(() => _enrolledBatchIds.add(itemId));
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: TutorSetuTheme.successGreen, content: Text('Unlocked "$title" for Free!')),
+        );
+      }
+      return;
+    }
     await showUpiPaymentSheet(
       context,
       payeeType: 'Teacher',
@@ -322,8 +355,10 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
       itemBuilder: (ctx, i) {
         final b = Map<String, dynamic>.from(batches[i] as Map);
         final folders = (b['folders'] as List<dynamic>? ?? []);
-        final fee = ((b['monthlyFee'] ?? 999) as num).toDouble();
+        final fee = ((b['monthlyFee'] ?? 0) as num).toDouble();
         final bid = ((b['id'] ?? 1) as num).toInt();
+        final isFreeBatch = fee <= 0 || b['isFree'] == true;
+        final isEnrolled = isFreeBatch || _enrolledBatchIds.contains(bid);
 
         return Card(
           margin: const EdgeInsets.only(bottom: 14),
@@ -349,44 +384,60 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
                       children: items.map((it) {
                         final item = Map<String, dynamic>.from(it as Map);
                         final isVideo = (item['itemType'] ?? 'Video') == 'Video';
+                        final isPreview = item['isFreePreview'] == true;
+                        final isUnlocked = isEnrolled || isPreview;
+                        final itemTitle = (item['title'] ?? '').toString();
+                        final resourceUrl = ApiService.resolveMediaUrl((item['youtubeUrl'] ?? item['fileUrl'] ?? '').toString());
+
                         return Material(
                           color: Colors.transparent,
                           child: ListTile(
                             dense: true,
-                            leading: Icon(isVideo ? Icons.play_circle_fill : Icons.picture_as_pdf, color: isVideo ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue),
-                            title: Text((item['title'] ?? '').toString(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                            subtitle: Text(isVideo ? '${item['durationMinutes'] ?? 45} mins' : 'PDF Resource'),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.download_for_offline_outlined, color: TutorSetuTheme.successGreen),
-                              tooltip: 'Save to In-App Downloads',
-                              onPressed: () async {
-                                await ApiService.saveInAppDownload(
-                                  category: isVideo ? 'Videos' : 'Notes',
-                                  title: (item['title'] ?? 'Item').toString(),
-                                  fileUrl: (item['youtubeUrl'] ?? item['fileUrl'] ?? 'https://tutorsetu.in').toString(),
-                                  teacherName: _tutor['fullName']?.toString(),
-                                );
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to In-App Downloads!')));
-                                }
-                              },
+                            leading: Icon(
+                              !isUnlocked
+                                  ? Icons.lock_outline
+                                  : (isVideo ? Icons.play_circle_fill : Icons.picture_as_pdf),
+                              color: !isUnlocked
+                                  ? TutorSetuTheme.textMuted
+                                  : (isVideo ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue),
                             ),
-                            onTap: isVideo
-                                ? () {
-                                    showDialog(
-                                      context: context,
-                                      builder: (_) => Dialog(
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(12),
-                                          child: SafeYoutubePlayerBox(
-                                            videoUrlOrId: (item['youtubeUrl'] ?? 'dQw4w9WgXcQ').toString(),
-                                            title: (item['title'] ?? 'Playlist Video').toString(),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                : null,
+                            title: Text(itemTitle, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            subtitle: Text(
+                              !isUnlocked
+                                  ? 'Buy Batch to Unlock'
+                                  : (isVideo ? '${item['durationMinutes'] ?? 45} mins' : 'PDF Resource'),
+                              style: TextStyle(color: !isUnlocked ? TutorSetuTheme.saffronOrange : null, fontWeight: !isUnlocked ? FontWeight.w600 : null),
+                            ),
+                            trailing: isUnlocked
+                                ? IconButton(
+                                    icon: const Icon(Icons.download_for_offline_outlined, color: TutorSetuTheme.successGreen),
+                                    tooltip: 'Save to In-App Downloads',
+                                    onPressed: () async {
+                                      await ApiService.saveInAppDownload(
+                                        category: isVideo ? 'Videos' : 'Notes',
+                                        title: itemTitle.isEmpty ? 'Item' : itemTitle,
+                                        fileUrl: resourceUrl,
+                                        teacherName: _tutor['fullName']?.toString(),
+                                      );
+                                      if (mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to In-App Downloads!')));
+                                      }
+                                    },
+                                  )
+                                : const Icon(Icons.lock_outline, size: 18, color: TutorSetuTheme.textMuted),
+                            onTap: !isUnlocked
+                                ? () => _buyItem('Batch', bid, (b['title'] ?? 'Batch').toString(), fee)
+                                : () {
+                                    if (isVideo) {
+                                      showEmbeddedYoutubeDialog(
+                                        context,
+                                        videoUrlOrId: (item['youtubeUrl'] ?? '').toString(),
+                                        title: itemTitle.isEmpty ? 'Playlist Video' : itemTitle,
+                                      );
+                                    } else if (resourceUrl.isNotEmpty) {
+                                      showInAppPdfDialog(context, url: resourceUrl, title: itemTitle.isEmpty ? 'Batch Note' : itemTitle);
+                                    }
+                                  },
                           ),
                         );
                       }).toList(),
@@ -400,7 +451,10 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
                   alignment: WrapAlignment.spaceBetween,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Text('₹$fee/mo', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: TutorSetuTheme.navyBlue)),
+                    Text(
+                      isFreeBatch ? 'FREE' : '₹$fee/mo',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: isFreeBatch ? TutorSetuTheme.successGreen : TutorSetuTheme.navyBlue),
+                    ),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -411,8 +465,10 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
                         ),
                         const SizedBox(width: 8),
                         ElevatedButton(
-                          onPressed: () => _buyItem('Batch', bid, (b['title'] ?? 'Batch').toString(), fee),
-                          child: const Text('Buy Batch'),
+                          onPressed: _enrolledBatchIds.contains(bid)
+                              ? null
+                              : () => _buyItem('Batch', bid, (b['title'] ?? 'Batch').toString(), fee),
+                          child: Text(_enrolledBatchIds.contains(bid) ? 'Enrolled ✓' : (isFreeBatch ? 'Enroll Free' : 'Buy Batch')),
                         ),
                       ],
                     ),

@@ -857,6 +857,27 @@ public class TeacherController : ControllerBase
         var tests = await _db.WeeklyMockTests
             .Where(t => t.TeacherId == CurrentUserId)
             .OrderByDescending(t => t.CreatedAt)
+            .Select(t => new
+            {
+                t.Id,
+                t.Title,
+                t.Subject,
+                t.ClassGrade,
+                t.ExamCategory,
+                t.DurationMinutes,
+                t.TotalMarks,
+                t.IsActive,
+                t.TeacherId,
+                t.CategoryName,
+                t.SubCategoryName,
+                t.ThumbnailUrl,
+                t.TestPdfUrl,
+                t.Price,
+                t.IsFree,
+                t.SyllabusSummary,
+                t.CreatedAt,
+                questionCount = _db.TestQuestions.Count(q => q.TestId == t.Id)
+            })
             .ToListAsync();
         return Ok(tests);
     }
