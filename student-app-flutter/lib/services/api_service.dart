@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
   // Configurable for Plesk Site Preview or Localhost
-  static const String baseUrl = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api';
+  static const String baseUrl = 'https://api.tutorsetuindia.online/api';
 
   static Future<String?> _getToken() async {
     final prefs = await SharedPreferences.getInstance();

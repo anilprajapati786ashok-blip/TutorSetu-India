@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 
-const API_BASE = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api/admin';
-const AUTH_BASE = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api/auth';
-const ROOT_API = 'http://103.117.180.196/plesk-site-preview/ts-api.DiziGrow.com/api';
+const API_BASE = 'https://api.tutorsetuindia.online/api/admin';
+const AUTH_BASE = 'https://api.tutorsetuindia.online/api/auth';
+const ROOT_API = 'https://api.tutorsetuindia.online/api';
 
 const ROLE_TABS = {
   SuperAdmin: ['overview', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],

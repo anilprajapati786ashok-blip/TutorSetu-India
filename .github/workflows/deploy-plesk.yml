@@ -61,13 +61,36 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y lftp
           echo "Updating..." > app_offline.htm
+          cat << 'HTML' > root_index.html
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8" />
+            <meta http-equiv="refresh" content="0; url=/student/" />
+            <title>TutorSetu India</title>
+          </head>
+          <body>
+            <script>window.location.replace('/student/');</script>
+            <p>Redirecting to <a href="/student/">TutorSetu Student App</a>...</p>
+          </body>
+          </html>
+          HTML
           lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" << 'EOF'
           set ssl:verify-certificate no
           set ftp:ssl-allow true
-          cd /ts-api.DiziGrow.com
+          mkdir -p /api.tutorsetuindia.online
+          cd /api.tutorsetuindia.online
           put app_offline.htm
-          mirror -R --exclude appsettings.Production.json --exclude logs/ --exclude wwwroot/uploads/ ./publish-api/ /ts-api.DiziGrow.com/
-          rm -f /ts-api.DiziGrow.com/app_offline.htm
+          mirror -R --exclude appsettings.Production.json --exclude logs/ --exclude wwwroot/uploads/ ./publish-api/ /api.tutorsetuindia.online/
+          rm -f /api.tutorsetuindia.online/app_offline.htm
+          mkdir -p /tutorsetuindia.online
+          put -O /tutorsetuindia.online root_index.html -o index.html
+          mkdir -p /tutorsetuindia.online/admin
+          mirror -R ./admin-panel-web/dist/ /tutorsetuindia.online/admin/
+          mkdir -p /tutorsetuindia.online/student
+          mirror -R ./student-app-flutter/build/web/ /tutorsetuindia.online/student/
+          mkdir -p /tutorsetuindia.online/teacher
+          mirror -R ./teacher-app-flutter/build/web/ /tutorsetuindia.online/teacher/
           mkdir -p /DiziGrow.com/tutorsetu/admin
           mirror -R ./admin-panel-web/dist/ /DiziGrow.com/tutorsetu/admin/
           mkdir -p /DiziGrow.com/tutorsetu/student
