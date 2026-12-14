@@ -93,7 +93,30 @@ try
           ADD COLUMN IF NOT EXISTS payment_phone VARCHAR(20) NOT NULL DEFAULT '9005719111',
           ADD COLUMN IF NOT EXISTS payment_approval_message VARCHAR(500) NOT NULL DEFAULT 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
           ADD COLUMN IF NOT EXISTS udhar_khata_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
-          ADD COLUMN IF NOT EXISTS udhar_khata_limit DECIMAL(10,2) NOT NULL DEFAULT 2000.00;");
+          ADD COLUMN IF NOT EXISTS udhar_khata_limit DECIMAL(10,2) NOT NULL DEFAULT 2000.00,
+          ADD COLUMN IF NOT EXISTS resume_url VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE batch_live_sessions
+          ADD COLUMN IF NOT EXISTS meeting_platform VARCHAR(50) NOT NULL DEFAULT 'InAppClassroom',
+          ADD COLUMN IF NOT EXISTS zoom_meeting_url VARCHAR(500) NULL,
+          ADD COLUMN IF NOT EXISTS zoom_passcode VARCHAR(100) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        CREATE TABLE IF NOT EXISTS student_doubts (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          student_id BIGINT UNSIGNED NOT NULL,
+          teacher_id BIGINT UNSIGNED NOT NULL,
+          batch_id BIGINT UNSIGNED NULL,
+          live_session_id BIGINT UNSIGNED NULL,
+          question_text TEXT NOT NULL,
+          photo_url VARCHAR(500) NULL,
+          teacher_reply TEXT NULL,
+          reply_photo_url VARCHAR(500) NULL,
+          status VARCHAR(30) NOT NULL DEFAULT 'Open',
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_sd_student (student_id),
+          INDEX idx_sd_teacher (teacher_id),
+          INDEX idx_sd_session (live_session_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
     await db.Database.ExecuteSqlRawAsync(@"
         CREATE TABLE IF NOT EXISTS manual_payment_proofs (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,

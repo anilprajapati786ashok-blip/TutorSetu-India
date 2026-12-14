@@ -52,6 +52,9 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
   );
   String? _paymentQrUrl;
   bool _uploadingQr = false;
+  String? _resumeUrl;
+  String? _resumeName;
+  bool _uploadingResume = false;
 
   String _teachingMode = 'Both';
   bool _demoAvailable = true;
@@ -129,6 +132,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
     if (phone.isNotEmpty) _payPhoneCtrl.text = phone;
     final pMsg = (prof['paymentApprovalMessage'] ?? '').toString();
     if (pMsg.isNotEmpty) _payMsgCtrl.text = pMsg;
+    _resumeUrl = prof['resumeUrl']?.toString();
 
     if (mounted) {
       setState(() {
@@ -187,6 +191,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
       'demoFee': _demoIsFree ? 0 : (double.tryParse(_demoFeeCtrl.text) ?? 99),
       'freeChatMessageLimit': int.tryParse(_chatLimitCtrl.text) ?? 5,
       'profilePhotoUrl': _photoUrl,
+      'resumeUrl': _resumeUrl,
     });
     await TeacherApiService.updatePaymentSettings({
       'paymentQrUrl': _paymentQrUrl ?? '',
@@ -548,6 +553,97 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
                               controller: _payMsgCtrl,
                               maxLines: 2,
                               decoration: const InputDecoration(labelText: 'Approval Message Shown to Students'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Verification Documents (Govt ID, Qualification & Resume PDF)',
+                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Upload your Resume/CV (PDF) along with Govt ID & Qualification Certificate for Admin verification.',
+                              style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: _uploadingResume
+                                  ? null
+                                  : () async {
+                                      final picked = await FilePicker.platform.pickFiles(
+                                        type: FileType.custom,
+                                        allowedExtensions: ['pdf'],
+                                        withData: true,
+                                      );
+                                      if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                                      setState(() => _uploadingResume = true);
+                                      final f = picked.files.first;
+                                      final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'documents');
+                                      final url = res['url']?.toString();
+                                      if (url != null && url.isNotEmpty) {
+                                        await TeacherApiService.uploadDocument('Resume', url);
+                                      }
+                                      if (mounted) {
+                                        setState(() {
+                                          _resumeUrl = url;
+                                          _resumeName = f.name;
+                                          _uploadingResume = false;
+                                        });
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          const SnackBar(content: Text('Resume/CV (PDF) uploaded for Admin verification!')),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(Icons.picture_as_pdf_outlined),
+                              label: Text(_uploadingResume
+                                  ? 'Uploading Resume...'
+                                  : (_resumeName ?? ((_resumeUrl != null && _resumeUrl!.isNotEmpty) ? 'Resume PDF Uploaded ✓ (Tap to Replace)' : 'Upload Resume / CV (PDF)'))),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'], withData: true);
+                                    if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                                    final f = picked.files.first;
+                                    final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'documents');
+                                    final url = res['url']?.toString();
+                                    if (url != null && url.isNotEmpty) {
+                                      await TeacherApiService.uploadDocument('GovernmentID', url);
+                                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Govt ID uploaded!')));
+                                    }
+                                  },
+                                  icon: const Icon(Icons.badge_outlined, size: 16),
+                                  label: const Text('Upload Govt ID'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'], withData: true);
+                                    if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                                    final f = picked.files.first;
+                                    final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'documents');
+                                    final url = res['url']?.toString();
+                                    if (url != null && url.isNotEmpty) {
+                                      await TeacherApiService.uploadDocument('QualificationCertificate', url);
+                                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Qualification Certificate uploaded!')));
+                                    }
+                                  },
+                                  icon: const Icon(Icons.school_outlined, size: 16),
+                                  label: const Text('Upload Qualification'),
+                                ),
+                              ],
                             ),
                           ],
                         ),

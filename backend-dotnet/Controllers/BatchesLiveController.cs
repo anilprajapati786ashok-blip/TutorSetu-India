@@ -173,7 +173,8 @@ public class BatchesLiveController : ControllerBase
     [HttpPost("sessions")]
     public async Task<IActionResult> ScheduleYouTubeLiveSession([FromBody] CreateLiveSessionRequest dto)
     {
-        var videoId = ExtractYoutubeVideoId(dto.YoutubeUnlistedUrl);
+        var ytUrl = dto.YoutubeUnlistedUrl ?? string.Empty;
+        var videoId = string.IsNullOrWhiteSpace(ytUrl) ? string.Empty : ExtractYoutubeVideoId(ytUrl);
         var session = new BatchLiveSession
         {
             BatchId = dto.BatchId,
@@ -181,15 +182,18 @@ public class BatchesLiveController : ControllerBase
             TopicSummary = dto.TopicSummary,
             ScheduledAt = dto.ScheduledAt,
             DurationMinutes = dto.DurationMinutes,
-            YoutubeUnlistedUrl = dto.YoutubeUnlistedUrl,
+            YoutubeUnlistedUrl = ytUrl,
             YoutubeVideoId = videoId,
             NotesPdfUrl = dto.NotesPdfUrl,
-            IsLiveNow = false
+            MeetingPlatform = string.IsNullOrWhiteSpace(dto.MeetingPlatform) ? "InAppClassroom" : dto.MeetingPlatform,
+            ZoomMeetingUrl = dto.ZoomMeetingUrl,
+            ZoomPasscode = dto.ZoomPasscode,
+            IsLiveNow = dto.IsLiveNow
         };
         _db.BatchLiveSessions.Add(session);
         await _db.SaveChangesAsync();
 
-        return Ok(new { message = "YouTube Unlisted Live session scheduled.", sessionId = session.Id, youtubeVideoId = videoId });
+        return Ok(new { message = "Live session scheduled.", sessionId = session.Id, youtubeVideoId = videoId, session });
     }
 
     [HttpPost("sessions/{sessionId}/toggle-live")]
@@ -213,5 +217,27 @@ public class BatchesLiveController : ControllerBase
             .ToListAsync();
 
         return Ok(sessions);
+    }
+
+    [HttpGet("sessions/{sessionId}/attendance")]
+    public async Task<IActionResult> GetSessionAttendance(ulong sessionId)
+    {
+        var records = await (
+            from a in _db.SessionAttendances
+            join u in _db.Users on a.StudentId equals u.Id into uJoin
+            from u in uJoin.DefaultIfEmpty()
+            where a.BatchSessionId == sessionId
+            orderby a.SessionDate descending
+            select new
+            {
+                a.Id,
+                a.StudentId,
+                studentName = u != null ? u.FullName : $"Student #{a.StudentId}",
+                a.Status,
+                a.SessionDate
+            }
+        ).ToListAsync();
+
+        return Ok(new { presentCount = records.Count(r => r.Status == "Present"), records });
     }
 }

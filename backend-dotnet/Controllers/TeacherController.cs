@@ -173,9 +173,16 @@ public class TeacherController : ControllerBase
         _db.TeacherDocuments.Add(doc);
 
         var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
-        if (profile != null && (profile.VerificationStatus == "Draft" || profile.VerificationStatus == "Rejected"))
+        if (profile != null)
         {
-            profile.VerificationStatus = "Submitted";
+            if (string.Equals(dto.DocumentType, "Resume", StringComparison.OrdinalIgnoreCase))
+            {
+                profile.ResumeUrl = dto.FileUrl;
+            }
+            if (profile.VerificationStatus == "Draft" || profile.VerificationStatus == "Rejected")
+            {
+                profile.VerificationStatus = "Submitted";
+            }
         }
 
         await _db.SaveChangesAsync();
@@ -810,6 +817,10 @@ public class TeacherController : ControllerBase
         profile.DemoIsFree = dto.DemoIsFree;
         profile.DemoFee = dto.DemoIsFree ? 0m : dto.DemoFee;
         profile.FreeChatMessageLimit = Math.Max(0, dto.FreeChatMessageLimit);
+        if (!string.IsNullOrWhiteSpace(dto.ResumeUrl))
+        {
+            profile.ResumeUrl = dto.ResumeUrl.Trim();
+        }
 
         await _db.SaveChangesAsync();
         return Ok(new { message = "Teacher profile & settings saved successfully!" });
@@ -1118,5 +1129,69 @@ public class TeacherController : ControllerBase
             udharKhataBalance = tp.UdharKhataBalance,
             udharKhataLimit = tp.UdharKhataLimit
         });
+    }
+
+    // 23. Student Doubts (Live + Offline Photo Doubts) & Session Attendance
+    [HttpGet("photo-doubts")]
+    public async Task<IActionResult> GetTeacherDoubts()
+    {
+        var tid = CurrentUserId;
+        var list = await (
+            from d in _db.StudentDoubts
+            join s in _db.Users on d.StudentId equals s.Id into sJoin
+            from s in sJoin.DefaultIfEmpty()
+            where d.TeacherId == tid
+            orderby d.CreatedAt descending
+            select new
+            {
+                d.Id,
+                d.StudentId,
+                studentName = s != null ? s.FullName : $"Student #{d.StudentId}",
+                d.BatchId,
+                d.LiveSessionId,
+                d.QuestionText,
+                d.PhotoUrl,
+                d.TeacherReply,
+                d.ReplyPhotoUrl,
+                d.Status,
+                d.CreatedAt
+            }
+        ).Take(150).ToListAsync();
+
+        return Ok(list);
+    }
+
+    [HttpPost("photo-doubts/{id}/reply")]
+    public async Task<IActionResult> ReplyStudentDoubt(ulong id, [FromBody] ReplyStudentDoubtRequest dto)
+    {
+        var doubt = await _db.StudentDoubts.FirstOrDefaultAsync(d => d.Id == id && d.TeacherId == CurrentUserId);
+        if (doubt == null) return NotFound(new { message = "Doubt not found." });
+
+        doubt.TeacherReply = dto.TeacherReply.Trim();
+        if (!string.IsNullOrWhiteSpace(dto.ReplyPhotoUrl)) doubt.ReplyPhotoUrl = dto.ReplyPhotoUrl.Trim();
+        doubt.Status = "Resolved";
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Doubt reply sent!", doubt });
+    }
+
+    [HttpGet("sessions/{sessionId}/attendance")]
+    public async Task<IActionResult> GetTeacherSessionAttendance(ulong sessionId)
+    {
+        var records = await (
+            from a in _db.SessionAttendances
+            join u in _db.Users on a.StudentId equals u.Id into uJoin
+            from u in uJoin.DefaultIfEmpty()
+            where a.BatchSessionId == sessionId
+            orderby a.SessionDate descending
+            select new
+            {
+                a.Id,
+                a.StudentId,
+                studentName = u != null ? u.FullName : $"Student #{a.StudentId}",
+                a.Status,
+                a.SessionDate
+            }
+        ).ToListAsync();
+        return Ok(new { presentCount = records.Count(r => r.Status == "Present"), records });
     }
 }

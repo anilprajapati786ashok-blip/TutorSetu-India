@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'availability_and_docs_screen.dart';
+import 'digital_classroom_screen.dart';
 
 class ManageBatchesLiveScreen extends StatefulWidget {
   const ManageBatchesLiveScreen({super.key});
@@ -14,8 +15,11 @@ class ManageBatchesLiveScreen extends StatefulWidget {
 class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
   final _titleCtrl = TextEditingController();
   final _youtubeUrlCtrl = TextEditingController();
+  final _zoomUrlCtrl = TextEditingController();
+  final _zoomPassCtrl = TextEditingController();
   final _summaryCtrl = TextEditingController();
   final _durationCtrl = TextEditingController();
+  String _meetingPlatform = 'InAppClassroom'; // 'InAppClassroom' | 'Zoom' | 'YouTube'
   bool _isLiveNow = true;
   bool _submitting = false;
   bool _uploadingPdf = false;
@@ -299,6 +303,10 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
       _showVerificationRequiredDialog();
       return;
     }
+    if (_titleCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a Live Session Title.')));
+      return;
+    }
     setState(() => _submitting = true);
     try {
       await TeacherApiService.scheduleYouTubeLiveSession({
@@ -307,7 +315,10 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
         'topicSummary': _summaryCtrl.text.trim(),
         'scheduledAt': DateTime.now().toIso8601String(),
         'durationMinutes': int.tryParse(_durationCtrl.text) ?? 60,
-        'youtubeUnlistedUrl': _youtubeUrlCtrl.text.trim(),
+        'youtubeUnlistedUrl': _meetingPlatform == 'YouTube' ? _youtubeUrlCtrl.text.trim() : '',
+        'meetingPlatform': _meetingPlatform,
+        'zoomMeetingUrl': _meetingPlatform == 'Zoom' ? _zoomUrlCtrl.text.trim() : null,
+        'zoomPasscode': _meetingPlatform == 'Zoom' ? _zoomPassCtrl.text.trim() : null,
         'isLiveNow': _isLiveNow,
         if (_notesPdfUrl != null) 'notesPdfUrl': _notesPdfUrl,
       });
@@ -316,7 +327,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
           SnackBar(
             backgroundColor: TutorSetuTeacherTheme.navyBlue,
             content: Text(_isLiveNow
-                ? '🔴 LIVE NOW broadcast started! Unlisted stream link notified to students.'
+                ? '🔴 LIVE NOW class started! Students can join now.'
                 : 'Session scheduled successfully for batch enrolled students!'),
           ),
         );
@@ -482,6 +493,17 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                       ],
                     ),
                     const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: _meetingPlatform,
+                      decoration: const InputDecoration(labelText: 'Class Mode / Platform'),
+                      items: const [
+                        DropdownMenuItem(value: 'InAppClassroom', child: Text('In-App Digital Classroom (Whiteboard + Video)')),
+                        DropdownMenuItem(value: 'Zoom', child: Text('Zoom Meeting')),
+                        DropdownMenuItem(value: 'YouTube', child: Text('Unlisted YouTube Live')),
+                      ],
+                      onChanged: (v) => setState(() => _meetingPlatform = v ?? 'InAppClassroom'),
+                    ),
+                    const SizedBox(height: 10),
                     TextField(
                       controller: _titleCtrl,
                       decoration: const InputDecoration(
@@ -490,15 +512,35 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    TextField(
-                      controller: _youtubeUrlCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'YouTube Unlisted Video / Stream URL',
-                        hintText: 'https://www.youtube.com/watch?v=...',
-                        prefixIcon: Icon(Icons.link, color: TutorSetuTeacherTheme.saffronOrange),
+                    if (_meetingPlatform == 'YouTube') ...[
+                      TextField(
+                        controller: _youtubeUrlCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'YouTube Unlisted Video / Stream URL',
+                          hintText: 'https://www.youtube.com/watch?v=...',
+                          prefixIcon: Icon(Icons.link, color: TutorSetuTeacherTheme.saffronOrange),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
+                      const SizedBox(height: 10),
+                    ] else if (_meetingPlatform == 'Zoom') ...[
+                      TextField(
+                        controller: _zoomUrlCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Zoom Meeting URL',
+                          hintText: 'https://zoom.us/j/...',
+                          prefixIcon: Icon(Icons.videocam, color: Color(0xFF2D8CFF)),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _zoomPassCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Zoom Passcode (Optional)',
+                          hintText: 'e.g., 123456',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     TextField(
                       controller: _summaryCtrl,
                       decoration: const InputDecoration(
@@ -547,7 +589,35 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                       child: ElevatedButton.icon(
                         onPressed: _submitting ? null : _publishSession,
                         icon: const Icon(Icons.podcasts),
-                        label: Text(_submitting ? 'Publishing...' : 'Publish Unlisted Live Class'),
+                        label: Text(_submitting ? 'Publishing...' : 'Publish Live Class'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          if (_verificationStatus != 'Verified') {
+                            _showVerificationRequiredDialog();
+                            return;
+                          }
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => DigitalClassroomScreen(
+                                sessionId: _selectedBatchId,
+                                batchId: _selectedBatchId,
+                                classTitle: _titleCtrl.text.trim().isEmpty ? 'Live Digital Classroom' : _titleCtrl.text.trim(),
+                                meetingPlatform: _meetingPlatform,
+                                zoomMeetingUrl: _zoomUrlCtrl.text.trim(),
+                                zoomPasscode: _zoomPassCtrl.text.trim(),
+                                notesPdfUrl: _notesPdfUrl ?? '',
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.cast_for_education),
+                        label: const Text('Enter Digital Classroom (Notepad + Video)'),
                       ),
                     ),
                   ],

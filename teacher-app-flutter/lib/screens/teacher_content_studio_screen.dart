@@ -17,6 +17,7 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
   List<dynamic> _materials = [];
   List<dynamic> _tests = [];
   List<dynamic> _comments = [];
+  List<dynamic> _photoDoubts = [];
 
   @override
   void initState() {
@@ -36,11 +37,13 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
     final mats = await TeacherApiService.getMyStudyMaterials();
     final tests = await TeacherApiService.getMyMockTests();
     final comments = await TeacherApiService.getStudentComments();
+    final doubts = await TeacherApiService.getPhotoDoubts();
     if (mounted) {
       setState(() {
         _materials = mats;
         _tests = tests;
         _comments = comments;
+        _photoDoubts = doubts;
         _loading = false;
       });
     }
@@ -554,52 +557,167 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
     );
   }
 
-  Widget _buildCommentsTab() {
-    if (_comments.isEmpty) {
-      return const Center(child: Text('No student comments yet.'));
-    }
-    return ListView.builder(
-      padding: const EdgeInsets.all(14),
-      itemCount: _comments.length,
-      itemBuilder: (_, i) {
-        final c = Map<String, dynamic>.from(_comments[i] as Map);
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
+  void _showReplyDoubtDialog(Map<String, dynamic> doubt) {
+    final replyCtrl = TextEditingController(text: (doubt['teacherReply'] ?? '').toString());
+    String? replyPhotoUrl;
+    String? replyPhotoName;
+    bool uploading = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: Text('Reply to ${doubt['studentName'] ?? 'Student'}', style: const TextStyle(color: TutorSetuTeacherTheme.navyBlue, fontWeight: FontWeight.w800, fontSize: 16)),
+          content: SingleChildScrollView(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text((c['userName'] ?? 'Student').toString(), style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
-                    Chip(label: Text((c['itemType'] ?? 'Batch').toString(), style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text((c['commentText'] ?? '').toString(), style: const TextStyle(fontSize: 13.5)),
-                if (c['teacherReply'] != null && c['teacherReply'].toString().isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(color: TutorSetuTeacherTheme.iceBackground, borderRadius: BorderRadius.circular(8)),
-                    child: Text('Your Reply: ${c['teacherReply']}', style: const TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.navyBlue, fontWeight: FontWeight.w600)),
-                  ),
-                ],
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: () => _showReplyCommentDialog(c),
-                    icon: const Icon(Icons.reply, size: 16),
-                    label: const Text('Reply'),
-                  ),
+                Text((doubt['questionText'] ?? '').toString(), style: const TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.textMuted)),
+                const SizedBox(height: 10),
+                TextField(controller: replyCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Your Solution / Explanation')),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: uploading
+                      ? null
+                      : () async {
+                          final picked = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+                          if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                          setDlgState(() => uploading = true);
+                          final f = picked.files.first;
+                          final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'doubts');
+                          setDlgState(() {
+                            replyPhotoUrl = res['url']?.toString();
+                            replyPhotoName = f.name;
+                            uploading = false;
+                          });
+                        },
+                  icon: const Icon(Icons.add_a_photo_outlined, size: 16),
+                  label: Text(uploading ? 'Uploading...' : (replyPhotoName ?? 'Attach Solution Photo (Optional)')),
                 ),
               ],
             ),
           ),
-        );
-      },
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                if (replyCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx);
+                await TeacherApiService.replyPhotoDoubt((doubt['id'] as num).toInt(), replyCtrl.text.trim(), replyPhotoUrl: replyPhotoUrl);
+                _loadAll();
+              },
+              child: const Text('Send Reply'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCommentsTab() {
+    if (_comments.isEmpty && _photoDoubts.isEmpty) {
+      return const Center(child: Text('No student doubts or comments yet.'));
+    }
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        if (_photoDoubts.isNotEmpty) ...[
+          const Text('Student Doubts (With Photos)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue)),
+          const SizedBox(height: 8),
+          ..._photoDoubts.map((raw) {
+            final d = Map<String, dynamic>.from(raw as Map);
+            final photoUrl = (d['photoUrl'] ?? '').toString();
+            return Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text((d['studentName'] ?? 'Student').toString(), style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                        Chip(label: Text((d['status'] ?? 'Open').toString(), style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text((d['questionText'] ?? '').toString(), style: const TextStyle(fontSize: 13.5)),
+                    if (photoUrl.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(photoUrl, height: 140, width: double.infinity, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                      ),
+                    ],
+                    if ((d['teacherReply'] ?? '').toString().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: TutorSetuTeacherTheme.iceBackground, borderRadius: BorderRadius.circular(8)),
+                        child: Text('Your Reply: ${d['teacherReply']}', style: const TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.navyBlue, fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: () => _showReplyDoubtDialog(d),
+                        icon: const Icon(Icons.reply, size: 16),
+                        label: Text((d['teacherReply'] ?? '').toString().isNotEmpty ? 'Update Reply' : 'Reply Doubt'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+          const SizedBox(height: 12),
+        ],
+        if (_comments.isNotEmpty) ...[
+          const Text('Content Comments', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue)),
+          const SizedBox(height: 8),
+          ..._comments.map((raw) {
+            final c = Map<String, dynamic>.from(raw as Map);
+            return Card(
+              margin: const EdgeInsets.only(bottom: 10),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text((c['userName'] ?? 'Student').toString(), style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                        Chip(label: Text((c['itemType'] ?? 'Batch').toString(), style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text((c['commentText'] ?? '').toString(), style: const TextStyle(fontSize: 13.5)),
+                    if (c['teacherReply'] != null && c['teacherReply'].toString().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: TutorSetuTeacherTheme.iceBackground, borderRadius: BorderRadius.circular(8)),
+                        child: Text('Your Reply: ${c['teacherReply']}', style: const TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.navyBlue, fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: () => _showReplyCommentDialog(c),
+                        icon: const Icon(Icons.reply, size: 16),
+                        label: const Text('Reply'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+      ],
     );
   }
 }

@@ -51,4 +51,5 @@ public class TutorSetuDbContext : DbContext
     public DbSet<InAppDownload> InAppDownloads => Set<InAppDownload>();
     public DbSet<ContentComment> ContentComments => Set<ContentComment>();
     public DbSet<ManualPaymentProof> ManualPaymentProofs => Set<ManualPaymentProof>();
+    public DbSet<StudentDoubt> StudentDoubts => Set<StudentDoubt>();
 }

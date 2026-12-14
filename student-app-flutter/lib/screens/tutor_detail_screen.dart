@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
@@ -6,6 +7,7 @@ import '../widgets/comments_sheet.dart';
 import '../widgets/safe_youtube_player.dart';
 import '../widgets/upi_payment_sheet.dart';
 import 'doubt_chat_screen.dart';
+import 'digital_classroom_screen.dart';
 import 'mock_test_quiz_screen.dart';
 
 class TutorDetailScreen extends StatefulWidget {
@@ -80,6 +82,112 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
         SnackBar(content: Text((res['message'] ?? (_isStarred ? 'Added to Starred Teachers!' : 'Removed from Starred Teachers.')).toString())),
       );
     }
+  }
+
+  Future<void> _openAskPhotoDoubtSheet() async {
+    final qCtrl = TextEditingController();
+    String? photoUrl;
+    String? photoName;
+    bool uploading = false;
+    bool submitting = false;
+    final previousDoubts = await ApiService.getPhotoDoubts(teacherId: widget.teacherId);
+    if (!mounted) return;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Ask Doubt (With Photo)', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: qCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Describe your question / doubt',
+                      hintText: 'e.g. Unable to solve Q.4 from Quadratic Equations...',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: uploading
+                        ? null
+                        : () async {
+                            final picked = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+                            if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                            setModalState(() => uploading = true);
+                            final f = picked.files.first;
+                            final res = await ApiService.uploadFile(f.bytes!, f.name, 'doubts');
+                            setModalState(() {
+                              photoUrl = res['url']?.toString();
+                              photoName = f.name;
+                              uploading = false;
+                            });
+                          },
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                    label: Text(uploading ? 'Uploading Photo...' : (photoName ?? 'Attach Doubt Photo (Optional)')),
+                  ),
+                  const SizedBox(height: 10),
+                  ElevatedButton(
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            if (qCtrl.text.trim().isEmpty) return;
+                            setModalState(() => submitting = true);
+                            final res = await ApiService.postPhotoDoubt(
+                              teacherId: widget.teacherId,
+                              questionText: qCtrl.text.trim(),
+                              photoUrl: photoUrl,
+                            );
+                            if (!ctx.mounted) return;
+                            Navigator.pop(ctx);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text((res['message'] ?? 'Doubt submitted!').toString())),
+                            );
+                          },
+                    child: Text(submitting ? 'Submitting...' : 'Submit Doubt to Teacher'),
+                  ),
+                  if (previousDoubts.isNotEmpty) ...[
+                    const Divider(height: 22),
+                    const Text('Your Previous Doubts', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: TutorSetuTheme.navyBlue)),
+                    const SizedBox(height: 6),
+                    ...previousDoubts.take(5).map((d) => Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(color: TutorSetuTheme.iceBackground, borderRadius: BorderRadius.circular(10)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text((d['questionText'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+                              if ((d['teacherReply'] ?? '').toString().isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text('Reply: ${d['teacherReply']}', style: const TextStyle(fontSize: 12, color: TutorSetuTheme.successGreen, fontWeight: FontWeight.w700)),
+                                )
+                              else
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 4),
+                                  child: Text('Status: Waiting for teacher reply', style: TextStyle(fontSize: 11.5, color: TutorSetuTheme.textMuted)),
+                                ),
+                            ],
+                          ),
+                        )),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _buyItem(String itemType, int itemId, String title, double price) async {
@@ -301,6 +409,16 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _openAskPhotoDoubtSheet,
+                            icon: const Icon(Icons.add_a_photo_outlined, size: 16, color: Colors.white),
+                            label: const Text('Ask Doubt (Photo)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                            style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.white54), padding: const EdgeInsets.symmetric(vertical: 10)),
+                          ),
                         ),
                       ],
                     ),
@@ -707,8 +825,32 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
                 const SizedBox(height: 6),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 8,
                   children: [
-                    ElevatedButton(
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => DigitalClassroomScreen(
+                              sessionId: sid,
+                              batchId: ((s['batchId'] ?? 1) as num).toInt(),
+                              teacherId: widget.teacherId,
+                              classTitle: (s['sessionTitle'] ?? 'Live Class').toString(),
+                              subject: (_tutor['subjects'] ?? 'Live Class').toString(),
+                              meetingPlatform: (s['meetingPlatform'] ?? 'InAppClassroom').toString(),
+                              zoomMeetingUrl: (s['zoomMeetingUrl'] ?? '').toString(),
+                              zoomPasscode: (s['zoomPasscode'] ?? '').toString(),
+                              youtubeUrl: (s['youtubeUnlistedUrl'] ?? '').toString(),
+                              notesPdfUrl: (s['notesPdfUrl'] ?? '').toString(),
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.cast_for_education, size: 16),
+                      label: const Text('Enter Digital Classroom'),
+                    ),
+                    OutlinedButton(
                       onPressed: () => _buyItem('Batch', sid, (s['sessionTitle'] ?? 'Live Class').toString(), 499),
                       child: const Text('Buy Subscription'),
                     ),

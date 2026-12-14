@@ -288,6 +288,7 @@ public class AdminController : ControllerBase
                 u.IsActive,
                 u.CreatedAt,
                 profilePhotoUrl = u.ProfilePhotoUrl ?? (tp != null ? tp.ProfilePhotoUrl : null),
+                resumeUrl = u.Role == "Teacher" && tp != null ? tp.ResumeUrl : null,
                 subscriptionTier = u.Role == "Teacher"
                     ? (tp != null && tp.SubscriptionTier != null ? tp.SubscriptionTier : "Free")
                     : (sp != null && sp.SubscriptionTier != null ? sp.SubscriptionTier : "Free"),

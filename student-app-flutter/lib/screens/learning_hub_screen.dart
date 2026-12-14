@@ -10,7 +10,9 @@ import 'mock_test_quiz_screen.dart';
 import 'doubt_chat_screen.dart';
 
 class LearningHubScreen extends StatefulWidget {
-  const LearningHubScreen({super.key});
+  final int initialTab;
+  final String initialFilter;
+  const LearningHubScreen({super.key, this.initialTab = 0, this.initialFilter = 'All'});
 
   @override
   State<LearningHubScreen> createState() => _LearningHubScreenState();
@@ -26,12 +28,13 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
   List<dynamic> _doubts = [];
   Map<String, dynamic> _streakData = {'currentStreak': 5, 'coinsEarned': 120};
   Map<String, dynamic>? _aiStudyPlan;
-  String _selectedExamFilter = 'All';
+  late String _selectedExamFilter;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 5, vsync: this);
+    _selectedExamFilter = widget.initialFilter;
+    _tabController = TabController(length: 5, vsync: this, initialIndex: widget.initialTab);
     _loadAllHubData();
   }
 
@@ -393,15 +396,17 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
   }
 
   Widget _buildMockTestsTab() {
-    const filters = ['All', 'K-12', 'JEE', 'NEET', 'UPSC', 'One-Day Exams'];
+    const filters = ['Free Tests', 'All', 'K-12', 'JEE', 'NEET', 'UPSC', 'One-Day Exams'];
     final filtered = _selectedExamFilter == 'All'
         ? _mockTests
-        : _mockTests.where((t) {
-            final hay = '${t['category'] ?? ''} ${t['examCategory'] ?? ''} ${t['classGrade'] ?? ''} ${t['title'] ?? ''}'.toLowerCase();
-            return hay.contains(_selectedExamFilter.toLowerCase()) ||
-                (_selectedExamFilter == 'K-12' && hay.contains('class')) ||
-                (_selectedExamFilter == 'One-Day Exams' && (hay.contains('ssc') || hay.contains('police') || hay.contains('one-day')));
-          }).toList();
+        : _selectedExamFilter == 'Free Tests'
+            ? _mockTests.where((t) => ((t['price'] ?? 0) as num) <= 0 || t['isFree'] == true).toList()
+            : _mockTests.where((t) {
+                final hay = '${t['category'] ?? ''} ${t['examCategory'] ?? ''} ${t['classGrade'] ?? ''} ${t['title'] ?? ''}'.toLowerCase();
+                return hay.contains(_selectedExamFilter.toLowerCase()) ||
+                    (_selectedExamFilter == 'K-12' && hay.contains('class')) ||
+                    (_selectedExamFilter == 'One-Day Exams' && (hay.contains('ssc') || hay.contains('police') || hay.contains('one-day')));
+              }).toList();
 
     return Column(
       children: [

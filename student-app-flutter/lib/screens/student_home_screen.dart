@@ -404,6 +404,30 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                   ),
                   onSubmitted: (_) => _fetchTutors(),
                 ),
+                const SizedBox(height: 12),
+
+                // Quick Access: Common Free Tests Hub
+                Card(
+                  margin: EdgeInsets.zero,
+                  color: const Color(0xFFEAF7EE),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      dense: true,
+                      leading: const CircleAvatar(
+                        backgroundColor: TutorSetuTheme.successGreen,
+                        child: Icon(Icons.quiz_outlined, color: Colors.white, size: 19),
+                      ),
+                      title: const Text('Free Tests Hub (All Exams)', style: TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue, fontSize: 13.5)),
+                      subtitle: const Text('Attempt free MCQs & Test Paper PDFs without any payment lock', style: TextStyle(fontSize: 11.5)),
+                      trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: TutorSetuTheme.navyBlue),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const LearningHubScreen(initialTab: 0, initialFilter: 'Free Tests')),
+                      ),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 14),
 
                 // Admin-Controlled Exam & Class Category Tiles

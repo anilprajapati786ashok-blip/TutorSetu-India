@@ -43,7 +43,19 @@ public record CreateBatchRequest(
     string? SubCategoryName = null
 );
 
-public record CreateLiveSessionRequest(ulong BatchId, string SessionTitle, string? TopicSummary, DateTime ScheduledAt, int DurationMinutes, string YoutubeUnlistedUrl, string? NotesPdfUrl);
+public record CreateLiveSessionRequest(
+    ulong BatchId,
+    string SessionTitle,
+    string? TopicSummary,
+    DateTime ScheduledAt,
+    int DurationMinutes,
+    string? YoutubeUnlistedUrl,
+    string? NotesPdfUrl,
+    string MeetingPlatform = "InAppClassroom",
+    string? ZoomMeetingUrl = null,
+    string? ZoomPasscode = null,
+    bool IsLiveNow = false
+);
 
 public record SubmitDoubtRequest(ulong TeacherId, string Subject, string QuestionText, string? QuestionPhotoUrl);
 
@@ -153,7 +165,8 @@ public record UpdateTeacherFullProfileRequest(
     bool DemoIsFree,
     decimal DemoFee,
     int FreeChatMessageLimit,
-    string? ProfilePhotoUrl
+    string? ProfilePhotoUrl,
+    string? ResumeUrl = null
 );
 
 public record CreateBatchFolderRequest(string FolderName, string? Description, int SortOrder = 0);
@@ -224,4 +237,23 @@ public record SubmitPaymentProofRequest(
 public record ReviewPaymentProofRequest(
     string Decision,
     string? ReviewNote = null
+);
+
+public record CreateStudentDoubtRequest(
+    ulong TeacherId,
+    ulong? BatchId,
+    ulong? LiveSessionId,
+    string QuestionText,
+    string? PhotoUrl = null
+);
+
+public record ReplyStudentDoubtRequest(
+    string TeacherReply,
+    string? ReplyPhotoUrl = null
+);
+
+public record MarkStudentAttendanceRequest(
+    ulong? BatchSessionId = null,
+    ulong? ConnectionId = null,
+    string Status = "Present"
 );

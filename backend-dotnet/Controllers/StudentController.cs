@@ -375,9 +375,10 @@ public class StudentController : ControllerBase
 
     // 6. Weekly Mock Tests & MCQs
     [HttpGet("mock-tests")]
-    public async Task<IActionResult> GetMockTests([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category)
+    public async Task<IActionResult> GetMockTests([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] bool? freeOnly = false)
     {
         var query = _db.WeeklyMockTests.Where(t => t.IsActive);
+        if (freeOnly == true) query = query.Where(t => t.IsFree || t.Price <= 0);
         if (!string.IsNullOrWhiteSpace(subject)) query = query.Where(t => t.Subject.Contains(subject));
         if (!string.IsNullOrWhiteSpace(classGrade)) query = query.Where(t => t.ClassGrade.Contains(classGrade));
         if (!string.IsNullOrWhiteSpace(category)) query = query.Where(t => t.ExamCategory.Contains(category));
@@ -1268,5 +1269,85 @@ public class StudentController : ControllerBase
         );
 
         return Ok(new { hasUnlimitedChat = hasUnlimited, teachers = filtered });
+    }
+
+    // 26. Live + Offline Student Doubts With Photo Upload & Classroom Attendance
+    [HttpPost("photo-doubts")]
+    public async Task<IActionResult> CreateStudentDoubt([FromBody] CreateStudentDoubtRequest dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.QuestionText))
+            return BadRequest(new { message = "Please enter your doubt question." });
+
+        var doubt = new StudentDoubt
+        {
+            StudentId = CurrentUserId,
+            TeacherId = dto.TeacherId,
+            BatchId = dto.BatchId,
+            LiveSessionId = dto.LiveSessionId,
+            QuestionText = dto.QuestionText.Trim(),
+            PhotoUrl = dto.PhotoUrl?.Trim(),
+            Status = "Open",
+            CreatedAt = DateTime.UtcNow
+        };
+        _db.StudentDoubts.Add(doubt);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Doubt submitted to teacher!", doubt });
+    }
+
+    [HttpGet("photo-doubts")]
+    public async Task<IActionResult> GetMyStudentDoubts([FromQuery] ulong? teacherId = null, [FromQuery] ulong? liveSessionId = null)
+    {
+        var query = _db.StudentDoubts.Where(d => d.StudentId == CurrentUserId);
+        if (teacherId.HasValue) query = query.Where(d => d.TeacherId == teacherId.Value);
+        if (liveSessionId.HasValue) query = query.Where(d => d.LiveSessionId == liveSessionId.Value);
+
+        var list = await (
+            from d in query
+            join t in _db.Users on d.TeacherId equals t.Id into tJoin
+            from t in tJoin.DefaultIfEmpty()
+            orderby d.CreatedAt descending
+            select new
+            {
+                d.Id,
+                d.StudentId,
+                d.TeacherId,
+                teacherName = t != null ? t.FullName : "Teacher",
+                d.BatchId,
+                d.LiveSessionId,
+                d.QuestionText,
+                d.PhotoUrl,
+                d.TeacherReply,
+                d.ReplyPhotoUrl,
+                d.Status,
+                d.CreatedAt
+            }
+        ).Take(100).ToListAsync();
+
+        return Ok(list);
+    }
+
+    [HttpPost("attendance")]
+    public async Task<IActionResult> MarkStudentAttendance([FromBody] MarkStudentAttendanceRequest dto)
+    {
+        var today = DateTime.UtcNow.Date;
+        var existing = await _db.SessionAttendances.FirstOrDefaultAsync(a =>
+            a.StudentId == CurrentUserId &&
+            a.BatchSessionId == dto.BatchSessionId &&
+            a.SessionDate == today);
+
+        if (existing != null)
+            return Ok(new { message = "Attendance already marked for today.", attendanceId = existing.Id });
+
+        var att = new SessionAttendance
+        {
+            StudentId = CurrentUserId,
+            BatchSessionId = dto.BatchSessionId,
+            ConnectionId = dto.ConnectionId,
+            SessionDate = today,
+            Status = string.IsNullOrWhiteSpace(dto.Status) ? "Present" : dto.Status
+        };
+        _db.SessionAttendances.Add(att);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Attendance marked!", attendanceId = att.Id });
     }
 }

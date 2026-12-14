@@ -456,6 +456,7 @@ export default function App() {
         subscriptionTier: u.subscriptionTier || 'Free',
         verificationStatus: u.verificationStatus || null,
         verificationBadges: u.verificationBadges || null,
+        resumeUrl: u.resumeUrl || '',
         createdAt: u.createdAt || '',
       })));
     } catch (_) {
@@ -1420,6 +1421,19 @@ export default function App() {
                             {u.verificationBadges?.qualificationVerified ? 'Qual✓ ' : 'Qual✗ '}
                             {u.verificationBadges?.backgroundVerified ? 'BG✓' : 'BG✗'}
                           </div>
+                          {u.resumeUrl && (
+                            <div style={{ marginTop: '3px' }}>
+                              <a
+                                href={u.resumeUrl.startsWith('http') ? u.resumeUrl : `${ROOT_API.replace(/\/api$/, '')}${u.resumeUrl.startsWith('/') ? '' : '/'}${u.resumeUrl}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="badge badge-blue"
+                                style={{ textDecoration: 'none', fontSize: '10.5px' }}
+                              >
+                                View Resume (PDF) ↗
+                              </a>
+                            </div>
+                          )}
                         </>
                       )}
                     </td>

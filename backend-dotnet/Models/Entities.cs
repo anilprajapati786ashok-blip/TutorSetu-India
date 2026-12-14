@@ -90,6 +90,7 @@ public class TeacherProfile
     [Column("payment_approval_message")] public string PaymentApprovalMessage { get; set; } = "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.";
     [Column("udhar_khata_balance")] public decimal UdharKhataBalance { get; set; }
     [Column("udhar_khata_limit")] public decimal UdharKhataLimit { get; set; } = 2000.00m;
+    [Column("resume_url")] public string? ResumeUrl { get; set; }
 }
 
 [Table("teacher_documents")]
@@ -226,6 +227,9 @@ public class BatchLiveSession
     [Column("youtube_video_id")] public string YoutubeVideoId { get; set; } = string.Empty;
     [Column("is_live_now")] public bool IsLiveNow { get; set; }
     [Column("notes_pdf_url")] public string? NotesPdfUrl { get; set; }
+    [Column("meeting_platform")] public string MeetingPlatform { get; set; } = "InAppClassroom";
+    [Column("zoom_meeting_url")] public string? ZoomMeetingUrl { get; set; }
+    [Column("zoom_passcode")] public string? ZoomPasscode { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -670,4 +674,20 @@ public class ManualPaymentProof
     [Column("review_note")] public string? ReviewNote { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     [Column("reviewed_at")] public DateTime? ReviewedAt { get; set; }
+}
+
+[Table("student_doubts")]
+public class StudentDoubt
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("student_id")] public ulong StudentId { get; set; }
+    [Column("teacher_id")] public ulong TeacherId { get; set; }
+    [Column("batch_id")] public ulong? BatchId { get; set; }
+    [Column("live_session_id")] public ulong? LiveSessionId { get; set; }
+    [Column("question_text")] public string QuestionText { get; set; } = string.Empty;
+    [Column("photo_url")] public string? PhotoUrl { get; set; }
+    [Column("teacher_reply")] public string? TeacherReply { get; set; }
+    [Column("reply_photo_url")] public string? ReplyPhotoUrl { get; set; }
+    [Column("status")] public string Status { get; set; } = "Open";
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

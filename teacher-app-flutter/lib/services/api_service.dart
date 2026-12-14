@@ -874,4 +874,44 @@ class TeacherApiService {
     } catch (_) {}
     return [];
   }
+
+  static Future<List<dynamic>> getPhotoDoubts() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/teacher/photo-doubts'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> replyPhotoDoubt(int id, String replyText, {String? replyPhotoUrl}) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/teacher/photo-doubts/$id/reply'),
+        headers: await _headers(),
+        body: jsonEncode({'teacherReply': replyText, 'replyPhotoUrl': replyPhotoUrl}),
+      );
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'message': 'Reply posted.'};
+  }
+
+  static Future<Map<String, dynamic>> getSessionAttendance(int sessionId) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/teacher/sessions/$sessionId/attendance'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'presentCount': 0, 'records': []};
+  }
+
+  static Future<void> toggleBatchLive(int sessionId, bool isLive) async {
+    try {
+      await http.post(
+        Uri.parse('$baseUrl/batcheslive/sessions/$sessionId/toggle-live?isLive=$isLive'),
+        headers: await _headers(),
+      );
+    } catch (_) {}
+  }
 }

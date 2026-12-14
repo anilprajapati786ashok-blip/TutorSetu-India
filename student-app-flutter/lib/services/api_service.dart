@@ -857,4 +857,64 @@ class ApiService {
     } catch (_) {}
     return [];
   }
+
+  static Future<List<dynamic>> getFreeMockTests() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/student/mock-tests?freeOnly=true'), headers: await _headers());
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> postPhotoDoubt({
+    required int teacherId,
+    int? batchId,
+    int? liveSessionId,
+    required String questionText,
+    String? photoUrl,
+  }) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/student/photo-doubts'),
+        headers: await _headers(),
+        body: jsonEncode({
+          'teacherId': teacherId,
+          'batchId': batchId,
+          'liveSessionId': liveSessionId,
+          'questionText': questionText,
+          'photoUrl': photoUrl,
+        }),
+      );
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'message': 'Doubt submitted!'};
+  }
+
+  static Future<List<dynamic>> getPhotoDoubts({int? teacherId, int? liveSessionId}) async {
+    try {
+      final params = <String>[];
+      if (teacherId != null) params.add('teacherId=$teacherId');
+      if (liveSessionId != null) params.add('liveSessionId=$liveSessionId');
+      final q = params.isEmpty ? '' : '?${params.join('&')}';
+      final res = await http.get(Uri.parse('$baseUrl/student/photo-doubts$q'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<void> markLiveAttendance({int? batchSessionId, int? connectionId, String status = 'Present'}) async {
+    try {
+      await http.post(
+        Uri.parse('$baseUrl/student/attendance'),
+        headers: await _headers(),
+        body: jsonEncode({
+          'batchSessionId': batchSessionId,
+          'connectionId': connectionId,
+          'status': status,
+        }),
+      );
+    } catch (_) {}
+  }
 }
