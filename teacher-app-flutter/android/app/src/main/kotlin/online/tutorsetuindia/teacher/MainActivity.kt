@@ -1,4 +1,4 @@
-package com.example.tutorsetu_student_app
+package online.tutorsetuindia.teacher
 
 import io.flutter.embedding.android.FlutterActivity
 

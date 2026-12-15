@@ -1,0 +1,76 @@
+name: Build Signed Play Store AABs
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-playstore-aabs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Prepare Release Keystore & key.properties
+        env:
+          PLAYSTORE_KEYSTORE_BASE64: ${{ secrets.PLAYSTORE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$PLAYSTORE_KEYSTORE_BASE64" ]; then
+            echo "$PLAYSTORE_KEYSTORE_BASE64" | base64 -d > tutorsetu-upload-keystore.jks
+            echo "Decoded PLAYSTORE_KEYSTORE_BASE64 to tutorsetu-upload-keystore.jks"
+          else
+            keytool -genkeypair -v \
+              -keystore tutorsetu-upload-keystore.jks \
+              -alias tutorsetu \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "TutorSetu@2026" \
+              -keypass "TutorSetu@2026" \
+              -dname "CN=TutorSetu India, OU=Mobile, O=TutorSetu India, L=Kanpur, ST=Uttar Pradesh, C=IN"
+          fi
+
+          for dir in student-app-flutter teacher-app-flutter; do
+            cat << 'EOF' > "$dir/android/key.properties"
+          storePassword=TutorSetu@2026
+          keyPassword=TutorSetu@2026
+          keyAlias=tutorsetu
+          storeFile=../../tutorsetu-upload-keystore.jks
+          EOF
+          done
+
+      - name: Build Student Signed AAB
+        working-directory: student-app-flutter
+        run: |
+          flutter pub get
+          find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
+          flutter build appbundle --release --build-number=${{ github.run_number }} --android-skip-build-dependency-validation
+
+      - name: Build Teacher Signed AAB
+        working-directory: teacher-app-flutter
+        run: |
+          flutter pub get
+          find /home/runner/.pub-cache -name "build.gradle*" -exec sed -i -E "s/(compileSdkVersion|compileSdk =|compileSdk) *(33|34|35)/\1 36/g; s/proguard-android\.txt/proguard-android-optimize.txt/g" {} +
+          flutter build appbundle --release --build-number=${{ github.run_number }} --android-skip-build-dependency-validation
+
+      - name: Collect AABs & Keystore
+        run: |
+          mkdir -p dist-aabs
+          cp student-app-flutter/build/app/outputs/bundle/release/app-release.aab dist-aabs/TutorSetu_Student.aab
+          cp teacher-app-flutter/build/app/outputs/bundle/release/app-release.aab dist-aabs/TutorSetu_Teacher.aab
+          cp tutorsetu-upload-keystore.jks dist-aabs/tutorsetu-upload-keystore.jks
+
+      - name: Upload Private Play Store Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tutorsetu-playstore-aabs
+          path: dist-aabs/
+          retention-days: 30

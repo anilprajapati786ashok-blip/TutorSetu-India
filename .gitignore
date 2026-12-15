@@ -9,3 +9,6 @@ backend-dotnet/appsettings.json
 backend-dotnet/appsettings.Production.json
 *.zip
 *.apk
+*.aab
+*.jks
+*key.properties

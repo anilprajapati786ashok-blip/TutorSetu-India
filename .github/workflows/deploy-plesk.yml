@@ -8,6 +8,7 @@ on:
       - 'admin-panel-web/**'
       - 'student-app-flutter/**'
       - 'teacher-app-flutter/**'
+      - 'legal-pages/**'
   workflow_dispatch:
 
 jobs:
@@ -85,6 +86,8 @@ jobs:
           rm -f /api.tutorsetuindia.online/app_offline.htm
           mkdir -p /tutorsetuindia.online
           put -O /tutorsetuindia.online root_index.html -o index.html
+          put -O /tutorsetuindia.online ./legal-pages/privacy-policy.html
+          put -O /tutorsetuindia.online ./legal-pages/delete-account.html
           mkdir -p /tutorsetuindia.online/admin
           mirror -R ./admin-panel-web/dist/ /tutorsetuindia.online/admin/
           mkdir -p /tutorsetuindia.online/student
