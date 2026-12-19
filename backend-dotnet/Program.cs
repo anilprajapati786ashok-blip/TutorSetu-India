@@ -99,7 +99,8 @@ try
         ALTER TABLE batch_live_sessions
           ADD COLUMN IF NOT EXISTS meeting_platform VARCHAR(50) NOT NULL DEFAULT 'InAppClassroom',
           ADD COLUMN IF NOT EXISTS zoom_meeting_url VARCHAR(500) NULL,
-          ADD COLUMN IF NOT EXISTS zoom_passcode VARCHAR(100) NULL;");
+          ADD COLUMN IF NOT EXISTS zoom_passcode VARCHAR(100) NULL,
+          ADD COLUMN IF NOT EXISTS thumbnail_url VARCHAR(500) NULL;");
     await db.Database.ExecuteSqlRawAsync(@"
         CREATE TABLE IF NOT EXISTS student_doubts (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -146,6 +147,59 @@ try
           ('admin_payment_upi_id', 'punee98395@barodampay'),
           ('admin_payment_phone', '9005719111'),
           ('admin_payment_message', 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.');");
+
+    await db.Database.ExecuteSqlRawAsync(@"
+        CREATE TABLE IF NOT EXISTS app_migrations (
+          migration_key VARCHAR(120) PRIMARY KEY,
+          applied_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+    var conn = db.Database.GetDbConnection();
+    if (conn.State != System.Data.ConnectionState.Open)
+        await conn.OpenAsync();
+    await using var checkCmd = conn.CreateCommand();
+    checkCmd.CommandText = "SELECT COUNT(*) FROM app_migrations WHERE migration_key = 'reset_content_keep_users_v1';";
+    var appliedCount = Convert.ToInt32(await checkCmd.ExecuteScalarAsync());
+    if (appliedCount == 0)
+    {
+        var tablesToReset = new[]
+        {
+            "session_attendance", "batch_playlist_items", "batch_subject_folders", "batch_live_sessions",
+            "batch_enrollments", "course_batches", "test_attempts", "test_questions", "weekly_mock_tests",
+            "study_materials", "student_doubts", "doubt_tickets", "homework_assignments",
+            "monthly_progress_reports", "ai_study_plans", "student_streaks", "demo_bookings",
+            "tutor_matches", "tuition_connections", "tuition_requirements", "student_subscriptions",
+            "manual_payment_proofs", "payments_transactions", "teacher_payouts", "content_comments",
+            "reviews_ratings", "chat_messages", "in_app_downloads", "starred_teachers",
+            "complaints_disputes", "replacement_requests", "referrals", "user_blocks", "audit_logs"
+        };
+
+        await db.Database.ExecuteSqlRawAsync("SET FOREIGN_KEY_CHECKS = 0;");
+        try
+        {
+            foreach (var table in tablesToReset)
+            {
+                try
+                {
+                    await using var delCmd = conn.CreateCommand();
+                    delCmd.CommandText = "DELETE FROM `" + table + "`;";
+                    await delCmd.ExecuteNonQueryAsync();
+                }
+                catch (Exception tblEx)
+                {
+                    app.Logger.LogWarning(tblEx, "Skipped resetting table {TableName} (may not exist yet).", table);
+                }
+            }
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlRawAsync("SET FOREIGN_KEY_CHECKS = 1;");
+        }
+
+        await db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO app_migrations (migration_key, applied_at) VALUES ('reset_content_keep_users_v1', UTC_TIMESTAMP());");
+        app.Logger.LogInformation("Applied one-time content reset migration: reset_content_keep_users_v1");
+    }
 }
 catch (Exception ex)
 {

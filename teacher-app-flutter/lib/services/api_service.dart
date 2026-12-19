@@ -914,4 +914,31 @@ class TeacherApiService {
       );
     } catch (_) {}
   }
+
+  // Owner-Scoped Delete APIs
+  static Future<bool> _deleteEndpoint(String path) async {
+    try {
+      final res = await http.delete(Uri.parse('$baseUrl/$path'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> deleteBatch(int id) => _deleteEndpoint('teacher/batches/$id');
+  static Future<bool> deleteBatchFolder(int id) => _deleteEndpoint('teacher/batches/folders/$id');
+  static Future<bool> deleteBatchItem(int id) => _deleteEndpoint('teacher/batches/items/$id');
+  static Future<bool> deleteLiveSession(int id) => _deleteEndpoint('teacher/live-sessions/$id');
+  static Future<bool> deleteStudyMaterial(int id) => _deleteEndpoint('teacher/study-materials/$id');
+  static Future<bool> deleteMockTest(int id) => _deleteEndpoint('teacher/mock-tests/$id');
+  static Future<bool> deleteMockTestQuestion(int id) => _deleteEndpoint('teacher/mock-tests/questions/$id');
+
+  static String resolveFileUrl(String? rawUrl) {
+    final s = (rawUrl ?? '').trim();
+    if (s.isEmpty) return '';
+    if (s.startsWith('http://') || s.startsWith('https://')) return s;
+    final origin = baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+    return s.startsWith('/') ? '$origin$s' : '$origin/$s';
+  }
 }

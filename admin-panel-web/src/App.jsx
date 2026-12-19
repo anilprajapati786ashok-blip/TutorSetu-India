@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 const API_BASE = 'https://api.tutorsetuindia.online/api/admin';
 const AUTH_BASE = 'https://api.tutorsetuindia.online/api/auth';
 const ROOT_API = 'https://api.tutorsetuindia.online/api';
+const developerLinkedInUrl = '';
 
 const ROLE_TABS = {
   SuperAdmin: ['overview', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],
@@ -2151,6 +2152,26 @@ export default function App() {
             </div>
           </div>
         )}
+        <footer className="developer-footer">
+          <div className="developer-footer-title">
+            Developed by Anil Prajapati (
+            <a href="mailto:anilprajapati786ashok@gmail.com">anilprajapati786ashok@gmail.com</a>
+            {' • '}
+            <a href="tel:+917307173589">7307173589</a>
+            )
+          </div>
+          <div className="developer-footer-sub">
+            Mobile App &amp; Full-Stack Web Developer • Want an app or website? Contact me
+          </div>
+          <div className="developer-footer-links">
+            <a className="dev-pill" href="mailto:anilprajapati786ashok@gmail.com">Email</a>
+            <a className="dev-pill dev-pill-orange" href="tel:+917307173589">Call</a>
+            <a className="dev-pill dev-pill-green" href="https://wa.me/917307173589" target="_blank" rel="noreferrer">WhatsApp</a>
+            {developerLinkedInUrl && (
+              <a className="dev-pill" href={developerLinkedInUrl} target="_blank" rel="noreferrer">LinkedIn</a>
+            )}
+          </div>
+        </footer>
       </main>
     </div>
   );

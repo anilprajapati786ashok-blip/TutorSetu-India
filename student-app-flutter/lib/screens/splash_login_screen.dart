@@ -3,6 +3,7 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'student_home_screen.dart';
 import 'policy_pages_screen.dart';
+import '../widgets/developer_footer.dart';
 
 class SplashLoginScreen extends StatefulWidget {
   const SplashLoginScreen({super.key});
@@ -658,6 +659,7 @@ class _SplashLoginScreenState extends State<SplashLoginScreen> {
                               ),
                             ],
                           ),
+                          const DeveloperFooter(),
                         ],
                       ),
                     ),

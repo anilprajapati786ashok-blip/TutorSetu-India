@@ -98,73 +98,101 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
     String? screenshotName;
     bool uploading = false;
     bool submitting = false;
+    bool showStaticFallback = false;
 
     final adminUpi = (_adminPayInfo['paymentUpiId'] ?? 'punee98395@barodampay').toString();
     final adminPhone = (_adminPayInfo['paymentPhone'] ?? '9005719111').toString();
     final adminName = (_adminPayInfo['merchantName'] ?? 'MR PUNEET OJHA').toString();
     final adminQr = (_adminPayInfo['paymentQrUrl'] ?? '').toString();
     final adminMsg = (_adminPayInfo['paymentApprovalMessage'] ?? '').toString();
-    final upiDeepLink =
-        'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&am=${defaultAmount.toStringAsFixed(2)}&cu=INR';
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(modalTitle, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
-                  const SizedBox(height: 10),
-                  // Branded UPI QR Card
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.16)),
-                      boxShadow: TutorSetuTeacherTheme.softShadow,
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-                          color: TutorSetuTeacherTheme.navyBlue,
-                          child: const Text(
-                            'SCAN & PAY WITH ANY UPI APP',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.8),
+        builder: (ctx, setModalState) {
+          final currentAmt = (double.tryParse(amtCtrl.text.trim()) ?? defaultAmount);
+          final safeAmt = currentAmt > 0 ? currentAmt : defaultAmount;
+          final upiDeepLink =
+              'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&am=${safeAmt.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent(itemTitle)}';
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(modalTitle, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                    const SizedBox(height: 10),
+                    // Branded UPI QR Card
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.16)),
+                        boxShadow: TutorSetuTeacherTheme.softShadow,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                            color: TutorSetuTeacherTheme.navyBlue,
+                            child: const Text(
+                              'SCAN & PAY WITH ANY UPI APP',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 0.8),
+                            ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(color: Colors.grey.shade200),
+                          Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE8F5E9),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(color: TutorSetuTeacherTheme.successGreen.withValues(alpha: 0.35)),
+                                  ),
+                                  child: Text(
+                                    'Amount Auto-Filled: ₹${safeAmt.toStringAsFixed(2)}',
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: TutorSetuTeacherTheme.successGreen),
+                                  ),
                                 ),
-                                child: adminQr.isNotEmpty
-                                    ? Image.network(
-                                        adminQr,
-                                        height: 155,
-                                        width: 155,
-                                        fit: BoxFit.contain,
-                                        errorBuilder: (_, __, ___) => QrImageView(data: upiDeepLink, size: 155),
-                                      )
-                                    : QrImageView(data: upiDeepLink, size: 155),
-                              ),
-                              const SizedBox(height: 10),
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: Colors.grey.shade200),
+                                  ),
+                                  child: QrImageView(data: upiDeepLink, size: 165),
+                                ),
+                                if (adminQr.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  TextButton(
+                                    onPressed: () => setModalState(() => showStaticFallback = !showStaticFallback),
+                                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                                    child: Text(
+                                      showStaticFallback ? 'Hide static QR fallback' : 'Show static QR fallback',
+                                      style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted),
+                                    ),
+                                  ),
+                                  if (showStaticFallback)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Image.network(adminQr, height: 140, width: 140, fit: BoxFit.contain),
+                                      ),
+                                    ),
+                                ],
+                                const SizedBox(height: 8),
                               Text(adminName, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: TutorSetuTeacherTheme.navyBlue)),
                               const SizedBox(height: 6),
                               InkWell(
@@ -220,6 +248,7 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
                     controller: amtCtrl,
                     readOnly: !amountEditable,
                     keyboardType: TextInputType.number,
+                    onChanged: amountEditable ? (_) => setModalState(() {}) : null,
                     decoration: const InputDecoration(labelText: 'Amount Paid (₹)'),
                   ),
                   const SizedBox(height: 8),
@@ -278,7 +307,8 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
               ),
             ),
           ),
-        ),
+        );
+        },
       ),
     );
   }
@@ -391,9 +421,8 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      _udharBalance >= _udharLimit
-                          ? 'Limit reached! Pay your pending 10% commission to Admin to approve more students.'
-                          : 'When you approve a student payment, 10% commission is added to your Udhar Khata (₹2,000 limit).',
+                      'Remaining Limit: ₹${(_udharLimit - _udharBalance).clamp(0.0, _udharLimit).toStringAsFixed(0)} • '
+                      '${_udharBalance >= _udharLimit ? 'Limit reached! Pay Admin to approve more students.' : '10% commission is added per student approval (₹${_udharLimit.toStringAsFixed(0)} limit).'}',
                       style: const TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
                     ),
                     const SizedBox(height: 10),
@@ -401,7 +430,7 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
                       style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.navyBlue, foregroundColor: Colors.white),
                       onPressed: _showPayAdminKhataModal,
                       icon: const Icon(Icons.qr_code_scanner, size: 18),
-                      label: const Text('Pay Admin & Upload Screenshot'),
+                      label: const Text('Settle Udhar Khata (Pay Admin)'),
                     ),
                   ],
                 ),

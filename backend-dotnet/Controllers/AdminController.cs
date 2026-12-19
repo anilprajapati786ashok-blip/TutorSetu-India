@@ -939,92 +939,102 @@ public class AdminController : ControllerBase
         var proof = await _db.ManualPaymentProofs.FirstOrDefaultAsync(p => p.Id == id);
         if (proof == null) return NotFound(new { message = "Payment proof not found." });
 
+        if (!string.Equals(proof.Status, "Pending", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = $"This payment proof has already been {proof.Status}." });
+
         if (string.Equals(proof.PayeeType, "Teacher", StringComparison.OrdinalIgnoreCase))
             return BadRequest(new { message = "Student -> Teacher payments can only be approved/rejected by the Teacher." });
 
         var isApprove = string.Equals(dto.Decision, "Approve", StringComparison.OrdinalIgnoreCase)
             || string.Equals(dto.Decision, "Approved", StringComparison.OrdinalIgnoreCase);
 
-        proof.Status = isApprove ? "Approved" : "Rejected";
-        proof.ReviewNote = dto.ReviewNote;
-        proof.ReviewedAt = DateTime.UtcNow;
-
-        if (isApprove)
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            if (string.Equals(proof.PayeeType, "TeacherCommission", StringComparison.OrdinalIgnoreCase))
-            {
-                var teacherId = proof.PayeeTeacherId ?? proof.PayerUserId;
-                var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == teacherId);
-                if (tp != null)
-                {
-                    tp.UdharKhataBalance = Math.Max(0m, tp.UdharKhataBalance - proof.Amount);
-                }
+            await using var tx = await _db.Database.BeginTransactionAsync();
 
-                _db.PaymentTransactions.Add(new PaymentTransaction
-                {
-                    PayerUserId = proof.PayerUserId,
-                    PayeeTeacherId = teacherId,
-                    PaymentType = "UdharKhata",
-                    GrossAmount = proof.Amount,
-                    PlatformCommission = proof.Amount,
-                    NetTeacherAmount = 0m,
-                    GatewayReference = proof.TransactionRef ?? $"UPI_KHT_{proof.Id}",
-                    Status = "Paid"
-                });
-            }
-            else if (string.Equals(proof.PayeeType, "Admin", StringComparison.OrdinalIgnoreCase))
+            proof.Status = isApprove ? "Approved" : "Rejected";
+            proof.ReviewNote = dto.ReviewNote;
+            proof.ReviewedAt = DateTime.UtcNow;
+
+            if (isApprove)
             {
-                if (string.Equals(proof.ItemType, "TeacherPlan", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(proof.PayeeType, "TeacherCommission", StringComparison.OrdinalIgnoreCase))
                 {
-                    var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == proof.PayerUserId);
-                    if (tp != null) tp.SubscriptionTier = string.IsNullOrWhiteSpace(proof.ItemTitle) ? "Pro" : proof.ItemTitle;
-                }
-                else
-                {
-                    DateTime? expiresAt = DateTime.UtcNow.AddMonths(1);
-                    if (proof.ItemType == "AppPremium" && proof.ItemId.HasValue)
+                    var teacherId = proof.PayeeTeacherId ?? proof.PayerUserId;
+                    var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == teacherId);
+                    if (tp != null)
                     {
-                        var plan = await _db.StudentPremiumPlans.FirstOrDefaultAsync(p => p.Id == proof.ItemId.Value);
-                        if (plan != null) expiresAt = DateTime.UtcNow.AddMonths(plan.DurationMonths);
+                        tp.UdharKhataBalance = Math.Max(0m, tp.UdharKhataBalance - proof.Amount);
                     }
-                    _db.StudentSubscriptions.Add(new StudentSubscription
+
+                    _db.PaymentTransactions.Add(new PaymentTransaction
                     {
-                        StudentId = proof.PayerUserId,
-                        ItemType = proof.ItemType,
-                        ItemId = proof.ItemId ?? 0,
-                        TeacherId = proof.PayeeTeacherId,
-                        ItemTitle = proof.ItemTitle,
-                        AmountPaid = proof.Amount,
-                        PaymentReference = proof.TransactionRef ?? $"UPI_ADM_{proof.Id}",
-                        SubscribedAt = DateTime.UtcNow,
-                        ExpiresAt = expiresAt,
-                        IsActive = true
+                        PayerUserId = proof.PayerUserId,
+                        PayeeTeacherId = teacherId,
+                        PaymentType = "UdharKhata",
+                        GrossAmount = proof.Amount,
+                        PlatformCommission = proof.Amount,
+                        NetTeacherAmount = 0m,
+                        GatewayReference = proof.TransactionRef ?? $"UPI_KHT_{proof.Id}",
+                        Status = "Paid"
                     });
                 }
-
-                _db.PaymentTransactions.Add(new PaymentTransaction
+                else if (string.Equals(proof.PayeeType, "Admin", StringComparison.OrdinalIgnoreCase))
                 {
-                    PayerUserId = proof.PayerUserId,
-                    PayeeTeacherId = proof.PayeeTeacherId,
-                    PaymentType = proof.ItemType,
-                    GrossAmount = proof.Amount,
-                    PlatformCommission = proof.Amount,
-                    NetTeacherAmount = 0m,
-                    GatewayReference = proof.TransactionRef ?? $"UPI_ADM_{proof.Id}",
-                    Status = "Paid"
-                });
-            }
-        }
+                    if (string.Equals(proof.ItemType, "TeacherPlan", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == proof.PayerUserId);
+                        if (tp != null) tp.SubscriptionTier = string.IsNullOrWhiteSpace(proof.ItemTitle) ? "Pro" : proof.ItemTitle;
+                    }
+                    else
+                    {
+                        DateTime? expiresAt = DateTime.UtcNow.AddMonths(1);
+                        if (proof.ItemType == "AppPremium" && proof.ItemId.HasValue)
+                        {
+                            var plan = await _db.StudentPremiumPlans.FirstOrDefaultAsync(p => p.Id == proof.ItemId.Value);
+                            if (plan != null) expiresAt = DateTime.UtcNow.AddMonths(plan.DurationMonths);
+                        }
+                        _db.StudentSubscriptions.Add(new StudentSubscription
+                        {
+                            StudentId = proof.PayerUserId,
+                            ItemType = proof.ItemType,
+                            ItemId = proof.ItemId ?? 0,
+                            TeacherId = proof.PayeeTeacherId,
+                            ItemTitle = proof.ItemTitle,
+                            AmountPaid = proof.Amount,
+                            PaymentReference = proof.TransactionRef ?? $"UPI_ADM_{proof.Id}",
+                            SubscribedAt = DateTime.UtcNow,
+                            ExpiresAt = expiresAt,
+                            IsActive = true
+                        });
+                    }
 
-        _db.AuditLogs.Add(new AuditLog
-        {
-            ActorAdminId = CurrentAdminId,
-            ActionType = $"PAYMENT_PROOF_{proof.Status.ToUpper()}",
-            TargetEntity = "manual_payment_proofs",
-            TargetId = proof.Id,
-            DetailsJson = JsonSerializer.Serialize(new { proof.PayeeType, proof.ItemType, proof.Amount, dto.ReviewNote })
+                    _db.PaymentTransactions.Add(new PaymentTransaction
+                    {
+                        PayerUserId = proof.PayerUserId,
+                        PayeeTeacherId = proof.PayeeTeacherId,
+                        PaymentType = proof.ItemType,
+                        GrossAmount = proof.Amount,
+                        PlatformCommission = proof.Amount,
+                        NetTeacherAmount = 0m,
+                        GatewayReference = proof.TransactionRef ?? $"UPI_ADM_{proof.Id}",
+                        Status = "Paid"
+                    });
+                }
+            }
+
+            _db.AuditLogs.Add(new AuditLog
+            {
+                ActorAdminId = CurrentAdminId,
+                ActionType = $"PAYMENT_PROOF_{proof.Status.ToUpper()}",
+                TargetEntity = "manual_payment_proofs",
+                TargetId = proof.Id,
+                DetailsJson = JsonSerializer.Serialize(new { proof.PayeeType, proof.ItemType, proof.Amount, dto.ReviewNote })
+            });
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
         });
-        await _db.SaveChangesAsync();
         return Ok(new { message = $"Payment proof #{proof.Id} marked as {proof.Status}.", proof });
     }
 }

@@ -13,6 +13,7 @@ import 'teacher_chat_screen.dart';
 import 'teacher_policy_pages_screen.dart';
 import 'teacher_profile_screen.dart';
 import 'teacher_content_studio_screen.dart';
+import '../widgets/developer_footer.dart';
 
 class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
@@ -392,6 +393,7 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
                 ),
               ),
             ),
+            const DeveloperFooter(),
           ],
         ),
       ),

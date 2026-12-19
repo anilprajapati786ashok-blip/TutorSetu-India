@@ -95,6 +95,7 @@ public class BatchesLiveController : ControllerBase
         var folders = await _db.BatchSubjectFolders.Where(f => batchIds.Contains(f.BatchId)).OrderBy(f => f.SortOrder).ToListAsync();
         var folderIds = folders.Select(f => f.Id).ToList();
         var items = await _db.BatchPlaylistItems.Where(p => folderIds.Contains(p.FolderId)).ToListAsync();
+        var sessions = await _db.BatchLiveSessions.Where(s => batchIds.Contains(s.BatchId)).OrderByDescending(s => s.ScheduledAt).ToListAsync();
 
         var result = batches.Select(b => new
         {
@@ -110,6 +111,7 @@ public class BatchesLiveController : ControllerBase
             b.CategoryName,
             b.SubCategoryName,
             enrolledCount = _db.BatchEnrollments.Count(e => e.BatchId == b.Id),
+            sessions = sessions.Where(s => s.BatchId == b.Id),
             folders = folders.Where(f => f.BatchId == b.Id).Select(f => new
             {
                 f.Id,
@@ -188,6 +190,7 @@ public class BatchesLiveController : ControllerBase
             MeetingPlatform = string.IsNullOrWhiteSpace(dto.MeetingPlatform) ? "InAppClassroom" : dto.MeetingPlatform,
             ZoomMeetingUrl = dto.ZoomMeetingUrl,
             ZoomPasscode = dto.ZoomPasscode,
+            ThumbnailUrl = dto.ThumbnailUrl,
             IsLiveNow = dto.IsLiveNow
         };
         _db.BatchLiveSessions.Add(session);

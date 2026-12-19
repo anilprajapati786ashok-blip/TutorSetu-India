@@ -174,58 +174,76 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
   Widget _buildWhiteboard() {
     return Column(
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Row(
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          color: const Color(0xFFF4F7FC),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              _toolBtn(_BoardTool.pen, Icons.edit, 'Pen'),
-              _toolBtn(_BoardTool.eraser, Icons.auto_fix_normal, 'Eraser'),
-              _toolBtn(_BoardTool.line, Icons.show_chart, 'Line'),
-              _toolBtn(_BoardTool.rect, Icons.crop_square, 'Rect'),
-              _toolBtn(_BoardTool.circle, Icons.circle_outlined, 'Circle'),
-              _toolBtn(_BoardTool.text, Icons.text_fields, 'Text'),
-              const VerticalDivider(),
-              ...[
-                TutorSetuTeacherTheme.navyBlue,
-                TutorSetuTeacherTheme.saffronOrange,
-                Colors.red,
-                TutorSetuTeacherTheme.successGreen,
-                Colors.black,
-              ].map((c) => GestureDetector(
-                    onTap: () => setState(() => _color = c),
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 4),
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: c,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: _color == c ? Colors.amber : Colors.grey.shade300, width: _color == c ? 2.5 : 1),
-                      ),
-                    ),
-                  )),
-              IconButton(
-                icon: const Icon(Icons.undo, size: 20),
-                tooltip: 'Undo',
-                onPressed: _actions.isEmpty
-                    ? null
-                    : () => setState(() => _redoStack.add(_actions.removeLast())),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                alignment: WrapAlignment.center,
+                children: [
+                  _toolBtn(_BoardTool.pen, Icons.edit, 'Pen'),
+                  _toolBtn(_BoardTool.eraser, Icons.auto_fix_normal, 'Eraser'),
+                  _toolBtn(_BoardTool.line, Icons.show_chart, 'Line'),
+                  _toolBtn(_BoardTool.rect, Icons.crop_square, 'Rect'),
+                  _toolBtn(_BoardTool.circle, Icons.circle_outlined, 'Circle'),
+                  _toolBtn(_BoardTool.text, Icons.text_fields, 'Text'),
+                ],
               ),
-              IconButton(
-                icon: const Icon(Icons.redo, size: 20),
-                tooltip: 'Redo',
-                onPressed: _redoStack.isEmpty
-                    ? null
-                    : () => setState(() => _actions.add(_redoStack.removeLast())),
-              ),
-              IconButton(
-                icon: const Icon(Icons.delete_outline, size: 20, color: Colors.red),
-                tooltip: 'Clear',
-                onPressed: () => setState(() {
-                  _actions.clear();
-                  _redoStack.clear();
-                }),
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ...[
+                    TutorSetuTeacherTheme.navyBlue,
+                    TutorSetuTeacherTheme.saffronOrange,
+                    Colors.red,
+                    TutorSetuTeacherTheme.successGreen,
+                    Colors.black,
+                  ].map((c) => GestureDetector(
+                        onTap: () => setState(() => _color = c),
+                        child: Container(
+                          margin: const EdgeInsets.symmetric(horizontal: 4),
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: c,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: _color == c ? Colors.amber : Colors.grey.shade300, width: _color == c ? 2.5 : 1),
+                          ),
+                        ),
+                      )),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.undo, size: 20),
+                    tooltip: 'Undo',
+                    onPressed: _actions.isEmpty
+                        ? null
+                        : () => setState(() => _redoStack.add(_actions.removeLast())),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.redo, size: 20),
+                    tooltip: 'Redo',
+                    onPressed: _redoStack.isEmpty
+                        ? null
+                        : () => setState(() => _actions.add(_redoStack.removeLast())),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.delete_outline, size: 20, color: Colors.red),
+                    tooltip: 'Clear',
+                    onPressed: () => setState(() {
+                      _actions.clear();
+                      _redoStack.clear();
+                    }),
+                  ),
+                ],
               ),
             ],
           ),
@@ -429,33 +447,46 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
       appBar: AppBar(
         backgroundColor: TutorSetuTeacherTheme.navyBlue,
         foregroundColor: Colors.white,
+        titleSpacing: 6,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.classTitle, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
-            Text('${widget.subject} • LIVE ${_formatTimer(_elapsedSec)}', style: const TextStyle(fontSize: 11, color: Colors.white70)),
+            Text(widget.classTitle, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(4)),
+                  child: Text('LIVE ${_formatTimer(_elapsedSec)}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white)),
+                ),
+                const SizedBox(width: 6),
+                Flexible(child: Text(widget.subject, style: const TextStyle(fontSize: 11, color: Colors.white70), overflow: TextOverflow.ellipsis)),
+              ],
+            ),
           ],
         ),
         actions: [
-          TextButton.icon(
+          IconButton(
+            tooltip: _showVideoView ? 'Notepad' : 'Video / Zoom',
             onPressed: () {
               if (widget.zoomPasscode.isNotEmpty) {
                 Clipboard.setData(ClipboardData(text: widget.zoomPasscode));
               }
               setState(() => _showVideoView = !_showVideoView);
             },
-            icon: Icon(_showVideoView ? Icons.edit_note : Icons.videocam, color: Colors.white, size: 18),
-            label: Text(_showVideoView ? 'Notepad' : 'Video/Zoom', style: const TextStyle(color: Colors.white, fontSize: 12)),
+            icon: Icon(_showVideoView ? Icons.edit_note : Icons.videocam, color: Colors.white, size: 22),
           ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
               onPressed: () async {
                 await TeacherApiService.toggleBatchLive(widget.sessionId, false);
                 if (context.mounted) Navigator.pop(context);
               },
-              child: const Text('End Class', style: TextStyle(fontSize: 12)),
+              child: const Text('End', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             ),
           ),
         ],

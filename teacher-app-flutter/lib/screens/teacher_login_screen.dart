@@ -3,6 +3,7 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'teacher_dashboard_screen.dart';
 import 'teacher_policy_pages_screen.dart';
+import '../widgets/developer_footer.dart';
 
 class TeacherLoginScreen extends StatefulWidget {
   const TeacherLoginScreen({super.key});
@@ -393,6 +394,7 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                         onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherPolicyPagesScreen())),
                         child: const Text('Educator Terms, Privacy & Payout Policy', style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted)),
                       ),
+                      const DeveloperFooter(),
                     ],
                   ),
                 ),

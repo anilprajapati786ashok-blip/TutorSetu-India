@@ -8,6 +8,7 @@ import 'teacher_policy_pages_screen.dart';
 import 'manage_batches_live_screen.dart';
 import 'teacher_content_studio_screen.dart';
 import 'lead_inbox_screen.dart';
+import '../widgets/developer_footer.dart';
 
 class TeacherProfileScreen extends StatefulWidget {
   const TeacherProfileScreen({super.key});
@@ -661,6 +662,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
                       icon: const Icon(Icons.policy_outlined),
                       label: const Text('View Terms, Privacy & Safety Policies'),
                     ),
+                    const DeveloperFooter(),
                   ],
                 ),
                   ),

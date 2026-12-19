@@ -29,6 +29,7 @@ Future<bool> showUpiPaymentSheet(
   String? screenshotName;
   bool uploading = false;
   bool submitting = false;
+  bool showStaticFallback = false;
 
   final upiId = (info['paymentUpiId'] ?? 'punee98395@barodampay').toString();
   final merchantName = (info['merchantName'] ?? 'MR PUNEET OJHA').toString();
@@ -65,7 +66,7 @@ Future<bool> showUpiPaymentSheet(
                 Builder(
                   builder: (_) {
                     final upiDeepLink =
-                        'upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(merchantName)}&am=${amount.toStringAsFixed(2)}&cu=INR';
+                        'upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(merchantName)}&am=${amount.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent(itemTitle)}';
                     return Container(
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -91,23 +92,47 @@ Future<bool> showUpiPaymentSheet(
                             child: Column(
                               children: [
                                 Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFE8F5E9),
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(color: TutorSetuTheme.successGreen.withValues(alpha: 0.35)),
+                                  ),
+                                  child: Text(
+                                    'Amount Auto-Filled: ₹${amount.toStringAsFixed(2)}',
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: TutorSetuTheme.successGreen),
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Container(
                                   padding: const EdgeInsets.all(10),
                                   decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(14),
                                     border: Border.all(color: Colors.grey.shade200),
                                   ),
-                                  child: qrUrl.isNotEmpty
-                                      ? Image.network(
-                                          qrUrl,
-                                          height: 160,
-                                          width: 160,
-                                          fit: BoxFit.contain,
-                                          errorBuilder: (_, __, ___) => QrImageView(data: upiDeepLink, size: 160),
-                                        )
-                                      : QrImageView(data: upiDeepLink, size: 160),
+                                  child: QrImageView(data: upiDeepLink, size: 170),
                                 ),
-                                const SizedBox(height: 10),
+                                if (qrUrl.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
+                                  TextButton(
+                                    onPressed: () => setModalState(() => showStaticFallback = !showStaticFallback),
+                                    style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                                    child: Text(
+                                      showStaticFallback ? 'Hide static QR fallback' : 'Show static QR fallback',
+                                      style: const TextStyle(fontSize: 11.5, color: TutorSetuTheme.textMuted),
+                                    ),
+                                  ),
+                                  if (showStaticFallback)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Image.network(qrUrl, height: 140, width: 140, fit: BoxFit.contain),
+                                      ),
+                                    ),
+                                ],
+                                const SizedBox(height: 8),
                                 InkWell(
                                   onTap: () {
                                     Clipboard.setData(ClipboardData(text: upiId));

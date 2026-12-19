@@ -148,35 +148,85 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
   }
 
   Widget _buildWhiteboard() {
-    return Container(
-      margin: const EdgeInsets.all(8),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: TutorSetuTheme.navyBlue.withValues(alpha: 0.15)),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: GestureDetector(
-          onPanStart: (d) => setState(() {
-            _activeAction = _BoardAction(tool: _tool, color: _color, strokeWidth: 3.0, points: [d.localPosition]);
-          }),
-          onPanUpdate: (d) {
-            if (_activeAction != null) setState(() => _activeAction!.points.add(d.localPosition));
-          },
-          onPanEnd: (_) {
-            if (_activeAction == null) return;
-            setState(() {
-              _actions.add(_activeAction!);
-              _activeAction = null;
-            });
-          },
-          child: CustomPaint(
-            painter: _WhiteboardPainter(_actions, _activeAction),
-            size: Size.infinite,
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          color: const Color(0xFFF4F7FC),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ChoiceChip(
+                label: const Text('Pen', style: TextStyle(fontSize: 11.5)),
+                selected: _tool == _BoardTool.pen,
+                onSelected: (_) => setState(() => _tool = _BoardTool.pen),
+              ),
+              const SizedBox(width: 6),
+              ChoiceChip(
+                label: const Text('Eraser', style: TextStyle(fontSize: 11.5)),
+                selected: _tool == _BoardTool.eraser,
+                onSelected: (_) => setState(() => _tool = _BoardTool.eraser),
+              ),
+              const SizedBox(width: 8),
+              ...[TutorSetuTheme.navyBlue, TutorSetuTheme.saffronOrange, Colors.red, Colors.black].map((c) => GestureDetector(
+                    onTap: () => setState(() {
+                      _color = c;
+                      _tool = _BoardTool.pen;
+                    }),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: _color == c ? Colors.amber : Colors.grey.shade300, width: _color == c ? 2.5 : 1),
+                      ),
+                    ),
+                  )),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.delete_outline, size: 19, color: Colors.red),
+                tooltip: 'Clear Scratchpad',
+                onPressed: () => setState(() => _actions.clear()),
+              ),
+            ],
           ),
         ),
-      ),
+        Expanded(
+          child: Container(
+            margin: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: TutorSetuTheme.navyBlue.withValues(alpha: 0.15)),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: GestureDetector(
+                onPanStart: (d) => setState(() {
+                  _activeAction = _BoardAction(tool: _tool, color: _color, strokeWidth: 3.0, points: [d.localPosition]);
+                }),
+                onPanUpdate: (d) {
+                  if (_activeAction != null) setState(() => _activeAction!.points.add(d.localPosition));
+                },
+                onPanEnd: (_) {
+                  if (_activeAction == null) return;
+                  setState(() {
+                    _actions.add(_activeAction!);
+                    _activeAction = null;
+                  });
+                },
+                child: CustomPaint(
+                  painter: _WhiteboardPainter(_actions, _activeAction),
+                  size: Size.infinite,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -381,30 +431,43 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
       appBar: AppBar(
         backgroundColor: TutorSetuTheme.navyBlue,
         foregroundColor: Colors.white,
+        titleSpacing: 6,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.classTitle, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
-            Text('${widget.subject} • LIVE ${_formatTimer(_elapsedSec)}', style: const TextStyle(fontSize: 11, color: Colors.white70)),
+            Text(widget.classTitle, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 2),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(4)),
+                  child: Text('LIVE ${_formatTimer(_elapsedSec)}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white)),
+                ),
+                const SizedBox(width: 6),
+                Flexible(child: Text(widget.subject, style: const TextStyle(fontSize: 11, color: Colors.white70), overflow: TextOverflow.ellipsis)),
+              ],
+            ),
           ],
         ),
         actions: [
-          TextButton.icon(
+          IconButton(
+            tooltip: _showVideoView ? 'Scratchpad' : 'Video / Zoom',
             onPressed: () {
               if (widget.zoomPasscode.isNotEmpty) {
                 Clipboard.setData(ClipboardData(text: widget.zoomPasscode));
               }
               setState(() => _showVideoView = !_showVideoView);
             },
-            icon: Icon(_showVideoView ? Icons.edit_note : Icons.videocam, color: Colors.white, size: 18),
-            label: Text(_showVideoView ? 'Scratchpad' : 'Video/Zoom', style: const TextStyle(color: Colors.white, fontSize: 12)),
+            icon: Icon(_showVideoView ? Icons.edit_note : Icons.videocam, color: Colors.white, size: 22),
           ),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
               onPressed: () => Navigator.pop(context),
-              child: const Text('Leave Class', style: TextStyle(fontSize: 12)),
+              child: const Text('Leave', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             ),
           ),
         ],

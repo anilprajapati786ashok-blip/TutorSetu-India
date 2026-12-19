@@ -12,6 +12,7 @@ import 'nearby_tutors_map_screen.dart';
 import 'class_calendar_screen.dart';
 import 'policy_pages_screen.dart';
 import 'student_profile_screen.dart';
+import '../widgets/developer_footer.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({super.key});
@@ -624,6 +625,7 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                       return Column(children: rows);
                     },
                   ),
+                const DeveloperFooter(),
               ],
             ),
           ),

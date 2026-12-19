@@ -230,6 +230,7 @@ public class BatchLiveSession
     [Column("meeting_platform")] public string MeetingPlatform { get; set; } = "InAppClassroom";
     [Column("zoom_meeting_url")] public string? ZoomMeetingUrl { get; set; }
     [Column("zoom_passcode")] public string? ZoomPasscode { get; set; }
+    [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

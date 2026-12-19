@@ -27,8 +27,10 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
   List<dynamic> _questions = [];
   int _currentIndex = 0;
   final Map<String, String> _selectedAnswers = {};
+  final Set<String> _markedForReview = {};
+  final Set<String> _visited = {};
   Timer? _timer;
-  int _secondsRemaining = 1800; // 30 min default
+  int _secondsRemaining = 1800;
   bool _isSubmitted = false;
   Map<String, dynamic>? _result;
   String _testPdfUrl = '';
@@ -36,7 +38,7 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
   @override
   void initState() {
     super.initState();
-    _secondsRemaining = widget.durationMinutes * 60;
+    _secondsRemaining = (widget.durationMinutes > 0 ? widget.durationMinutes : 30) * 60;
     _fetchQuestions();
   }
 
@@ -47,15 +49,18 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
   }
 
   void _startTimer() {
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (_secondsRemaining > 0) {
         if (mounted) setState(() => _secondsRemaining--);
       } else {
         _timer?.cancel();
-        if (!_isSubmitted) _submitQuiz();
+        if (!_isSubmitted && _questions.isNotEmpty) _submitQuiz();
       }
     });
   }
+
+  String _qIdOf(dynamic q, int index) => (q['Id'] ?? q['id'] ?? '${index + 1}').toString();
 
   Future<void> _fetchQuestions() async {
     try {
@@ -63,16 +68,21 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
       final qList = data['questions'] as List<dynamic>? ?? [];
       final testMap = (data['test'] as Map?) ?? {};
       final pdfUrl = (testMap['testPdfUrl'] ?? testMap['TestPdfUrl'] ?? '').toString();
-      setState(() {
-        _questions = qList;
-        _testPdfUrl = pdfUrl;
-        _isLoading = false;
-      });
-      if (qList.isNotEmpty) {
-        _startTimer();
+      if (mounted) {
+        setState(() {
+          _questions = qList;
+          _testPdfUrl = pdfUrl;
+          if (qList.isNotEmpty) {
+            _visited.add(_qIdOf(qList.first, 0));
+          }
+          _isLoading = false;
+        });
+        if (qList.isNotEmpty || pdfUrl.isNotEmpty) {
+          _startTimer();
+        }
       }
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -81,17 +91,130 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
     setState(() => _isLoading = true);
     try {
       final res = await ApiService.submitMockTest(widget.testId, _selectedAnswers);
-      setState(() {
-        _result = res;
-        _isSubmitted = true;
-        _isLoading = false;
-      });
-    } catch (e) {
-      setState(() => _isLoading = false);
       if (mounted) {
+        setState(() {
+          _result = res;
+          _isSubmitted = true;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Submission error: $e')));
       }
     }
+  }
+
+  void _confirmSubmit() {
+    final answeredCount = _selectedAnswers.length;
+    final reviewCount = _markedForReview.length;
+    final unattempted = _questions.length - answeredCount;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Submit Mock Test?', style: TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue)),
+        content: Text(
+          'Answered: $answeredCount\nMarked for Review: $reviewCount\nNot Answered: $unattempted\n\nAre you sure you want to submit?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Continue Test')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTheme.successGreen, foregroundColor: Colors.white),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _submitQuiz();
+            },
+            child: const Text('Submit Now'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _goToQuestion(int index) {
+    if (index < 0 || index >= _questions.length) return;
+    setState(() {
+      _currentIndex = index;
+      _visited.add(_qIdOf(_questions[index], index));
+    });
+  }
+
+  Color _paletteColor(int index) {
+    final qId = _qIdOf(_questions[index], index);
+    if (_markedForReview.contains(qId)) return const Color(0xFF7C3AED);
+    if (_selectedAnswers.containsKey(qId)) return TutorSetuTheme.successGreen;
+    if (_visited.contains(qId)) return TutorSetuTheme.saffronOrange;
+    return Colors.grey.shade400;
+  }
+
+  void _openPaletteSheet() {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Question Palette', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue)),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    _legendChip('Answered', TutorSetuTheme.successGreen),
+                    _legendChip('Marked for Review', const Color(0xFF7C3AED)),
+                    _legendChip('Not Answered', TutorSetuTheme.saffronOrange),
+                    _legendChip('Not Visited', Colors.grey.shade400),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: List.generate(_questions.length, (i) {
+                    final bg = _paletteColor(i);
+                    final isCurr = i == _currentIndex;
+                    return InkWell(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _goToQuestion(i);
+                      },
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: bg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: isCurr ? Border.all(color: TutorSetuTheme.navyBlue, width: 2.5) : null,
+                        ),
+                        child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+                      ),
+                    );
+                  }),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _legendChip(String label, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(width: 12, height: 12, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
+        const SizedBox(width: 5),
+        Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+      ],
+    );
   }
 
   String _formatTime(int sec) {
@@ -111,50 +234,108 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
 
     if (_isSubmitted && _result != null) {
       final score = _result!['scoreObtained'] ?? 0;
-      final total = _result!['totalMarks'] ?? 0;
-      final correct = _result!['correctAnswers'] ?? 0;
-      final wrong = _result!['wrongAnswers'] ?? 0;
+      final total = _result!['totalMarks'] ?? _questions.length;
+      final correct = ((_result!['correctAnswers'] ?? 0) as num).toInt();
+      final wrong = ((_result!['wrongAnswers'] ?? 0) as num).toInt();
+      final skipped = (_questions.length - correct - wrong).clamp(0, _questions.length);
+      final attempted = correct + wrong;
+      final accuracy = attempted > 0 ? ((correct / attempted) * 100).toStringAsFixed(1) : '0.0';
       final pct = _result!['percentage'] ?? 0;
 
       return Scaffold(
-        appBar: AppBar(title: const Text('Quiz Results & Analytics')),
-        body: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: const BoxDecoration(color: TutorSetuTheme.orangeLight, shape: BoxShape.circle),
-                child: const Icon(Icons.emoji_events, size: 64, color: TutorSetuTheme.saffronOrange),
+        appBar: AppBar(title: const Text('Test Scorecard & Solutions')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Card(
+              color: TutorSetuTheme.navyBlue,
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    const Icon(Icons.emoji_events, size: 48, color: TutorSetuTheme.saffronOrange),
+                    const SizedBox(height: 10),
+                    Text(widget.title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 6),
+                    Text('Score: $score / $total ($pct%)', style: const TextStyle(color: TutorSetuTheme.saffronOrange, fontSize: 20, fontWeight: FontWeight.w900)),
+                    const SizedBox(height: 4),
+                    Text('Accuracy: $accuracy% • +${(score as num) * 5} Streak Pts', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                  ],
+                ),
               ),
-              const SizedBox(height: 18),
-              const Text('Weekly Mock Test Completed!', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: TutorSetuTheme.navyBlue)),
-              const SizedBox(height: 8),
-              Text('Your Score: $score / $total ($pct%)', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: TutorSetuTheme.saffronOrange)),
-              const SizedBox(height: 24),
-              Card(
+            ),
+            const SizedBox(height: 12),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    _statCol(Icons.check_circle, '$correct', 'Correct', TutorSetuTheme.successGreen),
+                    _statCol(Icons.cancel, '$wrong', 'Wrong', Colors.red),
+                    _statCol(Icons.remove_circle_outline, '$skipped', 'Skipped', Colors.orange),
+                    _statCol(Icons.track_changes, '$accuracy%', 'Accuracy', TutorSetuTheme.navyBlue),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text('Question-wise Answer Review', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue)),
+            const SizedBox(height: 8),
+            ...List.generate(_questions.length, (i) {
+              final q = _questions[i];
+              final qId = _qIdOf(q, i);
+              final chosen = _selectedAnswers[qId];
+              final correctOpt = (q['correctOption'] ?? q['CorrectOption'] ?? '').toString().toUpperCase();
+              final isRight = chosen != null && chosen == correctOpt;
+              final explanation = (q['explanation'] ?? q['Explanation'] ?? '').toString();
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Column(children: [const Icon(Icons.check_circle, color: TutorSetuTheme.successGreen), const SizedBox(height: 4), Text('$correct Correct', style: const TextStyle(fontWeight: FontWeight.bold))]),
-                      Column(children: [const Icon(Icons.cancel, color: Colors.red), const SizedBox(height: 4), Text('$wrong Wrong', style: const TextStyle(fontWeight: FontWeight.bold))]),
-                      Column(children: [const Icon(Icons.stars, color: Colors.amber), const SizedBox(height: 4), Text('+${(score as num) * 5} Streak Pts', style: const TextStyle(fontWeight: FontWeight.bold))]),
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 12,
+                            backgroundColor: chosen == null
+                                ? Colors.orange
+                                : (isRight ? TutorSetuTheme.successGreen : Colors.red),
+                            child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            chosen == null ? 'Skipped' : (isRight ? 'Correct' : 'Wrong'),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12.5,
+                              color: chosen == null ? Colors.orange : (isRight ? TutorSetuTheme.successGreen : Colors.red),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text((q['questionText'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                      const SizedBox(height: 6),
+                      Text('Your Answer: ${chosen ?? 'Not Attempted'}   •   Correct Answer: $correctOpt', style: const TextStyle(fontSize: 12.5, color: TutorSetuTheme.navyBlue, fontWeight: FontWeight.w600)),
+                      if (explanation.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text('Explanation: $explanation', style: const TextStyle(fontSize: 12, color: TutorSetuTheme.textMuted)),
+                      ],
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                icon: const Icon(Icons.arrow_back),
-                label: const Text('Back to Learning Hub'),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
-          ),
+              );
+            }),
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Back to Learning Hub'),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ],
         ),
       );
     }
@@ -163,7 +344,23 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
       final resolvedPdf = ApiService.resolveMediaUrl(_testPdfUrl);
       if (resolvedPdf.isNotEmpty) {
         return Scaffold(
-          appBar: AppBar(title: Text(widget.title)),
+          appBar: AppBar(
+            title: Text(widget.title, overflow: TextOverflow.ellipsis),
+            actions: [
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10)),
+                child: Row(
+                  children: [
+                    const Icon(Icons.timer_outlined, size: 16, color: Colors.white),
+                    const SizedBox(width: 4),
+                    Text(_formatTime(_secondsRemaining), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                  ],
+                ),
+              ),
+            ],
+          ),
           body: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -189,7 +386,7 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
                         ),
                         const SizedBox(height: 8),
                         const Text(
-                          'This test uses an uploaded Question Paper PDF. View or download the paper below.',
+                          'Solve this Question Paper PDF within the countdown timer above. You can view it inline or download it.',
                           style: TextStyle(fontSize: 13, color: TutorSetuTheme.textMuted),
                         ),
                         const SizedBox(height: 12),
@@ -207,7 +404,7 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: SizedBox(
-                      height: 520,
+                      height: 540,
                       child: WebIframeBox(embedUrl: resolvedPdf, aspectRatio: 4 / 3),
                     ),
                   ),
@@ -233,96 +430,170 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
     }
 
     final q = _questions[_currentIndex];
-    final qId = q['Id']?.toString() ?? q['id']?.toString() ?? '1';
+    final qId = _qIdOf(q, _currentIndex);
     final currentChoice = _selectedAnswers[qId];
+    final isMarked = _markedForReview.contains(qId);
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        titleSpacing: 8,
+        title: Text(widget.title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
         actions: [
           Container(
-            margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10)),
+            margin: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(8)),
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.timer_outlined, size: 16, color: Colors.white),
+                const Icon(Icons.timer_outlined, size: 15, color: Colors.white),
                 const SizedBox(width: 4),
-                Text(_formatTime(_secondsRemaining), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
+                Text(_formatTime(_secondsRemaining), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: Colors.white)),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.grid_view_rounded),
+            tooltip: 'Question Palette',
+            onPressed: _openPaletteSheet,
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton(
+              style: TextButton.styleFrom(backgroundColor: TutorSetuTheme.successGreen, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)),
+              onPressed: _confirmSubmit,
+              child: const Text('Submit', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 6)]),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton(
+                onPressed: _currentIndex > 0 ? () => _goToQuestion(_currentIndex - 1) : null,
+                child: const Text('Previous', style: TextStyle(fontSize: 12)),
+              ),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: isMarked ? Colors.white : const Color(0xFF7C3AED),
+                  backgroundColor: isMarked ? const Color(0xFF7C3AED) : null,
+                  side: const BorderSide(color: Color(0xFF7C3AED)),
+                ),
+                onPressed: () {
+                  setState(() {
+                    if (isMarked) {
+                      _markedForReview.remove(qId);
+                    } else {
+                      _markedForReview.add(qId);
+                    }
+                  });
+                },
+                child: Text(isMarked ? 'Marked' : 'Mark Review', style: const TextStyle(fontSize: 12)),
+              ),
+              TextButton(
+                onPressed: currentChoice == null
+                    ? null
+                    : () => setState(() => _selectedAnswers.remove(qId)),
+                child: const Text('Clear', style: TextStyle(fontSize: 12, color: Colors.red)),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _currentIndex < _questions.length - 1 ? TutorSetuTheme.navyBlue : TutorSetuTheme.successGreen,
+                ),
+                onPressed: () {
+                  if (_currentIndex < _questions.length - 1) {
+                    _goToQuestion(_currentIndex + 1);
+                  } else {
+                    _confirmSubmit();
+                  }
+                },
+                child: Text(_currentIndex < _questions.length - 1 ? 'Save & Next' : 'Finish', style: const TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ),
+      ),
+      body: Column(
+        children: [
+          // Horizontal Question Palette Strip
+          Container(
+            height: 46,
+            color: const Color(0xFFF4F7FC),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _questions.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              itemBuilder: (_, i) {
+                final bg = _paletteColor(i);
+                final isCurr = i == _currentIndex;
+                return InkWell(
+                  onTap: () => _goToQuestion(i),
+                  child: Container(
+                    width: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(8),
+                      border: isCurr ? Border.all(color: TutorSetuTheme.navyBlue, width: 2.2) : null,
+                    ),
+                    child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                  ),
+                );
+              },
+            ),
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Question ${_currentIndex + 1} of ${_questions.length}', style: const TextStyle(fontWeight: FontWeight.bold, color: TutorSetuTheme.saffronOrange)),
+                            Text('${q['marks'] ?? 1.0} Mark', style: const TextStyle(color: TutorSetuTheme.textMuted, fontSize: 12)),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(q['questionText'] ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: TutorSetuTheme.navyBlue)),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _optionTile('A', q['optionA'] ?? '', qId, currentChoice),
+                _optionTile('B', q['optionB'] ?? '', qId, currentChoice),
+                _optionTile('C', q['optionC'] ?? '', qId, currentChoice),
+                _optionTile('D', q['optionD'] ?? '', qId, currentChoice),
               ],
             ),
           ),
         ],
       ),
-      bottomNavigationBar: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 6)]),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            if (_currentIndex > 0)
-              OutlinedButton(onPressed: () => setState(() => _currentIndex--), child: const Text('Previous'))
-            else
-              const SizedBox(width: 80),
-            Text('Q ${_currentIndex + 1} of ${_questions.length}', style: const TextStyle(fontWeight: FontWeight.bold)),
-            if (_currentIndex < _questions.length - 1)
-              ElevatedButton(onPressed: () => setState(() => _currentIndex++), child: const Text('Next'))
-            else
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTheme.successGreen),
-                onPressed: () {
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => AlertDialog(
-                      title: const Text('Submit Test?'),
-                      content: Text('You have answered ${_selectedAnswers.length} of ${_questions.length} questions.'),
-                      actions: [
-                        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Review')),
-                        ElevatedButton(
-                          onPressed: () {
-                            Navigator.pop(ctx);
-                            _submitQuiz();
-                          },
-                          child: const Text('Submit Now'),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-                child: const Text('Submit Test'),
-              ),
-          ],
-        ),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Question ${_currentIndex + 1}', style: const TextStyle(fontWeight: FontWeight.bold, color: TutorSetuTheme.saffronOrange)),
-                      Text('${q['marks'] ?? 1.0} Mark', style: const TextStyle(color: TutorSetuTheme.textMuted, fontSize: 12)),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(q['questionText'] ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: TutorSetuTheme.navyBlue)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          _optionTile('A', q['optionA'] ?? '', qId, currentChoice),
-          _optionTile('B', q['optionB'] ?? '', qId, currentChoice),
-          _optionTile('C', q['optionC'] ?? '', qId, currentChoice),
-          _optionTile('D', q['optionD'] ?? '', qId, currentChoice),
-        ],
-      ),
+    );
+  }
+
+  Widget _statCol(IconData icon, String val, String label, Color color) {
+    return Column(
+      children: [
+        Icon(icon, color: color, size: 22),
+        const SizedBox(height: 4),
+        Text(val, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: color)),
+        Text(label, style: const TextStyle(fontSize: 11, color: TutorSetuTheme.textMuted)),
+      ],
     );
   }
 

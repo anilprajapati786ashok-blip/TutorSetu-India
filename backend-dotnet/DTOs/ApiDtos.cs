@@ -54,7 +54,8 @@ public record CreateLiveSessionRequest(
     string MeetingPlatform = "InAppClassroom",
     string? ZoomMeetingUrl = null,
     string? ZoomPasscode = null,
-    bool IsLiveNow = false
+    bool IsLiveNow = false,
+    string? ThumbnailUrl = null
 );
 
 public record SubmitDoubtRequest(ulong TeacherId, string Subject, string QuestionText, string? QuestionPhotoUrl);

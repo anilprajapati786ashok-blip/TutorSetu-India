@@ -7,6 +7,7 @@ import '../widgets/safe_youtube_player.dart';
 import 'mock_test_quiz_screen.dart';
 import 'tutor_detail_screen.dart';
 import 'splash_login_screen.dart';
+import '../widgets/developer_footer.dart';
 
 class StudentProfileScreen extends StatefulWidget {
   const StudentProfileScreen({super.key});
@@ -309,6 +310,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
               ),
             ),
           ),
+          const DeveloperFooter(),
         ],
       ),
     );

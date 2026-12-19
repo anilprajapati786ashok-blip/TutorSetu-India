@@ -1040,8 +1040,8 @@ public class TeacherController : ControllerBase
         var proof = await _db.ManualPaymentProofs.FirstOrDefaultAsync(p => p.Id == id && p.PayeeType == "Teacher" && p.PayeeTeacherId == tid);
         if (proof == null) return NotFound(new { message = "Payment proof not found." });
 
-        if (proof.Status == "Approved")
-            return BadRequest(new { message = "This payment proof is already approved." });
+        if (!string.Equals(proof.Status, "Pending", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = $"This payment proof has already been {proof.Status}." });
 
         var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == tid);
         if (tp == null) return NotFound(new { message = "Teacher profile not found." });
@@ -1049,77 +1049,84 @@ public class TeacherController : ControllerBase
         var isApprove = string.Equals(dto.Decision, "Approve", StringComparison.OrdinalIgnoreCase)
             || string.Equals(dto.Decision, "Approved", StringComparison.OrdinalIgnoreCase);
 
-        if (isApprove)
+        if (isApprove && tp.UdharKhataBalance + proof.CommissionAmount > tp.UdharKhataLimit)
         {
-            if (tp.UdharKhataBalance + proof.CommissionAmount > tp.UdharKhataLimit)
+            return BadRequest(new
             {
-                return BadRequest(new
+                code = "UDHAR_LIMIT_EXCEEDED",
+                message = $"Udhar Khata ₹{tp.UdharKhataLimit:0} limit reached! Please pay your pending 10% commission (₹{tp.UdharKhataBalance:0}) to Admin first to approve more students."
+            });
+        }
+
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+
+            if (isApprove)
+            {
+                proof.Status = "Approved";
+                proof.ReviewNote = dto.ReviewNote;
+                proof.ReviewedAt = DateTime.UtcNow;
+
+                tp.UdharKhataBalance += proof.CommissionAmount;
+                tp.WalletBalance += Math.Max(0m, proof.Amount - proof.CommissionAmount);
+
+                _db.StudentSubscriptions.Add(new StudentSubscription
                 {
-                    code = "UDHAR_LIMIT_EXCEEDED",
-                    message = $"Udhar Khata ₹{tp.UdharKhataLimit:0} limit reached! Please pay your pending 10% commission (₹{tp.UdharKhataBalance:0}) to Admin first to approve more students."
+                    StudentId = proof.PayerUserId,
+                    ItemType = proof.ItemType,
+                    ItemId = proof.ItemId ?? 0,
+                    TeacherId = tid,
+                    ItemTitle = proof.ItemTitle,
+                    AmountPaid = proof.Amount,
+                    PaymentReference = proof.TransactionRef ?? $"UPI_TCH_{proof.Id}",
+                    SubscribedAt = DateTime.UtcNow,
+                    ExpiresAt = DateTime.UtcNow.AddMonths(1),
+                    IsActive = true
+                });
+
+                if (proof.ItemType == "Batch" && proof.ItemId.HasValue)
+                {
+                    var enrolled = await _db.BatchEnrollments.FirstOrDefaultAsync(e => e.BatchId == proof.ItemId.Value && e.StudentId == proof.PayerUserId);
+                    if (enrolled == null)
+                    {
+                        _db.BatchEnrollments.Add(new BatchEnrollment
+                        {
+                            BatchId = proof.ItemId.Value,
+                            StudentId = proof.PayerUserId,
+                            PaymentStatus = "Paid"
+                        });
+                    }
+                    else
+                    {
+                        enrolled.PaymentStatus = "Paid";
+                    }
+                }
+
+                _db.PaymentTransactions.Add(new PaymentTransaction
+                {
+                    PayerUserId = proof.PayerUserId,
+                    PayeeTeacherId = tid,
+                    BatchId = proof.ItemType == "Batch" ? proof.ItemId : null,
+                    PaymentType = proof.ItemType,
+                    GrossAmount = proof.Amount,
+                    PlatformCommission = proof.CommissionAmount,
+                    NetTeacherAmount = Math.Max(0m, proof.Amount - proof.CommissionAmount),
+                    GatewayReference = proof.TransactionRef ?? $"UPI_TCH_{proof.Id}",
+                    Status = "Paid"
                 });
             }
-
-            proof.Status = "Approved";
-            proof.ReviewNote = dto.ReviewNote;
-            proof.ReviewedAt = DateTime.UtcNow;
-
-            tp.UdharKhataBalance += proof.CommissionAmount;
-            tp.WalletBalance += Math.Max(0m, proof.Amount - proof.CommissionAmount);
-
-            _db.StudentSubscriptions.Add(new StudentSubscription
+            else
             {
-                StudentId = proof.PayerUserId,
-                ItemType = proof.ItemType,
-                ItemId = proof.ItemId ?? 0,
-                TeacherId = tid,
-                ItemTitle = proof.ItemTitle,
-                AmountPaid = proof.Amount,
-                PaymentReference = proof.TransactionRef ?? $"UPI_TCH_{proof.Id}",
-                SubscribedAt = DateTime.UtcNow,
-                ExpiresAt = DateTime.UtcNow.AddMonths(1),
-                IsActive = true
-            });
-
-            if (proof.ItemType == "Batch" && proof.ItemId.HasValue)
-            {
-                var enrolled = await _db.BatchEnrollments.FirstOrDefaultAsync(e => e.BatchId == proof.ItemId.Value && e.StudentId == proof.PayerUserId);
-                if (enrolled == null)
-                {
-                    _db.BatchEnrollments.Add(new BatchEnrollment
-                    {
-                        BatchId = proof.ItemId.Value,
-                        StudentId = proof.PayerUserId,
-                        PaymentStatus = "Paid"
-                    });
-                }
-                else
-                {
-                    enrolled.PaymentStatus = "Paid";
-                }
+                proof.Status = "Rejected";
+                proof.ReviewNote = dto.ReviewNote;
+                proof.ReviewedAt = DateTime.UtcNow;
             }
 
-            _db.PaymentTransactions.Add(new PaymentTransaction
-            {
-                PayerUserId = proof.PayerUserId,
-                PayeeTeacherId = tid,
-                BatchId = proof.ItemType == "Batch" ? proof.ItemId : null,
-                PaymentType = proof.ItemType,
-                GrossAmount = proof.Amount,
-                PlatformCommission = proof.CommissionAmount,
-                NetTeacherAmount = Math.Max(0m, proof.Amount - proof.CommissionAmount),
-                GatewayReference = proof.TransactionRef ?? $"UPI_TCH_{proof.Id}",
-                Status = "Paid"
-            });
-        }
-        else
-        {
-            proof.Status = "Rejected";
-            proof.ReviewNote = dto.ReviewNote;
-            proof.ReviewedAt = DateTime.UtcNow;
-        }
-
-        await _db.SaveChangesAsync();
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
         return Ok(new
         {
             message = isApprove
@@ -1193,5 +1200,124 @@ public class TeacherController : ControllerBase
             }
         ).ToListAsync();
         return Ok(new { presentCount = records.Count(r => r.Status == "Present"), records });
+    }
+
+    // 24. Owner-Scoped Delete Endpoints for Teacher Content
+    [HttpDelete("batches/{id}")]
+    public async Task<IActionResult> DeleteBatch(ulong id)
+    {
+        var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == id && b.TeacherId == CurrentUserId);
+        if (batch == null) return NotFound(new { message = "Batch not found or not owned by you." });
+
+        var sessionIds = await _db.BatchLiveSessions.Where(s => s.BatchId == id).Select(s => s.Id).ToListAsync();
+        if (sessionIds.Count > 0)
+        {
+            var att = await _db.SessionAttendances.Where(a => a.BatchSessionId.HasValue && sessionIds.Contains(a.BatchSessionId.Value)).ToListAsync();
+            _db.SessionAttendances.RemoveRange(att);
+            var sessions = await _db.BatchLiveSessions.Where(s => s.BatchId == id).ToListAsync();
+            _db.BatchLiveSessions.RemoveRange(sessions);
+        }
+
+        var folderIds = await _db.BatchSubjectFolders.Where(f => f.BatchId == id).Select(f => f.Id).ToListAsync();
+        if (folderIds.Count > 0)
+        {
+            var items = await _db.BatchPlaylistItems.Where(i => folderIds.Contains(i.FolderId)).ToListAsync();
+            _db.BatchPlaylistItems.RemoveRange(items);
+            var folders = await _db.BatchSubjectFolders.Where(f => f.BatchId == id).ToListAsync();
+            _db.BatchSubjectFolders.RemoveRange(folders);
+        }
+
+        var enrollments = await _db.BatchEnrollments.Where(e => e.BatchId == id).ToListAsync();
+        _db.BatchEnrollments.RemoveRange(enrollments);
+        _db.CourseBatches.Remove(batch);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Batch and its playlists/sessions deleted." });
+    }
+
+    [HttpDelete("batches/folders/{id}")]
+    public async Task<IActionResult> DeleteBatchFolder(ulong id)
+    {
+        var folder = await _db.BatchSubjectFolders.FirstOrDefaultAsync(f => f.Id == id);
+        if (folder == null) return NotFound(new { message = "Folder not found." });
+
+        var ownsBatch = await _db.CourseBatches.AnyAsync(b => b.Id == folder.BatchId && b.TeacherId == CurrentUserId);
+        if (!ownsBatch) return Forbid();
+
+        var items = await _db.BatchPlaylistItems.Where(i => i.FolderId == id).ToListAsync();
+        _db.BatchPlaylistItems.RemoveRange(items);
+        _db.BatchSubjectFolders.Remove(folder);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Folder deleted." });
+    }
+
+    [HttpDelete("batches/items/{id}")]
+    public async Task<IActionResult> DeleteBatchPlaylistItem(ulong id)
+    {
+        var item = await _db.BatchPlaylistItems.FirstOrDefaultAsync(i => i.Id == id);
+        if (item == null) return NotFound(new { message = "Playlist item not found." });
+
+        var folder = await _db.BatchSubjectFolders.FirstOrDefaultAsync(f => f.Id == item.FolderId);
+        var ownsBatch = folder != null && await _db.CourseBatches.AnyAsync(b => b.Id == folder.BatchId && b.TeacherId == CurrentUserId);
+        if (!ownsBatch) return Forbid();
+
+        _db.BatchPlaylistItems.Remove(item);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Playlist item deleted." });
+    }
+
+    [HttpDelete("live-sessions/{id}")]
+    public async Task<IActionResult> DeleteLiveSession(ulong id)
+    {
+        var session = await _db.BatchLiveSessions.FirstOrDefaultAsync(s => s.Id == id);
+        if (session == null) return NotFound(new { message = "Live session not found." });
+
+        var ownsBatch = await _db.CourseBatches.AnyAsync(b => b.Id == session.BatchId && b.TeacherId == CurrentUserId);
+        if (!ownsBatch) return Forbid();
+
+        var att = await _db.SessionAttendances.Where(a => a.BatchSessionId == id).ToListAsync();
+        _db.SessionAttendances.RemoveRange(att);
+        _db.BatchLiveSessions.Remove(session);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Live session deleted." });
+    }
+
+    [HttpDelete("study-materials/{id}")]
+    public async Task<IActionResult> DeleteStudyMaterial(ulong id)
+    {
+        var mat = await _db.StudyMaterials.FirstOrDefaultAsync(m => m.Id == id && m.TeacherId == CurrentUserId);
+        if (mat == null) return NotFound(new { message = "Study material not found or not owned by you." });
+
+        _db.StudyMaterials.Remove(mat);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Study material deleted." });
+    }
+
+    [HttpDelete("mock-tests/{id}")]
+    public async Task<IActionResult> DeleteMockTest(ulong id)
+    {
+        var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == id && t.TeacherId == CurrentUserId);
+        if (test == null) return NotFound(new { message = "Mock test not found or not owned by you." });
+
+        var questions = await _db.TestQuestions.Where(q => q.TestId == id).ToListAsync();
+        _db.TestQuestions.RemoveRange(questions);
+        var attempts = await _db.TestAttempts.Where(a => a.TestId == id).ToListAsync();
+        _db.TestAttempts.RemoveRange(attempts);
+        _db.WeeklyMockTests.Remove(test);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Mock test deleted." });
+    }
+
+    [HttpDelete("mock-tests/questions/{id}")]
+    public async Task<IActionResult> DeleteMockTestQuestion(ulong id)
+    {
+        var question = await _db.TestQuestions.FirstOrDefaultAsync(q => q.Id == id);
+        if (question == null) return NotFound(new { message = "Question not found." });
+
+        var ownsTest = await _db.WeeklyMockTests.AnyAsync(t => t.Id == question.TestId && t.TeacherId == CurrentUserId);
+        if (!ownsTest) return Forbid();
+
+        _db.TestQuestions.Remove(question);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Question deleted." });
     }
 }

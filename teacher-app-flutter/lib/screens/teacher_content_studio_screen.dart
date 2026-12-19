@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
@@ -409,6 +410,147 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
     );
   }
 
+  Future<bool> _confirmDelete(String label) async {
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm Delete'),
+        content: Text('Delete "$label"? This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    return res == true;
+  }
+
+  Widget _thumbBox(String? rawUrl, IconData fallbackIcon) {
+    final resolved = TeacherApiService.resolveFileUrl(rawUrl);
+    if (resolved.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.network(
+          resolved,
+          width: 52,
+          height: 52,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _thumbFallback(fallbackIcon),
+        ),
+      );
+    }
+    return _thumbFallback(fallbackIcon);
+  }
+
+  Widget _thumbFallback(IconData icon) {
+    return Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [TutorSetuTeacherTheme.navyBlue, Color(0xFF1D4ED8)]),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(icon, color: Colors.white, size: 24),
+    );
+  }
+
+  void _showBulkImportMcqModal(int testId, String testTitle) {
+    final rawCtrl = TextEditingController();
+    bool importing = false;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Import MCQs — $testTitle', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Paste either:\n• JSON array: [{"question":"...","a":"...","b":"...","c":"...","d":"...","ans":"A"}]\n• OR one per line: Question | Opt A | Opt B | Opt C | Opt D | A',
+                    style: TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: rawCtrl,
+                    maxLines: 8,
+                    decoration: const InputDecoration(
+                      labelText: 'Paste JSON or Pipe-Separated MCQs',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: importing ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: importing
+                  ? null
+                  : () async {
+                      final raw = rawCtrl.text.trim();
+                      if (raw.isEmpty) return;
+                      setDlg(() => importing = true);
+                      int added = 0;
+                      try {
+                        if (raw.startsWith('[')) {
+                          final list = jsonDecode(raw) as List<dynamic>;
+                          for (final item in list) {
+                            final m = Map<String, dynamic>.from(item as Map);
+                            final q = (m['question'] ?? m['questionText'] ?? '').toString().trim();
+                            if (q.isEmpty) continue;
+                            await TeacherApiService.addMockTestQuestion(testId, {
+                              'questionText': q,
+                              'optionA': (m['a'] ?? m['optionA'] ?? '').toString(),
+                              'optionB': (m['b'] ?? m['optionB'] ?? '').toString(),
+                              'optionC': (m['c'] ?? m['optionC'] ?? '').toString(),
+                              'optionD': (m['d'] ?? m['optionD'] ?? '').toString(),
+                              'correctOption': (m['ans'] ?? m['correctOption'] ?? 'A').toString().toUpperCase(),
+                              'marks': ((m['marks'] ?? 1) as num).toDouble(),
+                            });
+                            added++;
+                          }
+                        } else {
+                          for (final line in raw.split('\n')) {
+                            final parts = line.split('|').map((e) => e.trim()).toList();
+                            if (parts.length < 6 || parts[0].isEmpty) continue;
+                            await TeacherApiService.addMockTestQuestion(testId, {
+                              'questionText': parts[0],
+                              'optionA': parts[1],
+                              'optionB': parts[2],
+                              'optionC': parts[3],
+                              'optionD': parts[4],
+                              'correctOption': parts[5].toUpperCase(),
+                              'marks': 1.0,
+                            });
+                            added++;
+                          }
+                        }
+                      } catch (_) {}
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      await _loadAll();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(added > 0 ? 'Imported $added MCQ(s)!' : 'Could not parse MCQs. Check format.')),
+                        );
+                      }
+                    },
+              child: Text(importing ? 'Importing...' : 'Import MCQs'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showReplyCommentDialog(Map<String, dynamic> c) {
     final replyCtrl = TextEditingController(text: (c['teacherReply'] ?? '').toString());
     showDialog(
@@ -486,18 +628,46 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   itemCount: _materials.length,
                   itemBuilder: (_, i) {
-                    final m = _materials[i];
+                    final m = Map<String, dynamic>.from(_materials[i] as Map);
+                    final mid = ((m['id'] ?? 0) as num).toInt();
+                    final isFree = m['isFreeTier'] == true || ((m['price'] ?? 0) as num) <= 0;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: Material(
                         color: Colors.transparent,
                         child: ListTile(
-                          leading: const CircleAvatar(
-                            backgroundColor: TutorSetuTeacherTheme.orangeLight,
-                            child: Icon(Icons.picture_as_pdf, color: TutorSetuTeacherTheme.saffronOrange),
-                          ),
+                          leading: _thumbBox(m['thumbnailUrl']?.toString(), Icons.picture_as_pdf),
                           title: Text((m['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-                          subtitle: Text('${m['subject']} • ${m['classGrade']} • ${m['isFreeTier'] == true ? 'FREE' : '₹${m['price']}'}'),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: (isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    isFree ? 'FREE' : '₹${m['price']}',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange),
+                                  ),
+                                ),
+                                Text('${m['subject']} • ${m['classGrade']}', style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
+                              ],
+                            ),
+                          ),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline, color: Colors.red),
+                            tooltip: 'Delete Note',
+                            onPressed: () async {
+                              if (!await _confirmDelete((m['title'] ?? 'Note').toString())) return;
+                              final ok = await TeacherApiService.deleteStudyMaterial(mid);
+                              if (ok) _loadAll();
+                            },
+                          ),
                         ),
                       ),
                     );
@@ -533,20 +703,87 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                     final tid = ((t['id'] ?? 1) as num).toInt();
                     final hasPdf = (t['testPdfUrl'] ?? '').toString().isNotEmpty;
                     final mcqCount = ((t['questionCount'] ?? 0) as num).toInt();
+                    final isFree = t['isFree'] == true || ((t['price'] ?? 0) as num) <= 0;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
-                      child: Material(
-                        color: Colors.transparent,
-                        child: ListTile(
-                          title: Text((t['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-                          subtitle: Text(
-                            '${t['subject']} • ${t['durationMinutes']} mins • ${t['isFree'] == true ? 'FREE' : '₹${t['price']}'}\n${hasPdf ? 'PDF Attached' : 'No PDF'} • $mcqCount MCQs',
-                          ),
-                          isThreeLine: true,
-                          trailing: OutlinedButton(
-                            onPressed: () => _showAddQuestionModal(tid, (t['title'] ?? 'Test').toString()),
-                            child: const Text('+ Add MCQ'),
-                          ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _thumbBox(t['thumbnailUrl']?.toString(), Icons.quiz_outlined),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text((t['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+                                      const SizedBox(height: 4),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: (isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange).withValues(alpha: 0.12),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              isFree ? 'FREE' : '₹${t['price']}',
+                                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange),
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.08),
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              '${hasPdf ? 'PDF Attached' : 'No PDF'} • $mcqCount MCQs',
+                                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.navyBlue),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text('${t['subject']} • ${t['durationMinutes']} mins', style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                  tooltip: 'Delete Mock Test',
+                                  onPressed: () async {
+                                    if (!await _confirmDelete((t['title'] ?? 'Mock Test').toString())) return;
+                                    final ok = await TeacherApiService.deleteMockTest(tid);
+                                    if (ok) _loadAll();
+                                  },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: () => _showAddQuestionModal(tid, (t['title'] ?? 'Test').toString()),
+                                  icon: const Icon(Icons.add, size: 16),
+                                  label: const Text('Add MCQ'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () => _showBulkImportMcqModal(tid, (t['title'] ?? 'Test').toString()),
+                                  icon: const Icon(Icons.playlist_add_check, size: 16),
+                                  label: const Text('Import MCQs (JSON/Text)'),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
                     );

@@ -23,12 +23,63 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
   bool _isLiveNow = true;
   bool _submitting = false;
   bool _uploadingPdf = false;
+  bool _uploadingSessionThumb = false;
   String? _notesPdfUrl;
   String? _notesPdfName;
+  String? _sessionThumbUrl;
+  String? _sessionThumbName;
 
   List<dynamic> _myBatches = [];
   int _selectedBatchId = 1;
   String _verificationStatus = 'Draft';
+
+  Future<bool> _confirmDelete(String label) async {
+    final res = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm Delete'),
+        content: Text('Delete "$label"? This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    return res == true;
+  }
+
+  Widget _thumbBox(String? rawUrl, {double width = 56, double height = 56}) {
+    final resolved = TeacherApiService.resolveFileUrl(rawUrl);
+    if (resolved.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.network(
+          resolved,
+          width: width,
+          height: height,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _thumbFallback(width: width, height: height),
+        ),
+      );
+    }
+    return _thumbFallback(width: width, height: height);
+  }
+
+  Widget _thumbFallback({double width = 56, double height = 56}) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [TutorSetuTeacherTheme.navyBlue, Color(0xFF1D4ED8)]),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: const Icon(Icons.cast_for_education, color: Colors.white, size: 24),
+    );
+  }
 
   @override
   void initState() {
@@ -163,6 +214,13 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                   icon: const Icon(Icons.image_outlined),
                   label: Text(thumbName ?? 'Upload Batch Thumbnail Image'),
                 ),
+                if (thumbUrl != null && thumbUrl!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(TeacherApiService.resolveFileUrl(thumbUrl), height: 110, width: double.infinity, fit: BoxFit.cover),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 ElevatedButton(
                   onPressed: () async {
@@ -321,7 +379,9 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
         'zoomPasscode': _meetingPlatform == 'Zoom' ? _zoomPassCtrl.text.trim() : null,
         'isLiveNow': _isLiveNow,
         if (_notesPdfUrl != null) 'notesPdfUrl': _notesPdfUrl,
+        if (_sessionThumbUrl != null) 'thumbnailUrl': _sessionThumbUrl,
       });
+      await _loadBatches();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -417,6 +477,8 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
               final bid = ((b['id'] ?? 1) as num).toInt();
               final isSelected = bid == _selectedBatchId;
               final folders = (b['folders'] as List<dynamic>? ?? []);
+              final sessions = (b['sessions'] as List<dynamic>? ?? []);
+              final isFree = ((b['monthlyFee'] ?? 0) as num) <= 0;
               return Card(
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(14),
@@ -433,11 +495,47 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                         child: ListTile(
                           contentPadding: EdgeInsets.zero,
                           onTap: () => setState(() => _selectedBatchId = bid),
+                          leading: _thumbBox(b['thumbnailUrl']?.toString()),
                           title: Text((b['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
-                          subtitle: Text('Enrolled: ${b['enrolledCount'] ?? 0} • ${((b['monthlyFee'] ?? 0) as num) <= 0 ? 'FREE' : '₹${b['monthlyFee']}/mo'} • ${b['scheduleText'] ?? ''}'),
-                          trailing: isSelected
-                              ? const Icon(Icons.check_circle, color: TutorSetuTeacherTheme.saffronOrange)
-                              : const Icon(Icons.radio_button_unchecked, color: TutorSetuTeacherTheme.textMuted),
+                          subtitle: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: (isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange).withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    isFree ? 'FREE' : '₹${b['monthlyFee']}/mo',
+                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange),
+                                  ),
+                                ),
+                                Text('Enrolled: ${b['enrolledCount'] ?? 0} • ${b['subject'] ?? ''}', style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
+                              ],
+                            ),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
+                                color: isSelected ? TutorSetuTeacherTheme.saffronOrange : TutorSetuTeacherTheme.textMuted,
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                                tooltip: 'Delete Batch',
+                                onPressed: () async {
+                                  if (!await _confirmDelete((b['title'] ?? 'Batch').toString())) return;
+                                  final ok = await TeacherApiService.deleteBatch(bid);
+                                  if (ok) _loadBatches();
+                                },
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       const Divider(),
@@ -454,23 +552,89 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                         return ExpansionTile(
                           tilePadding: EdgeInsets.zero,
                           title: Text((f['folderName'] ?? 'Folder').toString(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.playlist_add, color: TutorSetuTeacherTheme.saffronOrange),
-                            tooltip: 'Add Video / Note',
-                            onPressed: () => _showAddPlaylistItemDialog(fid),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.playlist_add, color: TutorSetuTeacherTheme.saffronOrange),
+                                tooltip: 'Add Video / Note',
+                                onPressed: () => _showAddPlaylistItemDialog(fid),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline, color: Colors.red, size: 18),
+                                tooltip: 'Delete Folder',
+                                onPressed: () async {
+                                  if (!await _confirmDelete((f['folderName'] ?? 'Folder').toString())) return;
+                                  final ok = await TeacherApiService.deleteBatchFolder(fid);
+                                  if (ok) _loadBatches();
+                                },
+                              ),
+                            ],
                           ),
                           children: items
-                              .map((it) => Material(
-                                    color: Colors.transparent,
-                                    child: ListTile(
-                                      dense: true,
-                                      leading: Icon(it['itemType'] == 'Video' ? Icons.play_circle_outline : Icons.picture_as_pdf, size: 18),
-                                      title: Text((it['title'] ?? '').toString(), style: const TextStyle(fontSize: 12.5)),
+                              .map((it) {
+                                final iid = ((it['id'] ?? 0) as num).toInt();
+                                return Material(
+                                  color: Colors.transparent,
+                                  child: ListTile(
+                                    dense: true,
+                                    leading: Icon(it['itemType'] == 'Video' ? Icons.play_circle_outline : Icons.picture_as_pdf, size: 18),
+                                    title: Text((it['title'] ?? '').toString(), style: const TextStyle(fontSize: 12.5)),
+                                    trailing: IconButton(
+                                      icon: const Icon(Icons.delete_outline, color: Colors.red, size: 17),
+                                      onPressed: () async {
+                                        if (!await _confirmDelete((it['title'] ?? 'Item').toString())) return;
+                                        final ok = await TeacherApiService.deleteBatchItem(iid);
+                                        if (ok) _loadBatches();
+                                      },
                                     ),
-                                  ))
+                                  ),
+                                );
+                              })
                               .toList(),
                         );
                       }),
+                      if (sessions.isNotEmpty) ...[
+                        const Divider(),
+                        Text('Scheduled & Live Classes (${sessions.length})', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.navyBlue)),
+                        const SizedBox(height: 6),
+                        ...sessions.map((s) {
+                          final sid = ((s['id'] ?? 0) as num).toInt();
+                          final liveNow = s['isLiveNow'] == true;
+                          return Material(
+                            color: Colors.transparent,
+                            child: ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: _thumbBox(s['thumbnailUrl']?.toString(), width: 42, height: 42),
+                              title: Text((s['sessionTitle'] ?? 'Live Class').toString(), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+                              subtitle: Text('${s['meetingPlatform'] ?? 'InAppClassroom'} • ${liveNow ? 'LIVE NOW' : 'Scheduled'}', style: TextStyle(fontSize: 11, color: liveNow ? Colors.red : TutorSetuTeacherTheme.textMuted, fontWeight: liveNow ? FontWeight.bold : FontWeight.normal)),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: Icon(liveNow ? Icons.stop_circle_outlined : Icons.podcasts, color: liveNow ? Colors.red : TutorSetuTeacherTheme.successGreen, size: 20),
+                                    tooltip: liveNow ? 'End Live' : 'Go Live',
+                                    onPressed: () async {
+                                      await TeacherApiService.toggleBatchLive(sid, !liveNow);
+                                      _loadBatches();
+                                    },
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.delete_outline, color: Colors.red, size: 18),
+                                    tooltip: 'Delete Class',
+                                    onPressed: () async {
+                                      if (!await _confirmDelete((s['sessionTitle'] ?? 'Session').toString())) return;
+                                      final ok = await TeacherApiService.deleteLiveSession(sid);
+                                      if (ok) _loadBatches();
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      ],
                     ],
                   ),
                 ),
@@ -489,17 +653,18 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                       children: [
                         Icon(Icons.video_camera_front, color: TutorSetuTeacherTheme.saffronOrange),
                         SizedBox(width: 8),
-                        Expanded(child: Text('Go Live / Schedule Unlisted YouTube Class', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue))),
+                        Expanded(child: Text('Go Live / Schedule Class', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue))),
                       ],
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       initialValue: _meetingPlatform,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Class Mode / Platform'),
                       items: const [
-                        DropdownMenuItem(value: 'InAppClassroom', child: Text('In-App Digital Classroom (Whiteboard + Video)')),
-                        DropdownMenuItem(value: 'Zoom', child: Text('Zoom Meeting')),
-                        DropdownMenuItem(value: 'YouTube', child: Text('Unlisted YouTube Live')),
+                        DropdownMenuItem(value: 'InAppClassroom', child: Text('In-App Classroom (Whiteboard)', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'Zoom', child: Text('Zoom Meeting', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'YouTube', child: Text('YouTube Live (Unlisted)', overflow: TextOverflow.ellipsis)),
                       ],
                       onChanged: (v) => setState(() => _meetingPlatform = v ?? 'InAppClassroom'),
                     ),
@@ -558,6 +723,32 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _uploadingSessionThumb
+                          ? null
+                          : () async {
+                              final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
+                              if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                              final f = picked.files.first;
+                              setState(() => _uploadingSessionThumb = true);
+                              final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                              setState(() {
+                                _uploadingSessionThumb = false;
+                                _sessionThumbUrl = res['url']?.toString();
+                                _sessionThumbName = f.name;
+                              });
+                            },
+                      icon: const Icon(Icons.image_outlined),
+                      label: Text(_sessionThumbName != null ? 'Thumbnail: $_sessionThumbName' : 'Upload Live Class Thumbnail (Optional)'),
+                    ),
+                    if (_sessionThumbUrl != null && _sessionThumbUrl!.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(TeacherApiService.resolveFileUrl(_sessionThumbUrl), height: 100, width: double.infinity, fit: BoxFit.cover),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: _uploadingPdf
                           ? null

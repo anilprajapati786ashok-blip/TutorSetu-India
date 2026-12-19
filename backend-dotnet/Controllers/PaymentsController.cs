@@ -188,12 +188,70 @@ public class PaymentsController : ControllerBase
     [HttpPost("submit-proof")]
     public async Task<IActionResult> SubmitPaymentProof([FromBody] SubmitPaymentProofRequest dto)
     {
+        if (dto.Amount <= 0)
+            return BadRequest(new { message = "Free items (₹0) do not require payment proof." });
         if (string.IsNullOrWhiteSpace(dto.ScreenshotUrl))
             return BadRequest(new { message = "Please upload payment screenshot." });
         if (string.IsNullOrWhiteSpace(dto.PayerUpiId) || string.IsNullOrWhiteSpace(dto.PayerPhone))
             return BadRequest(new { message = "Please enter your UPI ID and Phone Number." });
 
         var payeeType = string.IsNullOrWhiteSpace(dto.PayeeType) ? "Admin" : dto.PayeeType.Trim();
+        var itemType = string.IsNullOrWhiteSpace(dto.ItemType) ? "Batch" : dto.ItemType.Trim();
+
+        // Authoritative server-side price validation
+        decimal? expectedAmount = null;
+        if (string.Equals(itemType, "Batch", StringComparison.OrdinalIgnoreCase) && dto.ItemId.HasValue)
+        {
+            var batch = await _db.CourseBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == dto.ItemId.Value);
+            if (batch == null) return NotFound(new { message = "Batch not found." });
+            expectedAmount = batch.MonthlyFee;
+        }
+        else if ((string.Equals(itemType, "StudyMaterial", StringComparison.OrdinalIgnoreCase) || string.Equals(itemType, "Notes", StringComparison.OrdinalIgnoreCase)) && dto.ItemId.HasValue)
+        {
+            var mat = await _db.StudyMaterials.AsNoTracking().FirstOrDefaultAsync(m => m.Id == dto.ItemId.Value);
+            if (mat == null) return NotFound(new { message = "Study material not found." });
+            expectedAmount = mat.IsFreeTier ? 0m : mat.Price;
+        }
+        else if (string.Equals(itemType, "MockTest", StringComparison.OrdinalIgnoreCase) && dto.ItemId.HasValue)
+        {
+            var test = await _db.WeeklyMockTests.AsNoTracking().FirstOrDefaultAsync(t => t.Id == dto.ItemId.Value);
+            if (test == null) return NotFound(new { message = "Mock test not found." });
+            expectedAmount = test.IsFree ? 0m : test.Price;
+        }
+        else if (string.Equals(itemType, "StudentPlan", StringComparison.OrdinalIgnoreCase) || string.Equals(itemType, "AppPremium", StringComparison.OrdinalIgnoreCase))
+        {
+            if (dto.ItemId.HasValue)
+            {
+                var plan = await _db.StudentPremiumPlans.AsNoTracking().FirstOrDefaultAsync(p => p.Id == dto.ItemId.Value);
+                if (plan == null) return NotFound(new { message = "Student plan not found." });
+                expectedAmount = plan.Price;
+            }
+        }
+        else if (string.Equals(itemType, "TeacherPlan", StringComparison.OrdinalIgnoreCase))
+        {
+            if (dto.ItemTitle.Contains("299", StringComparison.OrdinalIgnoreCase) || dto.ItemTitle.Contains("Pro", StringComparison.OrdinalIgnoreCase))
+                expectedAmount = 299m;
+            else if (dto.ItemTitle.Contains("599", StringComparison.OrdinalIgnoreCase) || dto.ItemTitle.Contains("Premium", StringComparison.OrdinalIgnoreCase))
+                expectedAmount = 599m;
+        }
+        else if (string.Equals(itemType, "UdharSettlement", StringComparison.OrdinalIgnoreCase) || string.Equals(itemType, "UdharKhata", StringComparison.OrdinalIgnoreCase))
+        {
+            var tp = await _db.TeacherProfiles.AsNoTracking().FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
+            if (tp == null) return NotFound(new { message = "Teacher profile not found." });
+            if (tp.UdharKhataBalance <= 0m)
+                return BadRequest(new { message = "No pending Udhar Khata balance to settle." });
+            if (dto.Amount > tp.UdharKhataBalance)
+                return BadRequest(new { message = $"Payment amount cannot exceed pending Udhar Khata balance ₹{tp.UdharKhataBalance:F2}." });
+        }
+
+        if (expectedAmount.HasValue)
+        {
+            if (expectedAmount.Value <= 0m)
+                return BadRequest(new { message = "Free items (₹0) do not require payment proof." });
+            if (Math.Abs(dto.Amount - expectedAmount.Value) > 0.01m)
+                return BadRequest(new { message = $"Payment amount must exactly match ₹{expectedAmount.Value:F2}." });
+        }
+
         var commissionAmount = string.Equals(payeeType, "Teacher", StringComparison.OrdinalIgnoreCase)
             ? Math.Round(dto.Amount * 0.10m, 2)
             : 0m;
@@ -203,7 +261,7 @@ public class PaymentsController : ControllerBase
             PayerUserId = CurrentUserId,
             PayeeType = payeeType,
             PayeeTeacherId = dto.PayeeTeacherId,
-            ItemType = string.IsNullOrWhiteSpace(dto.ItemType) ? "Batch" : dto.ItemType.Trim(),
+            ItemType = itemType,
             ItemId = dto.ItemId,
             ItemTitle = dto.ItemTitle.Trim(),
             Amount = dto.Amount,
