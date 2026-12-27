@@ -90,12 +90,19 @@ try
     await db.Database.ExecuteSqlRawAsync(@"
         ALTER TABLE teacher_profiles
           ADD COLUMN IF NOT EXISTS payment_qr_url VARCHAR(500) NULL,
-          ADD COLUMN IF NOT EXISTS payment_upi_id VARCHAR(150) NOT NULL DEFAULT 'punee98395@barodampay',
-          ADD COLUMN IF NOT EXISTS payment_phone VARCHAR(20) NOT NULL DEFAULT '9005719111',
-          ADD COLUMN IF NOT EXISTS payment_approval_message VARCHAR(500) NOT NULL DEFAULT 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
+          ADD COLUMN IF NOT EXISTS payment_upi_id VARCHAR(150) NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS payment_phone VARCHAR(20) NOT NULL DEFAULT '',
+          ADD COLUMN IF NOT EXISTS payment_approval_message VARCHAR(500) NOT NULL DEFAULT '',
           ADD COLUMN IF NOT EXISTS udhar_khata_balance DECIMAL(10,2) NOT NULL DEFAULT 0.00,
           ADD COLUMN IF NOT EXISTS udhar_khata_limit DECIMAL(10,2) NOT NULL DEFAULT 2000.00,
           ADD COLUMN IF NOT EXISTS resume_url VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE teacher_profiles
+          MODIFY COLUMN payment_upi_id VARCHAR(150) NOT NULL DEFAULT '',
+          MODIFY COLUMN payment_phone VARCHAR(20) NOT NULL DEFAULT '';");
+    await db.Database.ExecuteSqlRawAsync(@"
+        UPDATE teacher_profiles SET payment_upi_id = '' WHERE payment_upi_id = 'punee98395@barodampay';
+        UPDATE teacher_profiles SET payment_phone = '' WHERE payment_phone = '9005719111';");
     await db.Database.ExecuteSqlRawAsync(@"
         ALTER TABLE batch_live_sessions
           ADD COLUMN IF NOT EXISTS meeting_platform VARCHAR(50) NOT NULL DEFAULT 'InAppClassroom',

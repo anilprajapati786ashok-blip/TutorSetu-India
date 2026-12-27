@@ -143,6 +143,9 @@ public class AuthController : ControllerBase
         if (existingEmail)
             return Conflict(new { message = "An account with this email already exists." });
 
+        if (string.IsNullOrWhiteSpace(mobile))
+            mobile = $"N/A-{Random.Shared.Next(100000, 999999)}";
+
         var role = string.IsNullOrWhiteSpace(req.Role) ? "Student" : req.Role;
         var user = new User
         {
@@ -369,8 +372,13 @@ public class AuthController : ControllerBase
         {
             user.IsEmailVerified = true;
             user.EmailVerifiedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+            await EnsureTeacherProfileAsync(user);
         }
-        await _db.SaveChangesAsync();
+        else
+        {
+            await _db.SaveChangesAsync();
+        }
 
         var token = user != null ? _jwt.GenerateToken(user) : null;
         return Ok(new

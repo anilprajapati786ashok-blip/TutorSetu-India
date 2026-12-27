@@ -277,7 +277,7 @@ public class AdminController : ControllerBase
             from tp in tpJoin.DefaultIfEmpty()
             join sp in _db.StudentProfiles on u.Id equals sp.UserId into spJoin
             from sp in spJoin.DefaultIfEmpty()
-            orderby u.CreatedAt descending
+            orderby u.Id descending
             select new
             {
                 u.Id,

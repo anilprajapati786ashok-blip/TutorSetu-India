@@ -8,7 +8,6 @@ import 'teacher_policy_pages_screen.dart';
 import 'manage_batches_live_screen.dart';
 import 'teacher_content_studio_screen.dart';
 import 'lead_inbox_screen.dart';
-import '../widgets/developer_footer.dart';
 
 class TeacherProfileScreen extends StatefulWidget {
   const TeacherProfileScreen({super.key});
@@ -46,11 +45,9 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
   final _bioCtrl = TextEditingController();
   final _chatLimitCtrl = TextEditingController(text: '5');
   final _demoFeeCtrl = TextEditingController(text: '0');
-  final _payUpiCtrl = TextEditingController(text: 'punee98395@barodampay');
-  final _payPhoneCtrl = TextEditingController(text: '9005719111');
-  final _payMsgCtrl = TextEditingController(
-    text: 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
-  );
+  final _payUpiCtrl = TextEditingController();
+  final _payPhoneCtrl = TextEditingController();
+  final _payMsgCtrl = TextEditingController();
   String? _paymentQrUrl;
   bool _uploadingQr = false;
   String? _resumeUrl;
@@ -104,7 +101,7 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
     final user = (res['user'] as Map?) ?? res;
     final prof = (res['profile'] as Map?) ?? res;
 
-    _nameCtrl.text = (user['fullName'] ?? 'Teacher Partner').toString();
+    _nameCtrl.text = (user['fullName'] ?? '').toString();
     _mobileCtrl.text = (user['mobileNumber'] ?? '').toString();
     _emailCtrl.text = (user['email'] ?? '').toString();
     _stateCtrl.text = (user['state'] ?? '').toString();
@@ -127,12 +124,12 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
     _demoIsFree = prof['demoIsFree'] != false;
     _photoUrl = prof['profilePhotoUrl']?.toString();
     _paymentQrUrl = prof['paymentQrUrl']?.toString();
-    final upi = (prof['paymentUpiId'] ?? '').toString();
-    if (upi.isNotEmpty) _payUpiCtrl.text = upi;
-    final phone = (prof['paymentPhone'] ?? '').toString();
-    if (phone.isNotEmpty) _payPhoneCtrl.text = phone;
-    final pMsg = (prof['paymentApprovalMessage'] ?? '').toString();
-    if (pMsg.isNotEmpty) _payMsgCtrl.text = pMsg;
+    final upi = (prof['paymentUpiId'] ?? '').toString().trim();
+    _payUpiCtrl.text = (upi == 'punee98395@barodampay') ? '' : upi;
+    final phone = (prof['paymentPhone'] ?? '').toString().trim();
+    _payPhoneCtrl.text = (phone == '9005719111') ? '' : phone;
+    final pMsg = (prof['paymentApprovalMessage'] ?? '').toString().trim();
+    _payMsgCtrl.text = pMsg;
     _resumeUrl = prof['resumeUrl']?.toString();
 
     if (mounted) {
@@ -428,96 +425,122 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Payment QR, UPI ID, Number & Approval Message',
+                              'Your Payout UPI ID & QR (For Admin Payouts)',
                               style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue),
                             ),
                             const SizedBox(height: 6),
                             const Text(
-                              'Students will scan this QR or pay to your UPI ID/Phone for your Batches, Notes, Mock Tests & Tuition.',
+                              'Your UPI ID & QR are used by Admin to transfer your earnings after commission.',
                               style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
                             ),
                             const SizedBox(height: 12),
-                            Center(
-                              child: Container(
-                                width: 250,
+                            if ((_paymentQrUrl == null || _paymentQrUrl!.isEmpty) && _payUpiCtrl.text.trim().isEmpty)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(18),
                                 decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.16)),
-                                  boxShadow: TutorSetuTeacherTheme.softShadow,
+                                  color: const Color(0xFFF4F7FC),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.2)),
                                 ),
-                                clipBehavior: Clip.antiAlias,
-                                child: Column(
+                                child: const Column(
                                   children: [
-                                    Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
-                                      color: TutorSetuTeacherTheme.navyBlue,
-                                      child: const Text(
-                                        'SCAN & PAY WITH ANY UPI APP',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.7),
-                                      ),
-                                    ),
-                                    Padding(
-                                      padding: const EdgeInsets.all(14),
-                                      child: Column(
-                                        children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(8),
-                                            decoration: BoxDecoration(
-                                              color: Colors.white,
-                                              borderRadius: BorderRadius.circular(12),
-                                              border: Border.all(color: Colors.grey.shade200),
-                                            ),
-                                            child: (_paymentQrUrl != null && _paymentQrUrl!.isNotEmpty)
-                                                ? ClipRRect(
-                                                    borderRadius: BorderRadius.circular(8),
-                                                    child: Image.network(
-                                                      _paymentQrUrl!,
-                                                      height: 145,
-                                                      width: 145,
-                                                      fit: BoxFit.contain,
-                                                      errorBuilder: (_, __, ___) => QrImageView(
-                                                        data: 'upi://pay?pa=${Uri.encodeComponent(_payUpiCtrl.text.trim())}&pn=${Uri.encodeComponent(_nameCtrl.text.trim().isEmpty ? 'TutorSetu Teacher' : _nameCtrl.text.trim())}&cu=INR',
-                                                        size: 145,
-                                                      ),
-                                                    ),
-                                                  )
-                                                : QrImageView(
-                                                    data: 'upi://pay?pa=${Uri.encodeComponent(_payUpiCtrl.text.trim().isEmpty ? 'punee98395@barodampay' : _payUpiCtrl.text.trim())}&pn=${Uri.encodeComponent(_nameCtrl.text.trim().isEmpty ? 'MR PUNEET OJHA' : _nameCtrl.text.trim())}&cu=INR',
-                                                    size: 145,
-                                                  ),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                            decoration: BoxDecoration(
-                                              color: const Color(0xFFF4F7FC),
-                                              borderRadius: BorderRadius.circular(20),
-                                              border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.14)),
-                                            ),
-                                            child: Text(
-                                              _payUpiCtrl.text.trim().isEmpty ? 'punee98395@barodampay' : _payUpiCtrl.text.trim(),
-                                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.navyBlue),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 5),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                                            decoration: BoxDecoration(color: const Color(0xFFFFF4E5), borderRadius: BorderRadius.circular(12)),
-                                            child: Text(
-                                              'Phone: ${_payPhoneCtrl.text.trim().isEmpty ? '9005719111' : _payPhoneCtrl.text.trim()}',
-                                              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.saffronOrange),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
+                                    Icon(Icons.qr_code_2, size: 42, color: TutorSetuTeacherTheme.navyBlue),
+                                    SizedBox(height: 6),
+                                    Text(
+                                      'Upload your UPI QR for Admin payouts',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: TutorSetuTeacherTheme.navyBlue),
                                     ),
                                   ],
                                 ),
+                              )
+                            else
+                              Center(
+                                child: Container(
+                                  width: 250,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(16),
+                                    border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.16)),
+                                    boxShadow: TutorSetuTeacherTheme.softShadow,
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Column(
+                                    children: [
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 10),
+                                        color: TutorSetuTeacherTheme.navyBlue,
+                                        child: const Text(
+                                          'TEACHER PAYOUT UPI / QR',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.7),
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.all(14),
+                                        child: Column(
+                                          children: [
+                                            Container(
+                                              padding: const EdgeInsets.all(8),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius: BorderRadius.circular(12),
+                                                border: Border.all(color: Colors.grey.shade200),
+                                              ),
+                                              child: (_paymentQrUrl != null && _paymentQrUrl!.isNotEmpty)
+                                                  ? ClipRRect(
+                                                      borderRadius: BorderRadius.circular(8),
+                                                      child: Image.network(
+                                                        TeacherApiService.resolveFileUrl(_paymentQrUrl!),
+                                                        height: 145,
+                                                        width: 145,
+                                                        fit: BoxFit.contain,
+                                                        errorBuilder: (_, __, ___) => QrImageView(
+                                                          data: 'upi://pay?pa=${Uri.encodeComponent(_payUpiCtrl.text.trim())}&pn=${Uri.encodeComponent(_nameCtrl.text.trim().isEmpty ? 'TutorSetu Teacher' : _nameCtrl.text.trim())}&cu=INR',
+                                                          size: 145,
+                                                        ),
+                                                      ),
+                                                    )
+                                                  : QrImageView(
+                                                      data: 'upi://pay?pa=${Uri.encodeComponent(_payUpiCtrl.text.trim())}&pn=${Uri.encodeComponent(_nameCtrl.text.trim().isEmpty ? 'TutorSetu Teacher' : _nameCtrl.text.trim())}&cu=INR',
+                                                      size: 145,
+                                                    ),
+                                            ),
+                                            if (_payUpiCtrl.text.trim().isNotEmpty) ...[
+                                              const SizedBox(height: 8),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                                decoration: BoxDecoration(
+                                                  color: const Color(0xFFF4F7FC),
+                                                  borderRadius: BorderRadius.circular(20),
+                                                  border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.14)),
+                                                ),
+                                                child: Text(
+                                                  _payUpiCtrl.text.trim(),
+                                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.navyBlue),
+                                                ),
+                                              ),
+                                            ],
+                                            if (_payPhoneCtrl.text.trim().isNotEmpty) ...[
+                                              const SizedBox(height: 5),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                                                decoration: BoxDecoration(color: const Color(0xFFFFF4E5), borderRadius: BorderRadius.circular(12)),
+                                                child: Text(
+                                                  'Phone: ${_payPhoneCtrl.text.trim()}',
+                                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.saffronOrange),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
-                            ),
                             const SizedBox(height: 10),
                             OutlinedButton.icon(
                               onPressed: _uploadingQr
@@ -536,24 +559,26 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
                                       }
                                     },
                               icon: const Icon(Icons.qr_code_2),
-                              label: Text(_uploadingQr ? 'Uploading QR...' : 'Upload / Change Your UPI QR Image'),
+                              label: Text(_uploadingQr ? 'Uploading QR...' : 'Upload your UPI QR for Admin payouts'),
                             ),
                             const SizedBox(height: 10),
                             TextField(
                               controller: _payUpiCtrl,
-                              decoration: const InputDecoration(labelText: 'Your UPI ID (e.g. name@oksbi)', prefixIcon: Icon(Icons.account_balance_wallet_outlined)),
+                              decoration: const InputDecoration(
+                                labelText: 'Your UPI ID',
+                                hintText: 'e.g. name@oksbi',
+                                prefixIcon: Icon(Icons.account_balance_wallet_outlined),
+                              ),
                             ),
                             const SizedBox(height: 10),
                             TextField(
                               controller: _payPhoneCtrl,
                               keyboardType: TextInputType.phone,
-                              decoration: const InputDecoration(labelText: 'Your UPI / Contact Phone Number', prefixIcon: Icon(Icons.phone_android)),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: _payMsgCtrl,
-                              maxLines: 2,
-                              decoration: const InputDecoration(labelText: 'Approval Message Shown to Students'),
+                              decoration: const InputDecoration(
+                                labelText: 'Your Payout Contact Number',
+                                hintText: 'e.g. 9876543210',
+                                prefixIcon: Icon(Icons.phone_android),
+                              ),
                             ),
                           ],
                         ),
@@ -662,7 +687,6 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
                       icon: const Icon(Icons.policy_outlined),
                       label: const Text('View Terms, Privacy & Safety Policies'),
                     ),
-                    const DeveloperFooter(),
                   ],
                 ),
                   ),

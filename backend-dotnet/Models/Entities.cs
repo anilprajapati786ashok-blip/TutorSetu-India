@@ -85,9 +85,9 @@ public class TeacherProfile
     [Column("demo_is_free")] public bool DemoIsFree { get; set; } = true;
     [Column("demo_fee")] public decimal DemoFee { get; set; }
     [Column("payment_qr_url")] public string? PaymentQrUrl { get; set; }
-    [Column("payment_upi_id")] public string PaymentUpiId { get; set; } = "punee98395@barodampay";
-    [Column("payment_phone")] public string PaymentPhone { get; set; } = "9005719111";
-    [Column("payment_approval_message")] public string PaymentApprovalMessage { get; set; } = "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.";
+    [Column("payment_upi_id")] public string PaymentUpiId { get; set; } = string.Empty;
+    [Column("payment_phone")] public string PaymentPhone { get; set; } = string.Empty;
+    [Column("payment_approval_message")] public string PaymentApprovalMessage { get; set; } = string.Empty;
     [Column("udhar_khata_balance")] public decimal UdharKhataBalance { get; set; }
     [Column("udhar_khata_limit")] public decimal UdharKhataLimit { get; set; } = 2000.00m;
     [Column("resume_url")] public string? ResumeUrl { get; set; }
