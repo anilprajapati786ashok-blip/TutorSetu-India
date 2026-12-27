@@ -251,9 +251,14 @@ public class AdminController : ControllerBase
     {
         var query = _db.Users.AsQueryable();
         if (!string.IsNullOrWhiteSpace(role))
-            query = query.Where(u => u.Role == role);
+        {
+            var r = role.Trim().ToLower();
+            query = query.Where(u => u.Role != null && u.Role.ToLower() == r);
+        }
         else
-            query = query.Where(u => u.Role == "Student" || u.Role == "Parent" || u.Role == "Teacher");
+        {
+            query = query.Where(u => u.Role != null && (u.Role.ToLower() == "student" || u.Role.ToLower() == "parent" || u.Role.ToLower() == "teacher"));
+        }
 
         if (!string.IsNullOrWhiteSpace(city))
             query = query.Where(u => (u.City ?? "").Contains(city));
@@ -288,14 +293,14 @@ public class AdminController : ControllerBase
                 u.IsActive,
                 u.CreatedAt,
                 profilePhotoUrl = u.ProfilePhotoUrl ?? (tp != null ? tp.ProfilePhotoUrl : null),
-                resumeUrl = u.Role == "Teacher" && tp != null ? tp.ResumeUrl : null,
-                subscriptionTier = u.Role == "Teacher"
+                resumeUrl = u.Role.ToLower() == "teacher" && tp != null ? tp.ResumeUrl : null,
+                subscriptionTier = u.Role.ToLower() == "teacher"
                     ? (tp != null && tp.SubscriptionTier != null ? tp.SubscriptionTier : "Free")
                     : (sp != null && sp.SubscriptionTier != null ? sp.SubscriptionTier : "Free"),
-                verificationStatus = u.Role == "Teacher"
-                    ? (tp != null && tp.VerificationStatus != null ? tp.VerificationStatus : "Draft")
+                verificationStatus = u.Role.ToLower() == "teacher"
+                    ? (tp != null && tp.VerificationStatus != null ? tp.VerificationStatus : "Pending")
                     : null,
-                verificationBadges = u.Role == "Teacher" ? new
+                verificationBadges = u.Role.ToLower() == "teacher" ? new
                 {
                     mobileVerified = u.IsMobileVerified,
                     idVerified = tp != null && tp.IsIdVerified,

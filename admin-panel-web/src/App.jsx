@@ -1573,6 +1573,7 @@ export default function App() {
                   <option value="Student">Students</option>
                   <option value="Teacher">Teachers</option>
                 </select>
+                <button type="button" className="btn btn-outline" onClick={fetchUsers}>↻ Refresh</button>
               </div>
             </div>
             <div className="table-wrap"><table>
@@ -1623,18 +1624,37 @@ export default function App() {
                       </span>
                     </td>
                     <td>
-                      {u.role === 'Teacher' && (
-                        <button
-                          className="btn btn-outline"
-                          style={{ marginRight: '6px' }}
-                          onClick={() => {
-                            const b = u.verificationBadges || { mobileVerified: true, idVerified: false, qualificationVerified: false, backgroundVerified: false };
-                            setModalData({ ...u, ...b });
-                            setActiveModal('verifyBadges');
-                          }}
-                        >
-                          Verify Badges
-                        </button>
+                      {u.role?.toLowerCase() === 'teacher' && (
+                        <>
+                          {u.verificationStatus !== 'Verified' && (
+                            <button
+                              className="btn btn-approve"
+                              style={{ marginRight: '6px' }}
+                              onClick={async () => {
+                                await authFetch(`${API_BASE}/teachers/${u.id}/verify-badges`, {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ mobileVerified: true, idVerified: true, qualificationVerified: true, backgroundVerified: true }),
+                                });
+                                showNotification(`Teacher ${u.fullName} verified!`);
+                                fetchUsers();
+                              }}
+                            >
+                              Verify Teacher
+                            </button>
+                          )}
+                          <button
+                            className="btn btn-outline"
+                            style={{ marginRight: '6px' }}
+                            onClick={() => {
+                              const b = u.verificationBadges || { mobileVerified: true, idVerified: false, qualificationVerified: false, backgroundVerified: false };
+                              setModalData({ ...u, ...b });
+                              setActiveModal('verifyBadges');
+                            }}
+                          >
+                            Badges
+                          </button>
+                        </>
                       )}
                       <button
                         className={`btn ${u.isSuspended ? 'btn-approve' : 'btn-reject'}`}

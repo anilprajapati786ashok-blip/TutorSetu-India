@@ -15,7 +15,19 @@ class ApiService {
   static Future<bool> hasValidSession() async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString('jwt_token');
-    return token != null && token.trim().isNotEmpty && !token.startsWith('mock_');
+    if (token == null || token.trim().isEmpty || token.startsWith('mock_')) return false;
+    try {
+      final parts = token.split('.');
+      if (parts.length == 3) {
+        final normalized = base64Url.normalize(parts[1]);
+        final payload = jsonDecode(utf8.decode(base64Url.decode(normalized))) as Map<String, dynamic>;
+        final exp = payload['exp'];
+        if (exp is num && DateTime.now().millisecondsSinceEpoch >= exp.toInt() * 1000) {
+          return false;
+        }
+      }
+    } catch (_) {}
+    return true;
   }
 
   static Future<void> saveSession(String token, Map<String, dynamic>? user) async {

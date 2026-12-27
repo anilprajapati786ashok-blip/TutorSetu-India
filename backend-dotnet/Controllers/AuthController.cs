@@ -88,12 +88,13 @@ public class AuthController : ControllerBase
             }
             else if (role == "Teacher")
             {
-                _db.TeacherProfiles.Add(new TeacherProfile { UserId = user.Id, Qualification = "Graduate", VerificationStatus = "Draft" });
+                _db.TeacherProfiles.Add(new TeacherProfile { UserId = user.Id, Qualification = "Graduate", VerificationStatus = "Pending" });
             }
         }
         else
         {
             user.IsMobileVerified = true;
+            await EnsureTeacherProfileAsync(user);
         }
 
         await _db.SaveChangesAsync();
@@ -180,7 +181,7 @@ public class AuthController : ControllerBase
                 UserId = user.Id,
                 Qualification = "Graduate",
                 OfflineBatchAddress = $"{req.Locality}, {req.City}",
-                VerificationStatus = "Draft",
+                VerificationStatus = "Pending",
                 FreeChatMessageLimit = 5,
                 DemoAvailable = true,
                 DemoIsFree = true
@@ -233,6 +234,8 @@ public class AuthController : ControllerBase
             await _db.SaveChangesAsync();
         }
 
+        await EnsureTeacherProfileAsync(user);
+
         var requiresEmailReverification = !user.IsEmailVerified
             || user.EmailVerifiedAt == null
             || (DateTime.UtcNow - user.EmailVerifiedAt.Value).TotalDays >= 90;
@@ -244,6 +247,26 @@ public class AuthController : ControllerBase
             requiresEmailReverification,
             user = new { user.Id, user.FullName, user.MobileNumber, user.Email, user.Role, user.State, user.City, user.Locality, user.Pincode, user.ProfilePhotoUrl, user.IsEmailVerified, user.EmailVerifiedAt, user.ReferralCode }
         });
+    }
+
+    private async Task EnsureTeacherProfileAsync(User user)
+    {
+        if (!string.Equals(user.Role, "Teacher", StringComparison.OrdinalIgnoreCase)) return;
+        var exists = await _db.TeacherProfiles.AnyAsync(t => t.UserId == user.Id);
+        if (!exists)
+        {
+            _db.TeacherProfiles.Add(new TeacherProfile
+            {
+                UserId = user.Id,
+                Qualification = "Graduate",
+                OfflineBatchAddress = $"{user.Locality}, {user.City}",
+                VerificationStatus = "Pending",
+                FreeChatMessageLimit = 5,
+                DemoAvailable = true,
+                DemoIsFree = true
+            });
+            await _db.SaveChangesAsync();
+        }
     }
 
     [Authorize(Roles = "Admin")]

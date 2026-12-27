@@ -18,7 +18,19 @@ class TeacherApiService {
   static Future<bool> hasValidSession() async {
     final prefs = await SharedPreferences.getInstance();
     final token = prefs.getString('teacher_jwt');
-    return token != null && token.trim().isNotEmpty && !token.startsWith('mock_');
+    if (token == null || token.trim().isEmpty || token.startsWith('mock_')) return false;
+    try {
+      final parts = token.split('.');
+      if (parts.length == 3) {
+        final normalized = base64Url.normalize(parts[1]);
+        final payload = jsonDecode(utf8.decode(base64Url.decode(normalized))) as Map<String, dynamic>;
+        final exp = payload['exp'];
+        if (exp is num && DateTime.now().millisecondsSinceEpoch >= exp.toInt() * 1000) {
+          return false;
+        }
+      }
+    } catch (_) {}
+    return true;
   }
 
   static Future<void> saveSession(String token, Map<String, dynamic>? user) async {
@@ -80,11 +92,7 @@ class TeacherApiService {
     );
     final data = jsonDecode(res.body);
     if (data['token'] != null) {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('teacher_jwt', data['token']);
-      if (data['user']?['id'] != null) {
-        await prefs.setInt('teacher_user_id', data['user']['id']);
-      }
+      await saveSession(data['token'].toString(), data['user'] as Map<String, dynamic>?);
     }
     return data;
   }
@@ -644,8 +652,7 @@ class TeacherApiService {
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('teacher_jwt', data['token'].toString());
+        await saveSession(data['token'].toString(), data['user'] as Map<String, dynamic>?);
       }
       return data;
     } catch (_) {
