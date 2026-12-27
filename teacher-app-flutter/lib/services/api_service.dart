@@ -1077,4 +1077,33 @@ class TeacherApiService {
       return {'message': 'Error: $e'};
     }
   }
+
+  static Future<List<dynamic>> getPremiumBatches({String audience = 'teacher'}) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/batcheslive/premium?audience=$audience'), headers: await _headers());
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<List<dynamic>> getPremiumMockTests({String audience = 'teacher'}) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/student/premium-mock-tests?audience=$audience'), headers: await _headers());
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>> requestPremiumListing(String itemType, int id) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/teacher/request-premium/$itemType/$id'),
+        headers: await _headers(),
+      );
+      await _checkAuth(res.statusCode);
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      return {'message': 'Request failed'};
+    }
+  }
 }

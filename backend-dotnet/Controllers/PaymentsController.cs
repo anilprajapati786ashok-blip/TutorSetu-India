@@ -190,13 +190,18 @@ public class PaymentsController : ControllerBase
     {
         if (dto.Amount <= 0)
             return BadRequest(new { message = "Free items (₹0) do not require payment proof." });
-        if (string.IsNullOrWhiteSpace(dto.ScreenshotUrl))
-            return BadRequest(new { message = "Please upload payment screenshot." });
-        if (string.IsNullOrWhiteSpace(dto.PayerUpiId) || string.IsNullOrWhiteSpace(dto.PayerPhone))
-            return BadRequest(new { message = "Please enter your UPI ID and Phone Number." });
+        var utr = dto.TransactionRef?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(utr) || utr.Length < 6)
+            return BadRequest(new { message = "Please enter a valid 12-digit UTR / Transaction ID." });
 
-        var payeeType = string.IsNullOrWhiteSpace(dto.PayeeType) ? "Admin" : dto.PayeeType.Trim();
+        var duplicateUtr = await _db.ManualPaymentProofs
+            .AnyAsync(p => p.TransactionRef != null && p.TransactionRef.ToLower() == utr.ToLower() && p.Status != "Rejected");
+        if (duplicateUtr)
+            return BadRequest(new { message = "This UTR / Transaction ID has already been submitted. Please use a unique UTR." });
+
         var itemType = string.IsNullOrWhiteSpace(dto.ItemType) ? "Batch" : dto.ItemType.Trim();
+        var payeeTeacherId = dto.PayeeTeacherId;
+        decimal? itemCommissionPct = null;
 
         // Authoritative server-side price validation
         decimal? expectedAmount = null;
@@ -205,18 +210,25 @@ public class PaymentsController : ControllerBase
             var batch = await _db.CourseBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == dto.ItemId.Value);
             if (batch == null) return NotFound(new { message = "Batch not found." });
             expectedAmount = batch.MonthlyFee;
+            if (!batch.IsPremium || batch.PromotedFromTeacherId.HasValue)
+                payeeTeacherId ??= batch.PromotedFromTeacherId ?? (batch.TeacherId > 0 ? batch.TeacherId : null);
+            itemCommissionPct = batch.CommissionPercent;
         }
         else if ((string.Equals(itemType, "StudyMaterial", StringComparison.OrdinalIgnoreCase) || string.Equals(itemType, "Notes", StringComparison.OrdinalIgnoreCase)) && dto.ItemId.HasValue)
         {
             var mat = await _db.StudyMaterials.AsNoTracking().FirstOrDefaultAsync(m => m.Id == dto.ItemId.Value);
             if (mat == null) return NotFound(new { message = "Study material not found." });
             expectedAmount = mat.IsFreeTier ? 0m : mat.Price;
+            payeeTeacherId ??= mat.TeacherId > 0 ? mat.TeacherId : null;
         }
         else if (string.Equals(itemType, "MockTest", StringComparison.OrdinalIgnoreCase) && dto.ItemId.HasValue)
         {
             var test = await _db.WeeklyMockTests.AsNoTracking().FirstOrDefaultAsync(t => t.Id == dto.ItemId.Value);
             if (test == null) return NotFound(new { message = "Mock test not found." });
             expectedAmount = test.IsFree ? 0m : test.Price;
+            if (!test.IsPremium || test.PromotedFromTeacherId.HasValue)
+                payeeTeacherId ??= test.PromotedFromTeacherId ?? (test.TeacherId > 0 ? test.TeacherId : null);
+            itemCommissionPct = test.CommissionPercent;
         }
         else if (string.Equals(itemType, "StudentPlan", StringComparison.OrdinalIgnoreCase) || string.Equals(itemType, "AppPremium", StringComparison.OrdinalIgnoreCase))
         {
@@ -252,24 +264,29 @@ public class PaymentsController : ControllerBase
                 return BadRequest(new { message = $"Payment amount must exactly match ₹{expectedAmount.Value:F2}." });
         }
 
-        var commissionAmount = string.Equals(payeeType, "Teacher", StringComparison.OrdinalIgnoreCase)
-            ? Math.Round(dto.Amount * 0.10m, 2)
+        var finalAmount = expectedAmount ?? dto.Amount;
+        var globalCommSetting = await _db.PlatformSettings.AsNoTracking().FirstOrDefaultAsync(s => s.SettingKey == "default_commission_pct");
+        var defaultComm = decimal.TryParse(globalCommSetting?.SettingValue, out var dc) ? dc : 10m;
+        var effectiveCommPct = itemCommissionPct ?? defaultComm;
+
+        var commissionAmount = payeeTeacherId.HasValue
+            ? Math.Round(finalAmount * (effectiveCommPct / 100m), 2)
             : 0m;
 
         var proof = new ManualPaymentProof
         {
             PayerUserId = CurrentUserId,
-            PayeeType = payeeType,
-            PayeeTeacherId = dto.PayeeTeacherId,
+            PayeeType = "Admin",
+            PayeeTeacherId = payeeTeacherId,
             ItemType = itemType,
             ItemId = dto.ItemId,
             ItemTitle = dto.ItemTitle.Trim(),
-            Amount = dto.Amount,
+            Amount = finalAmount,
             CommissionAmount = commissionAmount,
-            ScreenshotUrl = dto.ScreenshotUrl.Trim(),
-            PayerUpiId = dto.PayerUpiId.Trim(),
-            PayerPhone = dto.PayerPhone.Trim(),
-            TransactionRef = dto.TransactionRef?.Trim(),
+            ScreenshotUrl = dto.ScreenshotUrl?.Trim() ?? string.Empty,
+            PayerUpiId = string.IsNullOrWhiteSpace(dto.PayerUpiId) ? "UPI" : dto.PayerUpiId.Trim(),
+            PayerPhone = string.IsNullOrWhiteSpace(dto.PayerPhone) ? "" : dto.PayerPhone.Trim(),
+            TransactionRef = utr,
             Status = "Pending",
             CreatedAt = DateTime.UtcNow
         };

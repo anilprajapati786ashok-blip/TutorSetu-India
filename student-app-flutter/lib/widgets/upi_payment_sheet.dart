@@ -16,9 +16,8 @@ Future<bool> showUpiPaymentSheet(
   required double amount,
 }) async {
   if (amount <= 0) return false;
-  final info = (payeeType == 'Teacher' && payeeTeacherId != null)
-      ? await ApiService.getTeacherPaymentInfo(payeeTeacherId)
-      : await ApiService.getAdminPaymentInfo();
+  // Centralized Admin-only UPI Checkout for all purchases
+  final info = await ApiService.getAdminPaymentInfo();
 
   if (!context.mounted) return false;
 
@@ -65,8 +64,9 @@ Future<bool> showUpiPaymentSheet(
                 // Branded UPI QR Card
                 Builder(
                   builder: (_) {
+                    final orderRef = 'TS_${itemType}_${itemId ?? 0}';
                     final upiDeepLink =
-                        'upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(merchantName)}&am=${amount.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent(itemTitle)}';
+                        'upi://pay?pa=${Uri.encodeComponent(upiId)}&pn=${Uri.encodeComponent(merchantName)}&am=${amount.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent(orderRef)}';
                     return Container(
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -165,10 +165,11 @@ Future<bool> showUpiPaymentSheet(
                                 const SizedBox(height: 10),
                                 SizedBox(
                                   width: double.infinity,
-                                  child: OutlinedButton.icon(
+                                  child: ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTheme.saffronOrange),
                                     onPressed: () => launchUrl(Uri.parse(upiDeepLink), mode: LaunchMode.externalApplication),
                                     icon: const Icon(Icons.open_in_new, size: 16),
-                                    label: const Text('Pay with UPI App'),
+                                    label: Text('Pay ₹${amount.toStringAsFixed(0)} via UPI App'),
                                   ),
                                 ),
                                 const SizedBox(height: 8),
@@ -182,6 +183,22 @@ Future<bool> showUpiPaymentSheet(
                   },
                 ),
                 const SizedBox(height: 12),
+                TextField(
+                  controller: refCtrl,
+                  decoration: const InputDecoration(labelText: '12-Digit UTR / Transaction ID *', hintText: 'e.g., 412345678901', isDense: true),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: upiCtrl,
+                  decoration: const InputDecoration(labelText: 'Your UPI ID (Optional)', isDense: true),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'Your Phone Number (Optional)', isDense: true),
+                ),
+                const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: uploading
                       ? null
@@ -198,44 +215,28 @@ Future<bool> showUpiPaymentSheet(
                           });
                         },
                   icon: const Icon(Icons.upload_file),
-                  label: Text(uploading ? 'Uploading Screenshot...' : (screenshotName ?? 'Upload Payment Screenshot *')),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: upiCtrl,
-                  decoration: const InputDecoration(labelText: 'Your UPI ID (used for payment) *', isDense: true),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: phoneCtrl,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'Your Phone Number *', isDense: true),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: refCtrl,
-                  decoration: const InputDecoration(labelText: 'Transaction / UTR Ref (Optional)', isDense: true),
+                  label: Text(uploading ? 'Uploading Screenshot...' : (screenshotName ?? 'Upload Payment Screenshot (Optional)')),
                 ),
                 const SizedBox(height: 14),
                 ElevatedButton(
                   onPressed: submitting
                       ? null
                       : () async {
-                          if (screenshotUrl == null || screenshotUrl!.isEmpty || upiCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty) {
+                          if (refCtrl.text.trim().length < 6) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Please upload screenshot and enter your UPI ID & Phone Number.')),
+                              const SnackBar(content: Text('Please enter your valid UTR / Transaction ID.')),
                             );
                             return;
                           }
                           setModalState(() => submitting = true);
                           final res = await ApiService.submitPaymentProof({
-                            'payeeType': payeeType,
+                            'payeeType': 'Admin',
                             'payeeTeacherId': payeeTeacherId,
                             'itemType': itemType,
                             'itemId': itemId,
                             'itemTitle': itemTitle,
                             'amount': amount,
-                            'screenshotUrl': screenshotUrl,
+                            'screenshotUrl': screenshotUrl ?? '',
                             'payerUpiId': upiCtrl.text.trim(),
                             'payerPhone': phoneCtrl.text.trim(),
                             'transactionRef': refCtrl.text.trim(),

@@ -1350,4 +1350,37 @@ public class StudentController : ControllerBase
         await _db.SaveChangesAsync();
         return Ok(new { message = "Attendance marked!", attendanceId = att.Id });
     }
+
+    [AllowAnonymous]
+    [HttpGet("premium-mock-tests")]
+    public async Task<IActionResult> GetPremiumMockTests([FromQuery] string audience = "student")
+    {
+        var aud = string.IsNullOrWhiteSpace(audience) ? "student" : audience.Trim().ToLowerInvariant();
+        var tests = await _db.WeeklyMockTests.AsNoTracking()
+            .Where(t => t.IsActive && t.IsPremium && (t.TargetAudience == "both" || t.TargetAudience == aud))
+            .OrderByDescending(t => t.CreatedAt)
+            .ToListAsync();
+
+        var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.FullName);
+        var result = tests.Select(t => new
+        {
+            t.Id,
+            t.Title,
+            t.Subject,
+            t.ClassGrade,
+            t.ExamCategory,
+            t.DurationMinutes,
+            t.TotalMarks,
+            t.Price,
+            t.IsFree,
+            t.IsPremium,
+            t.TargetAudience,
+            t.ThumbnailUrl,
+            t.TestPdfUrl,
+            t.TeacherId,
+            teacherName = t.TeacherId.HasValue ? users.GetValueOrDefault(t.TeacherId.Value, "TutorSetu Official") : "TutorSetu Official",
+            questionCount = _db.TestQuestions.Count(q => q.TestId == t.Id)
+        });
+        return Ok(result);
+    }
 }

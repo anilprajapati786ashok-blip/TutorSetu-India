@@ -6,7 +6,7 @@ const ROOT_API = 'https://api.tutorsetuindia.online/api';
 const developerLinkedInUrl = '';
 
 const ROLE_TABS = {
-  SuperAdmin: ['overview', 'aiStudio', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],
+  SuperAdmin: ['overview', 'aiStudio', 'premiumCatalog', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],
   DocReviewer: ['overview', 'docs', 'users'],
   FinanceAdmin: ['overview', 'payouts', 'promos', 'audit'],
 };
@@ -103,6 +103,19 @@ export default function App() {
     logs: [],
   });
   const [aiSearch, setAiSearch] = useState('');
+
+  // Premium Catalog & Payouts Queue State
+  const [premiumCatalog, setPremiumCatalog] = useState({
+    premiumBatches: [],
+    teacherBatches: [],
+    pendingBatches: [],
+    premiumTests: [],
+    teacherTests: [],
+    pendingTests: [],
+  });
+  const [payoutsQueue, setPayoutsQueue] = useState([]);
+  const [newPremBatch, setNewPremBatch] = useState({ title: '', subject: 'Mathematics', classGrade: 'Class 10', monthlyFee: 499, scheduleText: 'Recorded + Live', targetAudience: 'student', commissionPercent: 10 });
+  const [newPremTest, setNewPremTest] = useState({ title: '', subject: 'General', classGrade: 'All', durationMinutes: 30, totalMarks: 50, price: 99, isFree: false, targetAudience: 'student', commissionPercent: 10 });
 
   // Overview Data
   const [overview, setOverview] = useState({
@@ -348,7 +361,88 @@ export default function App() {
       fetchAdminPaySettings(),
       fetchPaymentProofs(),
       fetchAiStudio(),
+      fetchPremiumCatalog(),
+      fetchPayoutsQueue(),
     ]);
+  };
+
+  const fetchPremiumCatalog = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/premium-catalog`);
+      if (res.ok) setPremiumCatalog(await res.json());
+    } catch (_) {}
+  };
+
+  const fetchPayoutsQueue = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/payouts-queue`);
+      if (res.ok) {
+        const d = await res.json();
+        if (Array.isArray(d)) setPayoutsQueue(d);
+      }
+    } catch (_) {}
+  };
+
+  const handleCreatePremBatch = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await authFetch(`${API_BASE}/premium-catalog/batches`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newPremBatch),
+      });
+      if (res.ok) {
+        showNotification('Premium Batch created!');
+        setNewPremBatch({ ...newPremBatch, title: '' });
+        fetchPremiumCatalog();
+      }
+    } catch (_) {}
+  };
+
+  const handleCreatePremTest = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await authFetch(`${API_BASE}/premium-catalog/mock-tests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newPremTest),
+      });
+      if (res.ok) {
+        showNotification('Premium Test Series created!');
+        setNewPremTest({ ...newPremTest, title: '' });
+        fetchPremiumCatalog();
+      }
+    } catch (_) {}
+  };
+
+  const handlePromoteContent = async (itemType, id, decision, targetAudience, commissionPercent) => {
+    try {
+      const res = await authFetch(`${API_BASE}/premium-catalog/promote/${itemType}/${id}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, targetAudience, commissionPercent: commissionPercent ? Number(commissionPercent) : null }),
+      });
+      if (res.ok) {
+        showNotification(`Content ${decision}d!`);
+        setActiveModal(null);
+        fetchPremiumCatalog();
+      }
+    } catch (_) {}
+  };
+
+  const handleMarkPayoutPaid = async (payoutId, utr) => {
+    try {
+      const res = await authFetch(`${API_BASE}/payouts/${payoutId}/mark-paid`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ settlementReference: utr }),
+      });
+      if (res.ok) {
+        showNotification(`Payout #${payoutId} marked Paid!`);
+        setActiveModal(null);
+        fetchPayoutsQueue();
+      }
+    } catch (_) {}
   };
 
   const fetchAiStudio = async () => {
@@ -1019,6 +1113,9 @@ export default function App() {
         {ROLE_TABS[adminRole].includes('aiStudio') && (
           <button className={`nav-btn ${tab === 'aiStudio' ? 'active' : ''}`} onClick={() => selectTab('aiStudio')}>✨ AI Studio Control</button>
         )}
+        {ROLE_TABS[adminRole].includes('premiumCatalog') && (
+          <button className={`nav-btn ${tab === 'premiumCatalog' ? 'active' : ''}`} onClick={() => selectTab('premiumCatalog')}>👑 Premium Catalog</button>
+        )}
         {ROLE_TABS[adminRole].includes('categories') && (
           <button className={`nav-btn ${tab === 'categories' ? 'active' : ''}`} onClick={() => selectTab('categories')}>📚 Categories & Exams</button>
         )}
@@ -1038,7 +1135,7 @@ export default function App() {
           <button className={`nav-btn ${tab === 'users' ? 'active' : ''}`} onClick={() => selectTab('users')}>👥 Users Management</button>
         )}
         {ROLE_TABS[adminRole].includes('payouts') && (
-          <button className={`nav-btn ${tab === 'payouts' ? 'active' : ''}`} onClick={() => selectTab('payouts')}>💰 Payouts & {platformSettings.default_commission_pct}% Fee</button>
+          <button className={`nav-btn ${tab === 'payouts' ? 'active' : ''}`} onClick={() => selectTab('payouts')}>💳 Payments & Teacher Payouts</button>
         )}
         {ROLE_TABS[adminRole].includes('complaints') && (
           <button className={`nav-btn ${tab === 'complaints' ? 'active' : ''}`} onClick={() => selectTab('complaints')}>🛡️ 14-Day Guarantees</button>
@@ -1647,11 +1744,9 @@ export default function App() {
                         </span>
                       </td>
                       <td>
-                        {p.payeeType === 'Teacher' ? (
-                          <span style={{ fontSize: '12px', color: '#5a657d' }}>Teacher Approves (Audit Only)</span>
-                        ) : p.status === 'Pending' ? (
+                        {p.status === 'Pending' ? (
                           <>
-                            <button className="btn btn-approve" style={{ marginRight: '6px' }} onClick={() => handleReviewPaymentProof(p.id, 'Approved')}>Approve</button>
+                            <button className="btn btn-approve" style={{ marginRight: '6px' }} onClick={() => handleReviewPaymentProof(p.id, 'Approved')}>Verify & Unlock</button>
                             <button className="btn btn-reject" onClick={() => handleReviewPaymentProof(p.id, 'Rejected')}>Reject</button>
                           </>
                         ) : (
@@ -1669,35 +1764,41 @@ export default function App() {
 
             <div className="panel">
               <div className="panel-header">
-                <h3>Teacher Payouts & 10% Platform Fee Reconciliation</h3>
-                <span className="badge badge-green">Zero Discrepancy Ledger</span>
+                <h3>Teacher Payouts Queue (From Verified Admin UPI Sales)</h3>
+                <span className="badge badge-green">{payoutsQueue.filter((x) => x.status === 'Pending').length} Pending Payouts</span>
               </div>
               <div className="table-wrap"><table>
                 <thead>
-                  <tr><th>Payout ID</th><th>Teacher</th><th>Amount</th><th>UPI / Bank ID</th><th>Date Requested</th><th>Status</th><th>Action</th></tr>
+                  <tr><th>ID</th><th>Teacher</th><th>Item</th><th>Gross</th><th>Comm.</th><th>Net Payout</th><th>Teacher UPI / QR</th><th>Status</th><th>Action</th></tr>
                 </thead>
                 <tbody>
-                  {payouts.map((p) => (
+                  {payoutsQueue.map((p) => (
                     <tr key={p.id}>
                       <td>#{p.id}</td>
-                      <td><strong>{p.teacherName}</strong></td>
-                      <td><strong>₹{p.amount.toLocaleString()}</strong></td>
-                      <td><code>{p.bankUpi}</code></td>
-                      <td>{p.requestedAt}</td>
+                      <td><strong>{p.teacherName}</strong><br /><small>{p.teacherMobile}</small></td>
+                      <td>{p.itemTitle || '-'}</td>
+                      <td>₹{Number(p.grossAmount || 0).toFixed(0)}</td>
+                      <td>₹{Number(p.commissionAmount || 0).toFixed(0)}</td>
+                      <td><strong>₹{Number(p.netAmount || 0).toFixed(0)}</strong></td>
                       <td>
-                        <span className={`badge ${p.status === 'Settled' ? 'badge-green' : 'badge-red'}`}>{p.status}</span>
+                        <code>{p.teacherUpiId || 'Not set'}</code>
+                        {p.teacherQrUrl && (
+                          <div><a href={p.teacherQrUrl.startsWith('http') ? p.teacherQrUrl : `${ROOT_API.replace(/\/api$/, '')}${p.teacherQrUrl}`} target="_blank" rel="noreferrer" style={{ fontSize: '11px' }}>View QR</a></div>
+                        )}
                       </td>
+                      <td><span className={`badge ${p.status === 'Paid' ? 'badge-green' : 'badge-orange'}`}>{p.status}</span></td>
                       <td>
-                        {p.status === 'Requested' ? (
-                          <button className="btn btn-approve" onClick={() => { setActiveModal('settlePayout'); setModalData(p); }}>
-                            Settle IMPS/UPI
-                          </button>
+                        {p.status !== 'Paid' ? (
+                          <button className="btn btn-approve" onClick={() => openModal('markPayoutPaid', p)}>Mark Paid</button>
                         ) : (
-                          <span style={{ fontSize: '12px', color: '#15803d', fontWeight: 600 }}>Settled ✓</span>
+                          <small style={{ color: '#15803d', fontWeight: 700 }}>Paid ({p.settlementReference})</small>
                         )}
                       </td>
                     </tr>
                   ))}
+                  {payoutsQueue.length === 0 && (
+                    <tr><td colSpan="9" style={{ textAlign: 'center', color: '#5a657d', padding: '16px' }}>No teacher payouts queued yet.</td></tr>
+                  )}
                 </tbody>
               </table></div>
             </div>
@@ -2166,7 +2267,136 @@ export default function App() {
           </div>
         )}
 
+        {tab === 'premiumCatalog' && (
+          <div>
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Create Admin Premium Batch / Course</h3>
+              </div>
+              <form onSubmit={handleCreatePremBatch} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                <input className="input-control" placeholder="Batch Title *" required value={newPremBatch.title} onChange={(e) => setNewPremBatch({ ...newPremBatch, title: e.target.value })} />
+                <input className="input-control" placeholder="Subject" value={newPremBatch.subject} onChange={(e) => setNewPremBatch({ ...newPremBatch, subject: e.target.value })} />
+                <input className="input-control" placeholder="Class / Exam" value={newPremBatch.classGrade} onChange={(e) => setNewPremBatch({ ...newPremBatch, classGrade: e.target.value })} />
+                <input className="input-control" type="number" placeholder="Fee ₹" value={newPremBatch.monthlyFee} onChange={(e) => setNewPremBatch({ ...newPremBatch, monthlyFee: Number(e.target.value) })} />
+                <select className="input-control" value={newPremBatch.targetAudience} onChange={(e) => setNewPremBatch({ ...newPremBatch, targetAudience: e.target.value })}>
+                  <option value="student">Students Only</option>
+                  <option value="teacher">Teachers Only</option>
+                  <option value="both">Both (Students & Teachers)</option>
+                </select>
+                <input className="input-control" type="number" placeholder="Comm %" value={newPremBatch.commissionPercent} onChange={(e) => setNewPremBatch({ ...newPremBatch, commissionPercent: Number(e.target.value) })} />
+                <button type="submit" className="btn btn-orange">+ Create Premium Batch</button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Create Admin Premium Test Series</h3>
+              </div>
+              <form onSubmit={handleCreatePremTest} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                <input className="input-control" placeholder="Test Series Title *" required value={newPremTest.title} onChange={(e) => setNewPremTest({ ...newPremTest, title: e.target.value })} />
+                <input className="input-control" placeholder="Subject" value={newPremTest.subject} onChange={(e) => setNewPremTest({ ...newPremTest, subject: e.target.value })} />
+                <input className="input-control" type="number" placeholder="Price ₹" value={newPremTest.price} onChange={(e) => setNewPremTest({ ...newPremTest, price: Number(e.target.value) })} />
+                <select className="input-control" value={newPremTest.targetAudience} onChange={(e) => setNewPremTest({ ...newPremTest, targetAudience: e.target.value })}>
+                  <option value="student">Students Only</option>
+                  <option value="teacher">Teachers Only</option>
+                  <option value="both">Both</option>
+                </select>
+                <button type="submit" className="btn btn-navy">+ Create Test Series</button>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>Pending Teacher Promotion Requests</h3>
+              </div>
+              <div className="table-wrap"><table>
+                <thead><tr><th>Type</th><th>Title</th><th>Teacher</th><th>Fee / Price</th><th>Action</th></tr></thead>
+                <tbody>
+                  {(premiumCatalog.pendingBatches || []).map((b) => (
+                    <tr key={`pb-${b.id}`}>
+                      <td>Batch</td><td><strong>{b.title}</strong></td><td>{b.teacherName}</td><td>₹{b.monthlyFee}</td>
+                      <td>
+                        <button className="btn btn-approve btn-sm" onClick={() => openModal('promoteContent', { itemType: 'batch', ...b })}>Approve / Configure</button>
+                        <button className="btn btn-reject btn-sm" style={{ marginLeft: '6px' }} onClick={() => handlePromoteContent('batch', b.id, 'Reject', 'student', null)}>Reject</button>
+                      </td>
+                    </tr>
+                  ))}
+                  {(premiumCatalog.pendingTests || []).map((t) => (
+                    <tr key={`pt-${t.id}`}>
+                      <td>Mock Test</td><td><strong>{t.title}</strong></td><td>{t.teacherName}</td><td>{t.isFree ? 'FREE' : `₹${t.price}`}</td>
+                      <td>
+                        <button className="btn btn-approve btn-sm" onClick={() => openModal('promoteContent', { itemType: 'mocktest', ...t })}>Approve / Configure</button>
+                        <button className="btn btn-reject btn-sm" style={{ marginLeft: '6px' }} onClick={() => handlePromoteContent('mocktest', t.id, 'Reject', 'student', null)}>Reject</button>
+                      </td>
+                    </tr>
+                  ))}
+                  {(premiumCatalog.pendingBatches || []).length === 0 && (premiumCatalog.pendingTests || []).length === 0 && (
+                    <tr><td colSpan="5" style={{ textAlign: 'center', color: '#64748b' }}>No pending promotion requests.</td></tr>
+                  )}
+                </tbody>
+              </table></div>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header"><h3>Active Premium Batches & Teacher Batches (1-Click Transfer)</h3></div>
+              <div className="table-wrap"><table>
+                <thead><tr><th>Title</th><th>Teacher</th><th>Audience</th><th>Fee</th><th>Comm %</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  {[...(premiumCatalog.premiumBatches || []), ...(premiumCatalog.teacherBatches || [])].map((b) => (
+                    <tr key={b.id}>
+                      <td><strong>{b.title}</strong><br /><small>{b.subject} • {(b.folders || []).length} folders</small></td>
+                      <td>{b.teacherName}</td>
+                      <td>{b.targetAudience || 'student'}</td>
+                      <td>₹{b.monthlyFee}</td>
+                      <td>{b.commissionPercent != null ? `${b.commissionPercent}%` : 'Global'}</td>
+                      <td><span className={`badge ${b.isPremium ? 'badge-green' : ''}`}>{b.isPremium ? 'PREMIUM ✓' : 'Standard'}</span></td>
+                      <td>
+                        {!b.isPremium && (
+                          <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'batch', ...b })}>Transfer to Premium</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </div>
+          </div>
+        )}
+
         {/* MODALS */}
+        {activeModal === 'promoteContent' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Promote to Premium: {modalData.title}</h3>
+              <div style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
+                <select id="promAud" className="input-control" defaultValue={modalData.targetAudience || 'student'}>
+                  <option value="student">Students Only</option>
+                  <option value="teacher">Teachers Only</option>
+                  <option value="both">Both (Students & Teachers)</option>
+                </select>
+                <input id="promComm" className="input-control" type="number" placeholder="Custom Commission % (leave blank for global)" defaultValue={modalData.commissionPercent ?? ''} />
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-approve" onClick={() => handlePromoteContent(modalData.itemType, modalData.id, 'Approve', document.getElementById('promAud').value, document.getElementById('promComm').value)}>Confirm Promote</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'markPayoutPaid' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Mark Teacher Payout Paid: {modalData.teacherName}</h3>
+              <p style={{ fontSize: '13px', color: '#64748b' }}>Net Amount: <strong>₹{Number(modalData.netAmount || 0).toFixed(2)}</strong> • UPI: <code>{modalData.teacherUpiId || '-'}</code></p>
+              <input id="payoutUtrInput" className="input-control" placeholder="Enter Bank / UPI Payout UTR *" style={{ marginTop: '8px' }} />
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-approve" onClick={() => handleMarkPayoutPaid(modalData.id, document.getElementById('payoutUtrInput').value)}>Confirm Paid</button>
+              </div>
+            </div>
+          </div>
+        )}
         {activeModal === 'editAiSub' && (
           <div className="modal-overlay">
             <div className="modal-box">

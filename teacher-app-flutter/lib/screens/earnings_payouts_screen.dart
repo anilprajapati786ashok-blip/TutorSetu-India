@@ -114,8 +114,9 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
         builder: (ctx, setModalState) {
           final currentAmt = (double.tryParse(amtCtrl.text.trim()) ?? defaultAmount);
           final safeAmt = currentAmt > 0 ? currentAmt : defaultAmount;
+          final orderRef = 'TS_${itemType}_0';
           final upiDeepLink =
-              'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&am=${safeAmt.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent(itemTitle)}';
+              'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&am=${safeAmt.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent(orderRef)}';
           return SafeArea(
             child: Padding(
               padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
@@ -227,10 +228,11 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
                               const SizedBox(height: 10),
                               SizedBox(
                                 width: double.infinity,
-                                child: OutlinedButton.icon(
+                                child: ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.saffronOrange),
                                   onPressed: () => launchUrl(Uri.parse(upiDeepLink), mode: LaunchMode.externalApplication),
                                   icon: const Icon(Icons.open_in_new, size: 16),
-                                  label: const Text('Pay with UPI App'),
+                                  label: Text('Pay ₹${safeAmt.toStringAsFixed(0)} via UPI App'),
                                 ),
                               ),
                               if (adminMsg.isNotEmpty) ...[
@@ -252,11 +254,11 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
                     decoration: const InputDecoration(labelText: 'Amount Paid (₹)'),
                   ),
                   const SizedBox(height: 8),
-                  TextField(controller: upiCtrl, decoration: const InputDecoration(labelText: 'Your UPI ID (used to pay) *')),
+                  TextField(controller: refCtrl, decoration: const InputDecoration(labelText: '12-Digit UTR / Transaction Ref *')),
                   const SizedBox(height: 8),
-                  TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Your Phone Number *')),
+                  TextField(controller: upiCtrl, decoration: const InputDecoration(labelText: 'Your UPI ID (Optional)')),
                   const SizedBox(height: 8),
-                  TextField(controller: refCtrl, decoration: const InputDecoration(labelText: 'UTR / Transaction Ref (Optional)')),
+                  TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Your Phone Number (Optional)')),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
                     onPressed: uploading
@@ -274,24 +276,24 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
                             });
                           },
                     icon: const Icon(Icons.upload_file),
-                    label: Text(uploading ? 'Uploading Screenshot...' : (screenshotName ?? 'Upload Payment Screenshot *')),
+                    label: Text(uploading ? 'Uploading Screenshot...' : (screenshotName ?? 'Upload Payment Screenshot (Optional)')),
                   ),
                   const SizedBox(height: 12),
                   ElevatedButton(
                     onPressed: submitting
                         ? null
                         : () async {
-                            if (screenshotUrl == null || screenshotUrl!.isEmpty || upiCtrl.text.trim().isEmpty || phoneCtrl.text.trim().isEmpty) {
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please upload screenshot and enter UPI ID & Phone.')));
+                            if (refCtrl.text.trim().length < 6) {
+                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter valid UTR / Transaction ID.')));
                               return;
                             }
                             setModalState(() => submitting = true);
                             final res = await TeacherApiService.submitPaymentProof({
-                              'payeeType': payeeType,
+                              'payeeType': 'Admin',
                               'itemType': itemType,
                               'itemTitle': itemTitle,
                               'amount': double.tryParse(amtCtrl.text) ?? defaultAmount,
-                              'screenshotUrl': screenshotUrl,
+                              'screenshotUrl': screenshotUrl ?? '',
                               'payerUpiId': upiCtrl.text.trim(),
                               'payerPhone': phoneCtrl.text.trim(),
                               'transactionRef': refCtrl.text.trim(),
@@ -394,43 +396,30 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            // Udhar Khata (10% Commission) Card
+            // Centralized Admin UPI & Payout Info Banner (Udhar Khata checkout disabled)
             Card(
-              color: _udharBalance >= _udharLimit ? const Color(0xFFFFEBEE) : const Color(0xFFFFF4E5),
+              color: const Color(0xFFEAF7EE),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    const Row(
                       children: [
-                        const Text('Udhar Khata (10% Commission)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: TutorSetuTeacherTheme.navyBlue)),
-                        Text('₹${_udharBalance.toStringAsFixed(0)} / ₹${_udharLimit.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.saffronOrange)),
+                        Icon(Icons.verified_user, color: TutorSetuTeacherTheme.successGreen, size: 20),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Centralized Admin UPI & Payout Ledger',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: TutorSetuTeacherTheme.navyBlue),
+                          ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: LinearProgressIndicator(
-                        value: _udharLimit > 0 ? (_udharBalance / _udharLimit).clamp(0.0, 1.0) : 0.0,
-                        minHeight: 8,
-                        backgroundColor: Colors.white,
-                        valueColor: AlwaysStoppedAnimation<Color>(_udharBalance >= _udharLimit ? Colors.red : TutorSetuTeacherTheme.saffronOrange),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Remaining Limit: ₹${(_udharLimit - _udharBalance).clamp(0.0, _udharLimit).toStringAsFixed(0)} • '
-                      '${_udharBalance >= _udharLimit ? 'Limit reached! Pay Admin to approve more students.' : '10% commission is added per student approval (₹${_udharLimit.toStringAsFixed(0)} limit).'}',
-                      style: const TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
-                    ),
-                    const SizedBox(height: 10),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.navyBlue, foregroundColor: Colors.white),
-                      onPressed: _showPayAdminKhataModal,
-                      icon: const Icon(Icons.qr_code_scanner, size: 18),
-                      label: const Text('Settle Udhar Khata (Pay Admin)'),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'All student purchases go via Admin UPI. Once Admin verifies a payment, your net earnings (after commission) are queued automatically for payout to your saved UPI ID / QR in Teacher Profile.',
+                      style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
                     ),
                   ],
                 ),

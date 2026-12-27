@@ -1,15 +1,56 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-class AppLang {
-  static final ValueNotifier<String> current = ValueNotifier<String>('EN');
+class AppThemeController {
+  static final ValueNotifier<ThemeMode> mode = ValueNotifier<ThemeMode>(ThemeMode.light);
 
-  static bool get isHindi => current.value == 'HI';
+  static bool get isDark => mode.value == ThemeMode.dark;
 
-  static void toggle() {
-    current.value = isHindi ? 'EN' : 'HI';
+  static Future<void> init() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('app_theme_mode') ?? 'light';
+      mode.value = saved == 'dark' ? ThemeMode.dark : ThemeMode.light;
+    } catch (_) {}
+  }
+
+  static Future<void> toggle() async {
+    mode.value = isDark ? ThemeMode.light : ThemeMode.dark;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('app_theme_mode', isDark ? 'dark' : 'light');
+    } catch (_) {}
+  }
+}
+
+class AppLanguageController {
+  static final ValueNotifier<String> lang = ValueNotifier<String>('EN');
+
+  static bool get isHindi => lang.value == 'HI';
+
+  static Future<void> init() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      lang.value = prefs.getString('app_lang') ?? 'EN';
+    } catch (_) {}
+  }
+
+  static Future<void> toggle() async {
+    lang.value = isHindi ? 'EN' : 'HI';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('app_lang', lang.value);
+    } catch (_) {}
   }
 
   static String t(String en, String hi) => isHindi ? hi : en;
+}
+
+class AppLang {
+  static ValueNotifier<String> get current => AppLanguageController.lang;
+  static bool get isHindi => AppLanguageController.isHindi;
+  static Future<void> toggle() => AppLanguageController.toggle();
+  static String t(String en, String hi) => AppLanguageController.t(en, hi);
 }
 
 class TutorSetuTheme {
@@ -87,6 +128,58 @@ class TutorSetuTheme {
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: navyBlue, width: 1.8),
+        ),
+      ),
+    );
+  }
+
+  static ThemeData get darkThemeData {
+    const darkBg = Color(0xFF111318);
+    const darkCard = Color(0xFF1A1D24);
+    const darkHeader = Color(0xFF0B2D7A);
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: darkBg,
+      colorScheme: ColorScheme.fromSeed(
+        brightness: Brightness.dark,
+        seedColor: darkHeader,
+        primary: const Color(0xFF1652E6),
+        secondary: saffronOrange,
+        surface: darkCard,
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: darkHeader,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        centerTitle: false,
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: saffronOrange,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+        ),
+      ),
+      cardTheme: CardThemeData(
+        color: darkCard,
+        elevation: 1.5,
+        shadowColor: Colors.black.withValues(alpha: 0.4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: const Color(0xFF232732),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFF2F3545)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: saffronOrange, width: 1.6),
         ),
       ),
     );

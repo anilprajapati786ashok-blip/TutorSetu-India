@@ -1320,4 +1320,28 @@ public class TeacherController : ControllerBase
         await _db.SaveChangesAsync();
         return Ok(new { message = "Question deleted." });
     }
+
+    // 25. Teacher Request Premium Listing for Batch or Mock Test
+    [HttpPost("request-premium/{itemType}/{id}")]
+    public async Task<IActionResult> RequestPremiumListing(string itemType, ulong id)
+    {
+        if (string.Equals(itemType, "batch", StringComparison.OrdinalIgnoreCase))
+        {
+            var b = await _db.CourseBatches.FirstOrDefaultAsync(x => x.Id == id && x.TeacherId == CurrentUserId);
+            if (b == null) return NotFound(new { message = "Batch not found." });
+            b.PromotionStatus = "pending";
+            b.PromotedFromTeacherId = CurrentUserId;
+        }
+        else if (string.Equals(itemType, "mocktest", StringComparison.OrdinalIgnoreCase))
+        {
+            var t = await _db.WeeklyMockTests.FirstOrDefaultAsync(x => x.Id == id && x.TeacherId == CurrentUserId);
+            if (t == null) return NotFound(new { message = "Mock test not found." });
+            t.PromotionStatus = "pending";
+            t.PromotedFromTeacherId = CurrentUserId;
+        }
+        else return BadRequest(new { message = "Invalid item type." });
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Premium listing request sent to Admin!" });
+    }
 }

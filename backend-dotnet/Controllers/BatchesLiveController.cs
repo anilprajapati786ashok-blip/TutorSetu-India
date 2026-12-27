@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TutorSetu.API.Data;
@@ -242,5 +243,60 @@ public class BatchesLiveController : ControllerBase
         ).ToListAsync();
 
         return Ok(new { presentCount = records.Count(r => r.Status == "Present"), records });
+    }
+
+    [AllowAnonymous]
+    [HttpGet("premium")]
+    public async Task<IActionResult> GetPremiumBatches([FromQuery] string audience = "student")
+    {
+        var aud = string.IsNullOrWhiteSpace(audience) ? "student" : audience.Trim().ToLowerInvariant();
+        var batches = await _db.CourseBatches.AsNoTracking()
+            .Where(b => b.IsActive && b.IsPremium && (b.TargetAudience == "both" || b.TargetAudience == aud))
+            .OrderByDescending(b => b.CreatedAt)
+            .ToListAsync();
+
+        var batchIds = batches.Select(b => b.Id).ToList();
+        var folders = await _db.BatchSubjectFolders.AsNoTracking()
+            .Where(f => batchIds.Contains(f.BatchId))
+            .OrderBy(f => f.SortOrder)
+            .ToListAsync();
+        var folderIds = folders.Select(f => f.Id).ToList();
+        var items = await _db.BatchPlaylistItems.AsNoTracking()
+            .Where(i => folderIds.Contains(i.FolderId))
+            .ToListAsync();
+        var sessions = await _db.BatchLiveSessions.AsNoTracking()
+            .Where(s => batchIds.Contains(s.BatchId))
+            .OrderByDescending(s => s.IsLiveNow)
+            .ToListAsync();
+
+        var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.FullName);
+
+        var result = batches.Select(b => new
+        {
+            b.Id,
+            b.TeacherId,
+            teacherName = users.GetValueOrDefault(b.TeacherId, "TutorSetu Official"),
+            b.Title,
+            b.Subject,
+            b.ClassGrade,
+            b.Description,
+            b.MonthlyFee,
+            b.ScheduleText,
+            b.ThumbnailUrl,
+            b.CategoryName,
+            b.IsPremium,
+            b.TargetAudience,
+            sessions = sessions.Where(s => s.BatchId == b.Id),
+            folders = folders.Where(f => f.BatchId == b.Id).Select(f => new
+            {
+                f.Id,
+                f.FolderName,
+                f.Description,
+                f.SortOrder,
+                f.ParentFolderId,
+                items = items.Where(i => i.FolderId == f.Id)
+            })
+        });
+        return Ok(result);
     }
 }

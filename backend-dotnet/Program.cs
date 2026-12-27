@@ -150,6 +150,33 @@ try
           ('admin_payment_message', 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.');");
 
     await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE course_batches
+          ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS target_audience VARCHAR(20) NOT NULL DEFAULT 'student',
+          ADD COLUMN IF NOT EXISTS commission_percent DECIMAL(5,2) NULL,
+          ADD COLUMN IF NOT EXISTS promoted_from_teacher_id BIGINT UNSIGNED NULL,
+          ADD COLUMN IF NOT EXISTS promotion_status VARCHAR(20) NOT NULL DEFAULT 'none';");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE weekly_mock_tests
+          ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS target_audience VARCHAR(20) NOT NULL DEFAULT 'student',
+          ADD COLUMN IF NOT EXISTS commission_percent DECIMAL(5,2) NULL,
+          ADD COLUMN IF NOT EXISTS promoted_from_teacher_id BIGINT UNSIGNED NULL,
+          ADD COLUMN IF NOT EXISTS promotion_status VARCHAR(20) NOT NULL DEFAULT 'none';");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE batch_subject_folders
+          ADD COLUMN IF NOT EXISTS parent_folder_id BIGINT UNSIGNED NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE batch_playlist_items
+          ADD COLUMN IF NOT EXISTS mock_test_id BIGINT UNSIGNED NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE teacher_payouts
+          ADD COLUMN IF NOT EXISTS payment_proof_id BIGINT UNSIGNED NULL,
+          ADD COLUMN IF NOT EXISTS gross_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+          ADD COLUMN IF NOT EXISTS commission_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+          ADD COLUMN IF NOT EXISTS item_title VARCHAR(250) NULL;");
+
+    await db.Database.ExecuteSqlRawAsync(@"
         CREATE TABLE IF NOT EXISTS ai_studio_subscriptions (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
           teacher_user_id BIGINT UNSIGNED NOT NULL UNIQUE,

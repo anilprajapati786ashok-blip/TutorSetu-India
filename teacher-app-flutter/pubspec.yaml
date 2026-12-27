@@ -1,7 +1,7 @@
 name: tutorsetu_teacher_app
 description: TutorSetu India - Teacher App (Genuine Leads, Availability, YouTube Unlisted Live Batches, Transparent Earnings & Payouts)
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.1+4
 
 environment:
   sdk: '>=3.2.0 <4.0.0'

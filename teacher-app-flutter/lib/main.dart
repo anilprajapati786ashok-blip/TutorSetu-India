@@ -4,7 +4,10 @@ import 'services/api_service.dart';
 import 'screens/teacher_login_screen.dart';
 import 'screens/teacher_dashboard_screen.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await AppThemeController.init();
+  await AppLanguageController.init();
   runApp(const TutorSetuTeacherApp());
 }
 
@@ -13,11 +16,19 @@ class TutorSetuTeacherApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'TutorSetu India - Teacher Partner',
-      debugShowCheckedModeBanner: false,
-      theme: TutorSetuTeacherTheme.themeData,
-      home: const _TeacherAuthGate(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppThemeController.mode,
+      builder: (_, themeMode, __) => ValueListenableBuilder<String>(
+        valueListenable: AppLanguageController.lang,
+        builder: (_, __, ___) => MaterialApp(
+          title: 'TutorSetu India - Teacher Partner',
+          debugShowCheckedModeBanner: false,
+          theme: TutorSetuTeacherTheme.themeData,
+          darkTheme: TutorSetuTeacherTheme.darkThemeData,
+          themeMode: themeMode,
+          home: const _TeacherAuthGate(),
+        ),
+      ),
     );
   }
 }

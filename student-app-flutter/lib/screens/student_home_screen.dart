@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/tutor_profile_card.dart';
+import '../widgets/developer_footer.dart';
 import 'tutor_detail_screen.dart';
 import 'tutor_compare_screen.dart';
 import 'requirement_form_screen.dart';
@@ -9,10 +10,8 @@ import 'live_batches_screen.dart';
 import 'learning_hub_screen.dart';
 import 'parent_dashboard_screen.dart';
 import 'nearby_tutors_map_screen.dart';
-import 'class_calendar_screen.dart';
-import 'policy_pages_screen.dart';
 import 'student_profile_screen.dart';
-import '../widgets/developer_footer.dart';
+import 'premium_catalog_screen.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({super.key});
@@ -24,51 +23,54 @@ class StudentHomeScreen extends StatefulWidget {
 class _StudentHomeScreenState extends State<StudentHomeScreen> {
   int _selectedIndex = 0;
 
-  final List<Widget> _pages = const [
-    _DiscoverTutorsTab(),
-    RequirementFormScreen(),
-    LearningHubScreen(),
-    LiveBatchesScreen(),
-    ParentDashboardScreen(),
-  ];
-
   @override
   Widget build(BuildContext context) {
-    return ResponsiveWebContainer(
-      allowWideGrid: true,
-      child: Scaffold(
-        body: _pages[_selectedIndex],
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _selectedIndex,
-          indicatorColor: TutorSetuTheme.orangeLight,
-          onDestinationSelected: (i) => setState(() => _selectedIndex = i),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home, color: TutorSetuTheme.saffronOrange),
-              label: 'Tutors',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.auto_awesome_outlined),
-              selectedIcon: Icon(Icons.auto_awesome, color: TutorSetuTheme.saffronOrange),
-              label: 'Smart Match',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.school_outlined),
-              selectedIcon: Icon(Icons.school, color: TutorSetuTheme.saffronOrange),
-              label: 'Learning Hub',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.live_tv_outlined),
-              selectedIcon: Icon(Icons.live_tv, color: TutorSetuTheme.saffronOrange),
-              label: 'Live Batches',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.dashboard_outlined),
-              selectedIcon: Icon(Icons.dashboard, color: TutorSetuTheme.saffronOrange),
-              label: 'Student Hub',
-            ),
-          ],
+    final pages = [
+      _DiscoverTutorsTab(onSwitchTab: (i) => setState(() => _selectedIndex = i)),
+      const LiveBatchesScreen(),
+      const LearningHubScreen(),
+      const RequirementFormScreen(),
+      const StudentProfileScreen(),
+    ];
+
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLanguageController.lang,
+      builder: (_, __, ___) => ResponsiveWebContainer(
+        allowWideGrid: true,
+        child: Scaffold(
+          body: pages[_selectedIndex],
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _selectedIndex,
+            indicatorColor: TutorSetuTheme.saffronOrange.withValues(alpha: 0.16),
+            onDestinationSelected: (i) => setState(() => _selectedIndex = i),
+            destinations: [
+              NavigationDestination(
+                icon: const Icon(Icons.home_outlined),
+                selectedIcon: const Icon(Icons.home, color: TutorSetuTheme.saffronOrange),
+                label: AppLanguageController.t('Home', 'होम'),
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.live_tv_outlined),
+                selectedIcon: const Icon(Icons.live_tv, color: TutorSetuTheme.saffronOrange),
+                label: AppLanguageController.t('Batches', 'बैच'),
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.quiz_outlined),
+                selectedIcon: const Icon(Icons.quiz, color: TutorSetuTheme.saffronOrange),
+                label: AppLanguageController.t('Tests', 'टेस्ट'),
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.post_add_outlined),
+                selectedIcon: const Icon(Icons.post_add, color: TutorSetuTheme.saffronOrange),
+                label: AppLanguageController.t('Post Need', 'ज़रूरत'),
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.person_outline),
+                selectedIcon: const Icon(Icons.person, color: TutorSetuTheme.saffronOrange),
+                label: AppLanguageController.t('Profile', 'प्रोफ़ाइल'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -76,7 +78,8 @@ class _StudentHomeScreenState extends State<StudentHomeScreen> {
 }
 
 class _DiscoverTutorsTab extends StatefulWidget {
-  const _DiscoverTutorsTab();
+  final ValueChanged<int> onSwitchTab;
+  const _DiscoverTutorsTab({required this.onSwitchTab});
 
   @override
   State<_DiscoverTutorsTab> createState() => _DiscoverTutorsTabState();
@@ -87,20 +90,23 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
   bool _loading = false;
   List<dynamic> _tutors = [];
   List<dynamic> _catalogCategories = [];
+  List<dynamic> _liveBatches = [];
   Map<String, dynamic> _studentProfile = {};
 
   String _selectedParentCat = 'All';
   String? _selectedSubCat;
   String _selectedMode = 'All';
   final TextEditingController _searchCtrl = TextEditingController();
+  final PageController _promoCtrl = PageController();
+  int _promoIndex = 0;
 
   static const List<Map<String, dynamic>> _parentTiles = [
-    {'label': 'All', 'parent': 'All', 'icon': Icons.apps_rounded},
-    {'label': 'Class 1–12', 'parent': 'Class 1-12', 'icon': Icons.menu_book_rounded},
-    {'label': 'JEE', 'parent': 'JEE', 'icon': Icons.science_rounded},
-    {'label': 'NEET', 'parent': 'NEET', 'icon': Icons.biotech_rounded},
-    {'label': 'UPSC', 'parent': 'UPSC', 'icon': Icons.account_balance_rounded},
-    {'label': 'One-Day Exams', 'parent': 'One-Day Exams', 'icon': Icons.bolt_rounded},
+    {'label': 'All', 'hi': 'सभी', 'parent': 'All', 'icon': Icons.apps_rounded},
+    {'label': 'Class 1–12', 'hi': 'कक्षा 1–12', 'parent': 'Class 1-12', 'icon': Icons.menu_book_rounded},
+    {'label': 'JEE', 'hi': 'जेईई', 'parent': 'JEE', 'icon': Icons.science_rounded},
+    {'label': 'NEET', 'hi': 'नीट', 'parent': 'NEET', 'icon': Icons.biotech_rounded},
+    {'label': 'UPSC', 'hi': 'यूपीएससी', 'parent': 'UPSC', 'icon': Icons.account_balance_rounded},
+    {'label': 'One-Day', 'hi': 'वन-डे', 'parent': 'One-Day Exams', 'icon': Icons.bolt_rounded},
   ];
 
   @override
@@ -109,9 +115,26 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
     _loadInitial();
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _promoCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _loadInitial() async {
-    _catalogCategories = await ApiService.getCatalogCategories();
-    _studentProfile = await ApiService.getStudentProfile();
+    final results = await Future.wait([
+      ApiService.getCatalogCategories(),
+      ApiService.getStudentProfile(),
+      ApiService.getActiveBatches(),
+    ]);
+    if (mounted) {
+      setState(() {
+        _catalogCategories = results[0] as List<dynamic>;
+        _studentProfile = results[1] as Map<String, dynamic>;
+        _liveBatches = results[2] as List<dynamic>;
+      });
+    }
     await _fetchTutors();
   }
 
@@ -127,9 +150,7 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
         setState(() => _tutors = _applyClientModeFilter(data));
       }
     } catch (_) {
-      if (mounted) {
-        setState(() => _tutors = []);
-      }
+      if (mounted) setState(() => _tutors = []);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -180,7 +201,7 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Select $label Track', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue)),
+              Text('Select $label Track', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
               const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
@@ -192,7 +213,7 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                     label: Text(subName),
                     selected: selected,
                     selectedColor: TutorSetuTheme.navyBlue,
-                    labelStyle: TextStyle(color: selected ? Colors.white : TutorSetuTheme.navyBlue, fontWeight: FontWeight.w700),
+                    labelStyle: TextStyle(color: selected ? Colors.white : null, fontWeight: FontWeight.w700),
                     onSelected: (_) {
                       Navigator.pop(ctx);
                       setState(() {
@@ -214,20 +235,14 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
 
   void _openComparisonScreen() {
     if (_compareIds.length < 2) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => TutorCompareScreen(tutorIds: _compareIds.toList())),
-    );
+    Navigator.push(context, MaterialPageRoute(builder: (_) => TutorCompareScreen(tutorIds: _compareIds.toList())));
   }
 
   void _showMatchBreakdownDialog(Map<String, dynamic> tutor) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(
-          'Smart Match: ${tutor['name'] ?? tutor['fullName']}',
-          style: const TextStyle(fontWeight: FontWeight.bold, color: TutorSetuTheme.navyBlue, fontSize: 16),
-        ),
+        title: Text('Smart Match: ${tutor['name'] ?? tutor['fullName']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -247,10 +262,7 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
           ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => TutorDetailScreen(teacherId: (tutor['id'] ?? tutor['teacherId'] ?? 2) as int)),
-              );
+              Navigator.push(context, MaterialPageRoute(builder: (_) => TutorDetailScreen(teacherId: (tutor['id'] ?? tutor['teacherId'] ?? 2) as int)));
             },
             child: const Text('View Profile'),
           ),
@@ -276,361 +288,510 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
     );
   }
 
+  Map<String, dynamic>? _findActiveLiveBatch() {
+    for (final b in _liveBatches) {
+      if (b is Map && b['isLiveNow'] == true) {
+        return Map<String, dynamic>.from(b);
+      }
+    }
+    return _liveBatches.isNotEmpty && _liveBatches.first is Map ? Map<String, dynamic>.from(_liveBatches.first as Map) : null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<String>(
-      valueListenable: AppLang.current,
-      builder: (context, _, __) {
-        return Scaffold(
-          appBar: AppBar(
-            title: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.asset('assets/images/logo.jpeg', height: 32, width: 32, fit: BoxFit.cover),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text('TutorSetu India', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17), overflow: TextOverflow.ellipsis),
-                ),
-              ],
-            ),
-            actions: [
-              if (_compareIds.length >= 2)
-                TextButton.icon(
-                  onPressed: _openComparisonScreen,
-                  icon: const Icon(Icons.compare_arrows, color: TutorSetuTheme.saffronOrange),
-                  label: Text('Compare (${_compareIds.length})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              IconButton(
-                icon: const Icon(Icons.calendar_month_outlined),
-                tooltip: 'Class Timetable',
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ClassCalendarScreen())),
+    final isDark = AppThemeController.isDark;
+    final t = AppLanguageController.t;
+    final city = (_studentProfile['city'] ?? 'India').toString();
+    final studentName = (_studentProfile['fullName'] ?? t('Student', 'छात्र')).toString();
+    final studentClass = (_studentProfile['classGrade'] ?? 'Class 10').toString();
+    final liveBatch = _findActiveLiveBatch();
+
+    final promos = [
+      {
+        'badge': t('FREE MOCK', 'मुफ़्त मॉक'),
+        'title': t('Weekly All-India Mock Tests & PYQs', 'साप्ताहिक ऑल-इंडिया मॉक टेस्ट और PYQs'),
+        'sub': t('Instant scorecard, accuracy % & rank analytics', 'तुरंत स्कोरकार्ड, सटीकता % और रैंक विश्लेषण'),
+        'cta': t('Start Free Mock →', 'मुफ़्त मॉक शुरू करें →'),
+        'colors': const [Color(0xFF0B2D7A), Color(0xFF1652E6)],
+        'action': () => widget.onSwitchTab(2),
+      },
+      {
+        'badge': t('100% VERIFIED', '100% सत्यापित'),
+        'title': t('Find Home & Online Tutors Near You', 'अपने पास होम और ऑनलाइन ट्यूटर खोजें'),
+        'sub': t('Free Demo Class • 14-Day Replacement Guarantee', 'मुफ़्त डेमो क्लास • 14-दिन रिप्लेसमेंट गारंटी'),
+        'cta': t('Explore Nearby Map →', 'नज़दीकी मैप देखें →'),
+        'colors': const [Color(0xFFFF6B00), Color(0xFFE04D00)],
+        'action': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NearbyTutorsMapScreen())),
+      },
+    ];
+
+    return Scaffold(
+      body: RefreshIndicator(
+        onRefresh: _loadInitial,
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            // Top Navy Rounded Header
+            Container(
+              padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 12, 16, 18),
+              decoration: const BoxDecoration(
+                color: Color(0xFF0B2D7A),
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
               ),
-              IconButton(
-                icon: const Icon(Icons.policy_outlined),
-                tooltip: 'Policies & Safety',
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PolicyPagesScreen())),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: 10, left: 4),
-                child: GestureDetector(
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StudentProfileScreen())),
-                  child: Tooltip(
-                    message: 'My Profile, Subscriptions & Downloads',
-                    child: TutorAvatar(
-                      name: (_studentProfile['fullName'] ?? 'Student').toString(),
-                      photoUrl: _studentProfile['profilePhotoUrl']?.toString(),
-                      radius: 17,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          body: RefreshIndicator(
-            onRefresh: _fetchTutors,
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                // Hero Banner
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    gradient: TutorSetuTheme.heroGradient,
-                    borderRadius: BorderRadius.circular(20),
-                    boxShadow: TutorSetuTheme.softShadow,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              child: Column(
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              AppLang.t('Find Verified Home & Online Tutors', 'सत्यापित होम और ऑनलाइन ट्यूटर खोजें'),
-                              style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900),
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(gradient: TutorSetuTheme.saffronGradient, borderRadius: BorderRadius.circular(20)),
-                            child: const Text('FREE DEMO', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
-                          ),
-                        ],
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.asset('assets/images/logo.jpeg', height: 36, width: 36, fit: BoxFit.cover),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        AppLang.t(
-                          '100% Aadhaar & Qualification Verified • 14-Day Free Replacement Guarantee',
-                          '100% आधार व योग्यता सत्यापित • 14-दिन निःशुल्क रिप्लेसमेंट गारंटी',
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('TutorSetu India', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16.5)),
+                            Row(
+                              children: [
+                                const Icon(Icons.location_on, size: 12, color: TutorSetuTheme.saffronOrange),
+                                const SizedBox(width: 3),
+                                Flexible(
+                                  child: Text(city, style: const TextStyle(color: Colors.white70, fontSize: 11.5), overflow: TextOverflow.ellipsis),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        style: const TextStyle(color: Colors.white70, fontSize: 12.5),
                       ),
-                      const SizedBox(height: 14),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          ElevatedButton.icon(
-                            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NearbyTutorsMapScreen())),
-                            icon: const Icon(Icons.map_outlined, size: 17),
-                            label: const Text('Nearby Tutor Map'),
-                            style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10)),
+                      if (_compareIds.length >= 2)
+                        IconButton(
+                          onPressed: _openComparisonScreen,
+                          icon: const Icon(Icons.compare_arrows, color: TutorSetuTheme.saffronOrange),
+                          tooltip: 'Compare',
+                        ),
+                      // Language Toggle (EN / हिं)
+                      InkWell(
+                        onTap: AppLanguageController.toggle,
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: Colors.white24),
                           ),
-                          OutlinedButton.icon(
-                            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ClassCalendarScreen())),
-                            icon: const Icon(Icons.event_note, size: 17, color: Colors.white),
-                            label: const Text('Timetable', style: TextStyle(color: Colors.white)),
-                            style: OutlinedButton.styleFrom(
-                              side: const BorderSide(color: Colors.white54),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            ),
+                          child: Text(
+                            AppLanguageController.isHindi ? 'हिं / EN' : 'EN / हिं',
+                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
                           ),
-                        ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      // Dark/Light Mode Toggle
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: AppThemeController.toggle,
+                        icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded, color: Colors.amberAccent, size: 21),
+                        tooltip: isDark ? 'Light Mode' : 'Dark Mode',
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 16),
-
-                // Search Bar
-                TextField(
-                  controller: _searchCtrl,
-                  decoration: InputDecoration(
-                    hintText: AppLang.t('Search subjects, exams (Maths, Class 10, JEE, SSC CGL)...', 'विषय या परीक्षा खोजें (Maths, JEE, SSC CGL)...'),
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: IconButton(icon: const Icon(Icons.tune), onPressed: _fetchTutors),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  ),
-                  onSubmitted: (_) => _fetchTutors(),
-                ),
-                const SizedBox(height: 12),
-
-                // Quick Access: Common Free Tests Hub
-                Card(
-                  margin: EdgeInsets.zero,
-                  color: const Color(0xFFEAF7EE),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: ListTile(
-                      dense: true,
-                      leading: const CircleAvatar(
-                        backgroundColor: TutorSetuTheme.successGreen,
-                        child: Icon(Icons.quiz_outlined, color: Colors.white, size: 19),
-                      ),
-                      title: const Text('Free Tests Hub (All Exams)', style: TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue, fontSize: 13.5)),
-                      subtitle: const Text('Attempt free MCQs & Test Paper PDFs without any payment lock', style: TextStyle(fontSize: 11.5)),
-                      trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: TutorSetuTheme.navyBlue),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(builder: (_) => const LearningHubScreen(initialTab: 0, initialFilter: 'Free Tests')),
-                      ),
+                  const SizedBox(height: 12),
+                  // Active Student Card
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white24),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // Admin-Controlled Exam & Class Category Tiles
-                SizedBox(
-                  height: 82,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _parentTiles.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 10),
-                    itemBuilder: (context, idx) {
-                      final tile = _parentTiles[idx];
-                      final label = tile['label'] as String;
-                      final parentKey = tile['parent'] as String;
-                      final selected = _selectedParentCat == label;
-                      return GestureDetector(
-                        onTap: () => _onCategoryTileTap(label, parentKey),
-                        child: Container(
-                          width: 96,
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: selected ? TutorSetuTheme.navyBlue : Colors.white,
-                            borderRadius: BorderRadius.circular(14),
-                            boxShadow: TutorSetuTheme.softShadow,
-                            border: Border.all(color: selected ? TutorSetuTheme.navyBlue : Colors.grey.shade200),
-                          ),
+                    child: Row(
+                      children: [
+                        TutorAvatar(name: studentName, photoUrl: _studentProfile['profilePhotoUrl']?.toString(), radius: 18),
+                        const SizedBox(width: 10),
+                        Expanded(
                           child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(tile['icon'] as IconData, color: selected ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue, size: 24),
-                              const SizedBox(height: 6),
-                              Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: selected ? Colors.white : TutorSetuTheme.navyBlue),
-                              ),
+                              Text(studentName, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5)),
+                              Text(studentClass, style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
                             ],
                           ),
                         ),
-                      );
-                    },
+                        OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white54),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            minimumSize: Size.zero,
+                          ),
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ParentDashboardScreen())),
+                          child: Text(t('Switch', 'बदलें'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                ],
+              ),
+            ),
 
-                if (_selectedSubCat != null) ...[
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Swipeable Hero Promo Carousel
+                  SizedBox(
+                    height: 146,
+                    child: PageView.builder(
+                      controller: _promoCtrl,
+                      itemCount: promos.length,
+                      onPageChanged: (i) => setState(() => _promoIndex = i),
+                      itemBuilder: (_, i) {
+                        final p = promos[i];
+                        return Container(
+                          margin: const EdgeInsets.only(right: 4),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(colors: p['colors'] as List<Color>, begin: Alignment.topLeft, end: Alignment.bottomRight),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(8)),
+                                    child: Text(p['badge'] as String, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)),
+                                  ),
+                                  Row(
+                                    children: [
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        icon: const Icon(Icons.chevron_left, color: Colors.white70, size: 20),
+                                        onPressed: () => _promoCtrl.previousPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(),
+                                        icon: const Icon(Icons.chevron_right, color: Colors.white70, size: 20),
+                                        onPressed: () => _promoCtrl.nextPage(duration: const Duration(milliseconds: 250), curve: Curves.easeOut),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                              Text(p['title'] as String, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              Text(p['sub'] as String, style: const TextStyle(color: Colors.white70, fontSize: 11.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              InkWell(
+                                onTap: p['action'] as VoidCallback,
+                                child: Text(p['cta'] as String, style: const TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: List.generate(promos.length, (i) => Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      width: _promoIndex == i ? 16 : 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: _promoIndex == i ? TutorSetuTheme.saffronOrange : Colors.grey.shade400,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    )),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Explore Categories Section
+                  Text(t('Explore Categories', 'श्रेणियाँ देखें'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _FeaturedGradientTile(
+                          title: t('PREMIUM BATCH / COURSE', 'प्रीमियम बैच / कोर्स'),
+                          badge: t('All Exams', 'सभी परीक्षाएं'),
+                          icon: Icons.workspace_premium_rounded,
+                          colors: const [Color(0xFF0B2D7A), Color(0xFF1652E6)],
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PremiumCatalogScreen(initialTab: 0))),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _FeaturedGradientTile(
+                          title: t('TEST SERIES', 'टेस्ट सीरीज'),
+                          badge: t('Mock Tests & PYQs', 'मॉक टेस्ट और PYQs'),
+                          icon: Icons.quiz_rounded,
+                          colors: const [Color(0xFFFF6B00), Color(0xFFE04D00)],
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PremiumCatalogScreen(initialTab: 1))),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 2.2,
+                    children: [
+                      _QuickGridTile(
+                        title: t('POST REQUIREMENT', 'ज़रूरत पोस्ट करें'),
+                        icon: Icons.auto_awesome,
+                        accent: TutorSetuTheme.saffronOrange,
+                        highlightBorder: true,
+                        onTap: () => widget.onSwitchTab(3),
+                      ),
+                      _QuickGridTile(
+                        title: t('MY TUITION', 'मेरा ट्यूशन'),
+                        icon: Icons.school_outlined,
+                        accent: const Color(0xFF14A44D),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ParentDashboardScreen())),
+                      ),
+                      _QuickGridTile(
+                        title: t('MY BATCHES', 'मेरे बैच'),
+                        icon: Icons.live_tv_rounded,
+                        accent: const Color(0xFF1652E6),
+                        onTap: () => widget.onSwitchTab(1),
+                      ),
+                      _QuickGridTile(
+                        title: t('FIND TEACHER', 'शिक्षक खोजें'),
+                        icon: Icons.map_outlined,
+                        accent: TutorSetuTheme.saffronOrange,
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const NearbyTutorsMapScreen())),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+
+                  // LIVE CLASS NOW Featured Card
+                  if (liveBatch != null)
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF1A1D24) : Colors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: TutorSetuTheme.saffronOrange.withValues(alpha: 0.45)),
+                        boxShadow: TutorSetuTheme.softShadow,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(color: Colors.red.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                            child: const Icon(Icons.podcasts, color: Colors.red, size: 24),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(t('LIVE CLASS NOW', 'लाइव क्लास जारी है'), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: Colors.red)),
+                                Text((liveBatch['title'] ?? 'Live Batch').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                Text('${liveBatch['subject'] ?? ''} • ${liveBatch['teacherName'] ?? ''}', style: const TextStyle(fontSize: 11.5, color: TutorSetuTheme.textMuted)),
+                              ],
+                            ),
+                          ),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTheme.saffronOrange, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8)),
+                            onPressed: () => widget.onSwitchTab(1),
+                            child: Text(t('Join Live', 'जुड़ें'), style: const TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                  // Tutor Discovery Search & Filters
+                  Text(t('Find Verified Tutors', 'सत्यापित ट्यूटर खोजें'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _searchCtrl,
+                    decoration: InputDecoration(
+                      hintText: t('Search subjects, exams (Maths, JEE, SSC)...', 'विषय या परीक्षा खोजें...'),
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: IconButton(icon: const Icon(Icons.tune), onPressed: _fetchTutors),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    ),
+                    onSubmitted: (_) => _fetchTutors(),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 38,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _parentTiles.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final tile = _parentTiles[i];
+                        final label = tile['label'] as String;
+                        final selected = _selectedParentCat == label;
+                        return ChoiceChip(
+                          label: Text(AppLanguageController.isHindi ? tile['hi'] as String : label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                          selected: selected,
+                          selectedColor: TutorSetuTheme.saffronOrange,
+                          labelStyle: TextStyle(color: selected ? Colors.white : null),
+                          onSelected: (_) => _onCategoryTileTap(label, tile['parent'] as String),
+                        );
+                      },
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Chip(
-                        label: Text('Track: $_selectedSubCat', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                        deleteIcon: const Icon(Icons.close, size: 16),
-                        onDeleted: () {
-                          setState(() {
-                            _selectedParentCat = 'All';
-                            _selectedSubCat = null;
-                          });
-                          _fetchTutors();
-                        },
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 10),
-
-                // Teaching Mode Chips
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      ChoiceChip(
-                        label: const Text('All Modes'),
-                        selected: _selectedMode == 'All',
-                        onSelected: (_) {
-                          setState(() => _selectedMode = 'All');
-                          _fetchTutors();
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Home Tuition (Offline)'),
-                        selected: _selectedMode == 'Offline',
-                        onSelected: (_) {
-                          setState(() => _selectedMode = 'Offline');
-                          _fetchTutors();
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Online 1-on-1'),
-                        selected: _selectedMode == 'Online',
-                        onSelected: (_) {
-                          setState(() => _selectedMode = 'Online');
-                          _fetchTutors();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                if (_loading && _tutors.isEmpty)
-                  const ShimmerListPlaceholder(count: 3)
-                else if (_tutors.isEmpty)
-                  EmptyStateIllustration(
-                    icon: Icons.person_search_rounded,
-                    title: 'No Tutors Match Your Filter',
-                    subtitle: 'Try clearing the search keyword or switching between Home & Online mode.',
-                    actionLabel: 'Reset Filters',
-                    onAction: () {
-                      _searchCtrl.clear();
-                      setState(() {
-                        _selectedParentCat = 'All';
-                        _selectedSubCat = null;
-                        _selectedMode = 'All';
-                      });
-                      _fetchTutors();
-                    },
-                  )
-                else
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isWide = constraints.maxWidth >= 760;
-                      if (!isWide) {
-                        return Column(
-                          children: _tutors.map((t) {
-                            final map = Map<String, dynamic>.from(t as Map);
-                            final tid = ((map['id'] ?? map['teacherId'] ?? 2) as num).toInt();
-                            return TutorProfileCard(
-                              tutor: map,
-                              isSelectedForCompare: _compareIds.contains(tid),
-                              onMatchTap: () => _showMatchBreakdownDialog(map),
-                              onCompareChanged: (v) {
-                                setState(() {
-                                  if (v == true && _compareIds.length < 5) {
-                                    _compareIds.add(tid);
-                                  } else {
-                                    _compareIds.remove(tid);
-                                  }
-                                });
-                              },
-                            );
-                          }).toList(),
-                        );
-                      }
-                      final rows = <Widget>[];
-                      for (int i = 0; i < _tutors.length; i += 2) {
-                        final m1 = Map<String, dynamic>.from(_tutors[i] as Map);
-                        final tid1 = ((m1['id'] ?? m1['teacherId'] ?? 2) as num).toInt();
-                        final m2 = i + 1 < _tutors.length ? Map<String, dynamic>.from(_tutors[i + 1] as Map) : null;
-                        final tid2 = m2 != null ? ((m2['id'] ?? m2['teacherId'] ?? 2) as num).toInt() : 0;
-                        rows.add(
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: TutorProfileCard(
-                                  tutor: m1,
-                                  isSelectedForCompare: _compareIds.contains(tid1),
-                                  onMatchTap: () => _showMatchBreakdownDialog(m1),
-                                  onCompareChanged: (v) {
-                                    setState(() {
-                                      if (v == true && _compareIds.length < 5) {
-                                        _compareIds.add(tid1);
-                                      } else {
-                                        _compareIds.remove(tid1);
-                                      }
-                                    });
-                                  },
-                                ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: m2 != null
-                                    ? TutorProfileCard(
-                                        tutor: m2,
-                                        isSelectedForCompare: _compareIds.contains(tid2),
-                                        onMatchTap: () => _showMatchBreakdownDialog(m2),
-                                        onCompareChanged: (v) {
-                                          setState(() {
-                                            if (v == true && _compareIds.length < 5) {
-                                              _compareIds.add(tid2);
-                                            } else {
-                                              _compareIds.remove(tid2);
-                                            }
-                                          });
-                                        },
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                            ],
+                      for (final m in const [('All', 'All Modes'), ('Offline', 'Home Tuition'), ('Online', 'Online')])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(m.$2, style: const TextStyle(fontSize: 11.5)),
+                            selected: _selectedMode == m.$1,
+                            onSelected: (_) {
+                              setState(() => _selectedMode = m.$1);
+                              _fetchTutors();
+                            },
                           ),
-                        );
-                      }
-                      return Column(children: rows);
-                    },
+                        ),
+                    ],
                   ),
-                const DeveloperFooter(),
+                  const SizedBox(height: 12),
+
+                  if (_loading)
+                    const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+                  else if (_tutors.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Center(child: Text(t('No tutors found. Try clearing filters or post a requirement!', 'कोई ट्यूटर नहीं मिला। फ़िल्टर हटाएँ या ज़रूरत पोस्ट करें!'))),
+                      ),
+                    )
+                  else
+                    ..._tutors.map((tutorRaw) {
+                      final tutor = Map<String, dynamic>.from(tutorRaw as Map);
+                      final tid = (tutor['id'] ?? tutor['teacherId'] ?? 0) as int;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: TutorProfileCard(
+                          tutor: tutor,
+                          isSelectedForCompare: _compareIds.contains(tid),
+                          onMatchTap: () => _showMatchBreakdownDialog(tutor),
+                          onCompareChanged: (v) {
+                            setState(() {
+                              if (v == true && _compareIds.length < 5) {
+                                _compareIds.add(tid);
+                              } else {
+                                _compareIds.remove(tid);
+                              }
+                            });
+                          },
+                        ),
+                      );
+                    }),
+                  const DeveloperFooter(),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FeaturedGradientTile extends StatelessWidget {
+  final String title;
+  final String badge;
+  final IconData icon;
+  final List<Color> colors;
+  final VoidCallback onTap;
+
+  const _FeaturedGradientTile({required this.title, required this.badge, required this.icon, required this.colors, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Icon(icon, color: Colors.white, size: 22),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(6)),
+                  child: Text(badge, style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)),
+                ),
               ],
             ),
+            const SizedBox(height: 10),
+            Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12.5)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickGridTile extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Color accent;
+  final bool highlightBorder;
+  final VoidCallback onTap;
+
+  const _QuickGridTile({required this.title, required this.icon, required this.accent, this.highlightBorder = false, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Card(
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: highlightBorder ? BorderSide(color: accent, width: 1.5) : BorderSide.none,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 17,
+                backgroundColor: accent.withValues(alpha: 0.14),
+                child: Icon(icon, color: accent, size: 18),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5), maxLines: 2, overflow: TextOverflow.ellipsis)),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }

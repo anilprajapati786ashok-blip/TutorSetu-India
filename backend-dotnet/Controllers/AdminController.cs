@@ -942,9 +942,6 @@ public class AdminController : ControllerBase
         if (!string.Equals(proof.Status, "Pending", StringComparison.OrdinalIgnoreCase))
             return BadRequest(new { message = $"This payment proof has already been {proof.Status}." });
 
-        if (string.Equals(proof.PayeeType, "Teacher", StringComparison.OrdinalIgnoreCase))
-            return BadRequest(new { message = "Student -> Teacher payments can only be approved/rejected by the Teacher." });
-
         var isApprove = string.Equals(dto.Decision, "Approve", StringComparison.OrdinalIgnoreCase)
             || string.Equals(dto.Decision, "Approved", StringComparison.OrdinalIgnoreCase);
 
@@ -964,9 +961,7 @@ public class AdminController : ControllerBase
                     var teacherId = proof.PayeeTeacherId ?? proof.PayerUserId;
                     var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == teacherId);
                     if (tp != null)
-                    {
                         tp.UdharKhataBalance = Math.Max(0m, tp.UdharKhataBalance - proof.Amount);
-                    }
 
                     _db.PaymentTransactions.Add(new PaymentTransaction
                     {
@@ -980,8 +975,9 @@ public class AdminController : ControllerBase
                         Status = "Paid"
                     });
                 }
-                else if (string.Equals(proof.PayeeType, "Admin", StringComparison.OrdinalIgnoreCase))
+                else
                 {
+                    // Unlock item for buyer
                     if (string.Equals(proof.ItemType, "TeacherPlan", StringComparison.OrdinalIgnoreCase))
                     {
                         var tp = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == proof.PayerUserId);
@@ -990,7 +986,7 @@ public class AdminController : ControllerBase
                     else
                     {
                         DateTime? expiresAt = DateTime.UtcNow.AddMonths(1);
-                        if (proof.ItemType == "AppPremium" && proof.ItemId.HasValue)
+                        if ((proof.ItemType == "AppPremium" || proof.ItemType == "StudentPlan") && proof.ItemId.HasValue)
                         {
                             var plan = await _db.StudentPremiumPlans.FirstOrDefaultAsync(p => p.Id == proof.ItemId.Value);
                             if (plan != null) expiresAt = DateTime.UtcNow.AddMonths(plan.DurationMonths);
@@ -1008,19 +1004,77 @@ public class AdminController : ControllerBase
                             ExpiresAt = expiresAt,
                             IsActive = true
                         });
+
+                        if (string.Equals(proof.ItemType, "Batch", StringComparison.OrdinalIgnoreCase) && proof.ItemId.HasValue)
+                        {
+                            var enrolled = await _db.BatchEnrollments.FirstOrDefaultAsync(e => e.BatchId == proof.ItemId.Value && e.StudentId == proof.PayerUserId);
+                            if (enrolled == null)
+                            {
+                                _db.BatchEnrollments.Add(new BatchEnrollment
+                                {
+                                    BatchId = proof.ItemId.Value,
+                                    StudentId = proof.PayerUserId,
+                                    PaymentStatus = "Paid"
+                                });
+                            }
+                            else
+                            {
+                                enrolled.PaymentStatus = "Paid";
+                            }
+                        }
                     }
+
+                    // Commission split & automatic Teacher Payout Queue entry
+                    decimal? overridePct = null;
+                    if (string.Equals(proof.ItemType, "Batch", StringComparison.OrdinalIgnoreCase) && proof.ItemId.HasValue)
+                    {
+                        var b = await _db.CourseBatches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == proof.ItemId.Value);
+                        overridePct = b?.CommissionPercent;
+                    }
+                    else if (string.Equals(proof.ItemType, "MockTest", StringComparison.OrdinalIgnoreCase) && proof.ItemId.HasValue)
+                    {
+                        var mt = await _db.WeeklyMockTests.AsNoTracking().FirstOrDefaultAsync(x => x.Id == proof.ItemId.Value);
+                        overridePct = mt?.CommissionPercent;
+                    }
+
+                    var globalComm = await _db.PlatformSettings.AsNoTracking().FirstOrDefaultAsync(s => s.SettingKey == "default_commission_pct");
+                    var defaultPct = decimal.TryParse(globalComm?.SettingValue, out var dp) ? dp : 10m;
+                    var effectivePct = overridePct ?? defaultPct;
+
+                    var adminCommission = proof.PayeeTeacherId.HasValue
+                        ? Math.Round(proof.Amount * (effectivePct / 100m), 2)
+                        : proof.Amount;
+                    var teacherNet = proof.PayeeTeacherId.HasValue
+                        ? Math.Max(0m, proof.Amount - adminCommission)
+                        : 0m;
 
                     _db.PaymentTransactions.Add(new PaymentTransaction
                     {
                         PayerUserId = proof.PayerUserId,
                         PayeeTeacherId = proof.PayeeTeacherId,
+                        BatchId = proof.ItemType == "Batch" ? proof.ItemId : null,
                         PaymentType = proof.ItemType,
                         GrossAmount = proof.Amount,
-                        PlatformCommission = proof.Amount,
-                        NetTeacherAmount = 0m,
+                        PlatformCommission = adminCommission,
+                        NetTeacherAmount = teacherNet,
                         GatewayReference = proof.TransactionRef ?? $"UPI_ADM_{proof.Id}",
                         Status = "Paid"
                     });
+
+                    if (proof.PayeeTeacherId.HasValue && teacherNet > 0m)
+                    {
+                        _db.TeacherPayouts.Add(new TeacherPayout
+                        {
+                            TeacherId = proof.PayeeTeacherId.Value,
+                            Amount = teacherNet,
+                            GrossAmount = proof.Amount,
+                            CommissionAmount = adminCommission,
+                            PaymentProofId = proof.Id,
+                            ItemTitle = proof.ItemTitle,
+                            Status = "Pending",
+                            RequestedAt = DateTime.UtcNow
+                        });
+                    }
                 }
             }
 
@@ -1035,6 +1089,302 @@ public class AdminController : ControllerBase
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
         });
-        return Ok(new { message = $"Payment proof #{proof.Id} marked as {proof.Status}.", proof });
+        return Ok(new { message = $"Payment proof #{proof.Id} verified & unlocked ({proof.Status}).", proof });
+    }
+
+    // =========================================================================
+    // 15. Admin Premium Catalog, Nested Folders & Teacher Content Promotion
+    // =========================================================================
+    [Authorize(Roles = "Admin")]
+    [HttpGet("premium-catalog")]
+    public async Task<IActionResult> GetPremiumCatalog()
+    {
+        var batches = await _db.CourseBatches.AsNoTracking()
+            .OrderByDescending(b => b.IsPremium)
+            .ThenByDescending(b => b.CreatedAt)
+            .ToListAsync();
+        var batchIds = batches.Select(b => b.Id).ToList();
+        var folders = await _db.BatchSubjectFolders.AsNoTracking()
+            .Where(f => batchIds.Contains(f.BatchId))
+            .OrderBy(f => f.SortOrder)
+            .ToListAsync();
+        var folderIds = folders.Select(f => f.Id).ToList();
+        var items = await _db.BatchPlaylistItems.AsNoTracking()
+            .Where(i => folderIds.Contains(i.FolderId))
+            .ToListAsync();
+
+        var tests = await _db.WeeklyMockTests.AsNoTracking()
+            .OrderByDescending(t => t.IsPremium)
+            .ThenByDescending(t => t.CreatedAt)
+            .ToListAsync();
+
+        var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.FullName);
+
+        var enrichedBatches = batches.Select(b => new
+        {
+            b.Id,
+            b.TeacherId,
+            teacherName = users.GetValueOrDefault(b.TeacherId, "Admin"),
+            b.Title,
+            b.Subject,
+            b.ClassGrade,
+            b.MonthlyFee,
+            b.ScheduleText,
+            b.ThumbnailUrl,
+            b.CategoryName,
+            b.IsPremium,
+            b.TargetAudience,
+            b.CommissionPercent,
+            b.PromotedFromTeacherId,
+            b.PromotionStatus,
+            folders = folders.Where(f => f.BatchId == b.Id).Select(f => new
+            {
+                f.Id,
+                f.FolderName,
+                f.Description,
+                f.SortOrder,
+                f.ParentFolderId,
+                items = items.Where(i => i.FolderId == f.Id)
+            })
+        });
+
+        var enrichedTests = tests.Select(t => new
+        {
+            t.Id,
+            t.TeacherId,
+            teacherName = t.TeacherId.HasValue ? users.GetValueOrDefault(t.TeacherId.Value, "Admin") : "Admin",
+            t.Title,
+            t.Subject,
+            t.ClassGrade,
+            t.DurationMinutes,
+            t.TotalMarks,
+            t.Price,
+            t.IsFree,
+            t.IsPremium,
+            t.TargetAudience,
+            t.CommissionPercent,
+            t.PromotedFromTeacherId,
+            t.PromotionStatus
+        });
+
+        return Ok(new
+        {
+            premiumBatches = enrichedBatches.Where(b => b.IsPremium),
+            teacherBatches = enrichedBatches.Where(b => !b.IsPremium),
+            pendingBatches = enrichedBatches.Where(b => b.PromotionStatus == "pending"),
+            premiumTests = enrichedTests.Where(t => t.IsPremium),
+            teacherTests = enrichedTests.Where(t => !t.IsPremium),
+            pendingTests = enrichedTests.Where(t => t.PromotionStatus == "pending")
+        });
+    }
+
+    public record AdminCreatePremiumBatchDto(
+        string Title,
+        string Subject,
+        string ClassGrade,
+        decimal MonthlyFee,
+        string ScheduleText,
+        string? ThumbnailUrl,
+        string? CategoryName,
+        string TargetAudience = "student",
+        decimal? CommissionPercent = null
+    );
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/batches")]
+    public async Task<IActionResult> CreatePremiumBatch([FromBody] AdminCreatePremiumBatchDto dto)
+    {
+        var batch = new CourseBatch
+        {
+            TeacherId = CurrentAdminId,
+            Title = dto.Title.Trim(),
+            Subject = dto.Subject.Trim(),
+            ClassGrade = dto.ClassGrade.Trim(),
+            MonthlyFee = Math.Max(0m, dto.MonthlyFee),
+            ScheduleText = string.IsNullOrWhiteSpace(dto.ScheduleText) ? "Recorded + Live" : dto.ScheduleText.Trim(),
+            ThumbnailUrl = dto.ThumbnailUrl,
+            CategoryName = dto.CategoryName ?? "Class 1-12",
+            IsPremium = true,
+            TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? "student" : dto.TargetAudience.ToLowerInvariant(),
+            CommissionPercent = dto.CommissionPercent,
+            PromotionStatus = "approved",
+            IsActive = true
+        };
+        _db.CourseBatches.Add(batch);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Premium Batch created!", batch });
+    }
+
+    public record AdminFolderDto(string FolderName, string? Description, int SortOrder = 0, ulong? ParentFolderId = null);
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/batches/{batchId}/folders")]
+    public async Task<IActionResult> AddPremiumFolder(ulong batchId, [FromBody] AdminFolderDto dto)
+    {
+        var folder = new BatchSubjectFolder
+        {
+            BatchId = batchId,
+            FolderName = dto.FolderName.Trim(),
+            Description = dto.Description?.Trim(),
+            SortOrder = dto.SortOrder,
+            ParentFolderId = dto.ParentFolderId
+        };
+        _db.BatchSubjectFolders.Add(folder);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Folder created!", folder });
+    }
+
+    public record AdminPlaylistItemDto(string Title, string ItemType, string? YoutubeUrl, string? FileUrl, ulong? MockTestId, int DurationMinutes = 45, bool IsFreePreview = false);
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/folders/{folderId}/items")]
+    public async Task<IActionResult> AddPremiumPlaylistItem(ulong folderId, [FromBody] AdminPlaylistItemDto dto)
+    {
+        var item = new BatchPlaylistItem
+        {
+            FolderId = folderId,
+            Title = dto.Title.Trim(),
+            ItemType = string.IsNullOrWhiteSpace(dto.ItemType) ? "Video" : dto.ItemType,
+            YoutubeUrl = dto.YoutubeUrl?.Trim(),
+            FileUrl = dto.FileUrl?.Trim(),
+            MockTestId = dto.MockTestId,
+            DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : 45,
+            IsFreePreview = dto.IsFreePreview
+        };
+        _db.BatchPlaylistItems.Add(item);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Content item added!", item });
+    }
+
+    public record AdminCreatePremiumTestDto(
+        string Title,
+        string Subject,
+        string ClassGrade,
+        int DurationMinutes,
+        decimal TotalMarks,
+        decimal Price,
+        bool IsFree,
+        string TargetAudience = "student",
+        decimal? CommissionPercent = null,
+        string? TestPdfUrl = null,
+        string? ThumbnailUrl = null
+    );
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/mock-tests")]
+    public async Task<IActionResult> CreatePremiumMockTest([FromBody] AdminCreatePremiumTestDto dto)
+    {
+        var test = new WeeklyMockTest
+        {
+            TeacherId = CurrentAdminId,
+            Title = dto.Title.Trim(),
+            Subject = dto.Subject.Trim(),
+            ClassGrade = dto.ClassGrade.Trim(),
+            DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : 30,
+            TotalMarks = dto.TotalMarks > 0 ? dto.TotalMarks : 50m,
+            Price = dto.IsFree ? 0m : Math.Max(0m, dto.Price),
+            IsFree = dto.IsFree,
+            TestPdfUrl = dto.TestPdfUrl,
+            ThumbnailUrl = dto.ThumbnailUrl,
+            IsPremium = true,
+            TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? "student" : dto.TargetAudience.ToLowerInvariant(),
+            CommissionPercent = dto.CommissionPercent,
+            PromotionStatus = "approved",
+            IsActive = true
+        };
+        _db.WeeklyMockTests.Add(test);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Premium Test Series created!", test });
+    }
+
+    public record PromoteContentDto(string Decision = "Approve", string TargetAudience = "student", decimal? CommissionPercent = null);
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/promote/{itemType}/{id}")]
+    public async Task<IActionResult> PromoteToPremium(string itemType, ulong id, [FromBody] PromoteContentDto dto)
+    {
+        var isApprove = string.Equals(dto.Decision, "Approve", StringComparison.OrdinalIgnoreCase);
+        var aud = string.IsNullOrWhiteSpace(dto.TargetAudience) ? "student" : dto.TargetAudience.ToLowerInvariant();
+
+        if (string.Equals(itemType, "batch", StringComparison.OrdinalIgnoreCase))
+        {
+            var b = await _db.CourseBatches.FirstOrDefaultAsync(x => x.Id == id);
+            if (b == null) return NotFound();
+            b.IsPremium = isApprove;
+            b.PromotionStatus = isApprove ? "approved" : "rejected";
+            b.TargetAudience = aud;
+            b.CommissionPercent = dto.CommissionPercent;
+            b.PromotedFromTeacherId ??= b.TeacherId;
+        }
+        else if (string.Equals(itemType, "mocktest", StringComparison.OrdinalIgnoreCase))
+        {
+            var t = await _db.WeeklyMockTests.FirstOrDefaultAsync(x => x.Id == id);
+            if (t == null) return NotFound();
+            t.IsPremium = isApprove;
+            t.PromotionStatus = isApprove ? "approved" : "rejected";
+            t.TargetAudience = aud;
+            t.CommissionPercent = dto.CommissionPercent;
+            t.PromotedFromTeacherId ??= t.TeacherId;
+        }
+        else return BadRequest(new { message = "Invalid itemType" });
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = isApprove ? "Promoted to Premium Catalog!" : "Promotion request rejected." });
+    }
+
+    // =========================================================================
+    // 16. Teacher Payouts Queue (From Centralized Admin UPI Sales)
+    // =========================================================================
+    [Authorize(Roles = "Admin")]
+    [HttpGet("payouts-queue")]
+    public async Task<IActionResult> GetPayoutsQueue()
+    {
+        var list = await (
+            from p in _db.TeacherPayouts.AsNoTracking()
+            join u in _db.Users.AsNoTracking() on p.TeacherId equals u.Id into uJoin
+            from u in uJoin.DefaultIfEmpty()
+            join tp in _db.TeacherProfiles.AsNoTracking() on p.TeacherId equals tp.UserId into tpJoin
+            from tp in tpJoin.DefaultIfEmpty()
+            orderby p.RequestedAt descending
+            select new
+            {
+                p.Id,
+                p.TeacherId,
+                teacherName = u != null ? u.FullName : $"Teacher #{p.TeacherId}",
+                teacherMobile = u != null ? u.MobileNumber : "",
+                teacherUpiId = tp != null ? tp.PaymentUpiId : "",
+                teacherQrUrl = tp != null ? tp.PaymentQrUrl : "",
+                teacherPayPhone = tp != null ? tp.PaymentPhone : "",
+                p.ItemTitle,
+                p.GrossAmount,
+                p.CommissionAmount,
+                netAmount = p.Amount,
+                p.Status,
+                p.SettlementReference,
+                p.RequestedAt,
+                p.ProcessedAt
+            }
+        ).Take(150).ToListAsync();
+        return Ok(list);
+    }
+
+    public record MarkPayoutPaidDto(string SettlementReference);
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("payouts/{payoutId}/mark-paid")]
+    public async Task<IActionResult> MarkPayoutPaid(ulong payoutId, [FromBody] MarkPayoutPaidDto dto)
+    {
+        var payout = await _db.TeacherPayouts.FirstOrDefaultAsync(p => p.Id == payoutId);
+        if (payout == null) return NotFound();
+        if (string.IsNullOrWhiteSpace(dto.SettlementReference))
+            return BadRequest(new { message = "Please enter Payout UTR / Reference." });
+
+        payout.Status = "Paid";
+        payout.SettlementReference = dto.SettlementReference.Trim();
+        payout.ProcessedByAdminId = CurrentAdminId;
+        payout.ProcessedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Payout #{payout.Id} marked as Paid!", payout });
     }
 }

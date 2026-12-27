@@ -543,7 +543,20 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text('Subject Folders (${folders.length})', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.navyBlue)),
-                          TextButton.icon(onPressed: () => _showAddFolderDialog(bid), icon: const Icon(Icons.create_new_folder_outlined, size: 16), label: const Text('Add Folder')),
+                          Wrap(
+                            spacing: 4,
+                            children: [
+                              TextButton.icon(
+                                onPressed: () async {
+                                  final res = await TeacherApiService.requestPremiumListing('batch', bid);
+                                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Requested!').toString())));
+                                },
+                                icon: const Icon(Icons.workspace_premium, size: 15, color: TutorSetuTeacherTheme.saffronOrange),
+                                label: const Text('Go Premium', style: TextStyle(fontSize: 11.5)),
+                              ),
+                              TextButton.icon(onPressed: () => _showAddFolderDialog(bid), icon: const Icon(Icons.create_new_folder_outlined, size: 16), label: const Text('Add Folder')),
+                            ],
+                          ),
                         ],
                       ),
                       ...folders.map((f) {

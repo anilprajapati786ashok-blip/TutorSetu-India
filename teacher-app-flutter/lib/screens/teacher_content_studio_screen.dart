@@ -789,6 +789,14 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                                   icon: const Icon(Icons.playlist_add_check, size: 16),
                                   label: const Text('Import MCQs (JSON/Text)'),
                                 ),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    final res = await TeacherApiService.requestPremiumListing('mocktest', tid);
+                                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Requested!').toString())));
+                                  },
+                                  icon: const Icon(Icons.workspace_premium, size: 16, color: TutorSetuTeacherTheme.saffronOrange),
+                                  label: const Text('Request Premium Listing'),
+                                ),
                               ],
                             ),
                           ],

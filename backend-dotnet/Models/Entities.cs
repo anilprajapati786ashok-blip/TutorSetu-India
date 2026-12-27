@@ -201,6 +201,11 @@ public class CourseBatch
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("category_name")] public string? CategoryName { get; set; }
     [Column("sub_category_name")] public string? SubCategoryName { get; set; }
+    [Column("is_premium")] public bool IsPremium { get; set; }
+    [Column("target_audience")] public string TargetAudience { get; set; } = "student";
+    [Column("commission_percent")] public decimal? CommissionPercent { get; set; }
+    [Column("promoted_from_teacher_id")] public ulong? PromotedFromTeacherId { get; set; }
+    [Column("promotion_status")] public string PromotionStatus { get; set; } = "none";
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -317,6 +322,10 @@ public class TeacherPayout
     [Column("status")] public string Status { get; set; } = "Requested";
     [Column("settlement_reference")] public string? SettlementReference { get; set; }
     [Column("processed_by_admin_id")] public ulong? ProcessedByAdminId { get; set; }
+    [Column("payment_proof_id")] public ulong? PaymentProofId { get; set; }
+    [Column("gross_amount")] public decimal GrossAmount { get; set; }
+    [Column("commission_amount")] public decimal CommissionAmount { get; set; }
+    [Column("item_title")] public string? ItemTitle { get; set; }
     [Column("requested_at")] public DateTime RequestedAt { get; set; } = DateTime.UtcNow;
     [Column("processed_at")] public DateTime? ProcessedAt { get; set; }
 }
@@ -388,6 +397,11 @@ public class WeeklyMockTest
     [Column("price")] public decimal Price { get; set; }
     [Column("is_free")] public bool IsFree { get; set; } = true;
     [Column("syllabus_summary")] public string? SyllabusSummary { get; set; }
+    [Column("is_premium")] public bool IsPremium { get; set; }
+    [Column("target_audience")] public string TargetAudience { get; set; } = "student";
+    [Column("commission_percent")] public decimal? CommissionPercent { get; set; }
+    [Column("promoted_from_teacher_id")] public ulong? PromotedFromTeacherId { get; set; }
+    [Column("promotion_status")] public string PromotionStatus { get; set; } = "none";
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -588,6 +602,7 @@ public class BatchSubjectFolder
     [Column("folder_name")] public string FolderName { get; set; } = string.Empty;
     [Column("description")] public string? Description { get; set; }
     [Column("sort_order")] public int SortOrder { get; set; }
+    [Column("parent_folder_id")] public ulong? ParentFolderId { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -602,6 +617,7 @@ public class BatchPlaylistItem
     [Column("file_url")] public string? FileUrl { get; set; }
     [Column("duration_minutes")] public int DurationMinutes { get; set; } = 45;
     [Column("is_free_preview")] public bool IsFreePreview { get; set; }
+    [Column("mock_test_id")] public ulong? MockTestId { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

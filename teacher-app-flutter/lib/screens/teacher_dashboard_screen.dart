@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../widgets/developer_footer.dart';
 import 'lead_inbox_screen.dart';
 import 'teaching_tools_screen.dart';
 import 'manage_batches_live_screen.dart';
@@ -9,12 +9,10 @@ import 'earnings_payouts_screen.dart';
 import 'availability_and_docs_screen.dart';
 import 'growth_hub_screen.dart';
 import 'teacher_calendar_screen.dart';
-import 'teacher_chat_screen.dart';
-import 'teacher_policy_pages_screen.dart';
 import 'teacher_profile_screen.dart';
 import 'teacher_content_studio_screen.dart';
 import 'ai_studio_screen.dart';
-import '../widgets/developer_footer.dart';
+import 'teacher_premium_catalog_screen.dart';
 
 class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
@@ -26,51 +24,54 @@ class TeacherDashboardScreen extends StatefulWidget {
 class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
   int _index = 0;
 
-  final List<Widget> _tabs = const [
-    _TeacherOverviewTab(),
-    LeadInboxScreen(),
-    TeachingToolsScreen(),
-    ManageBatchesLiveScreen(),
-    EarningsPayoutsScreen(),
-  ];
-
   @override
   Widget build(BuildContext context) {
-    return ResponsiveWebContainer(
-      allowWideGrid: true,
-      child: Scaffold(
-        body: _tabs[_index],
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _index,
-          indicatorColor: TutorSetuTeacherTheme.orangeLight,
-          onDestinationSelected: (i) => setState(() => _index = i),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.dashboard_outlined),
-              selectedIcon: Icon(Icons.dashboard, color: TutorSetuTeacherTheme.saffronOrange),
-              label: 'Overview',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.inbox_outlined),
-              selectedIcon: Icon(Icons.inbox, color: TutorSetuTeacherTheme.saffronOrange),
-              label: 'Leads',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.school_outlined),
-              selectedIcon: Icon(Icons.school, color: TutorSetuTeacherTheme.saffronOrange),
-              label: 'Tools',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.live_tv_outlined),
-              selectedIcon: Icon(Icons.live_tv, color: TutorSetuTeacherTheme.saffronOrange),
-              label: 'Live Batches',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.account_balance_wallet_outlined),
-              selectedIcon: Icon(Icons.account_balance_wallet, color: TutorSetuTeacherTheme.saffronOrange),
-              label: 'Earnings',
-            ),
-          ],
+    final tabs = [
+      _TeacherOverviewTab(onSwitchTab: (i) => setState(() => _index = i)),
+      const LeadInboxScreen(),
+      const ManageBatchesLiveScreen(),
+      const AiStudioScreen(),
+      const TeacherProfileScreen(),
+    ];
+
+    return ValueListenableBuilder<String>(
+      valueListenable: AppLanguageController.lang,
+      builder: (_, __, ___) => ResponsiveWebContainer(
+        allowWideGrid: true,
+        child: Scaffold(
+          body: tabs[_index],
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _index,
+            indicatorColor: TutorSetuTeacherTheme.saffronOrange.withValues(alpha: 0.16),
+            onDestinationSelected: (i) => setState(() => _index = i),
+            destinations: [
+              NavigationDestination(
+                icon: const Icon(Icons.home_outlined),
+                selectedIcon: const Icon(Icons.home, color: TutorSetuTeacherTheme.saffronOrange),
+                label: AppLanguageController.t('Home', 'होम'),
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.inbox_outlined),
+                selectedIcon: const Icon(Icons.inbox, color: TutorSetuTeacherTheme.saffronOrange),
+                label: AppLanguageController.t('Leads', 'लीड्स'),
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.live_tv_outlined),
+                selectedIcon: const Icon(Icons.live_tv, color: TutorSetuTeacherTheme.saffronOrange),
+                label: AppLanguageController.t('Classes', 'क्लास'),
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.auto_awesome_outlined),
+                selectedIcon: const Icon(Icons.auto_awesome, color: TutorSetuTeacherTheme.saffronOrange),
+                label: AppLanguageController.t('Studio', 'स्टूडियो'),
+              ),
+              NavigationDestination(
+                icon: const Icon(Icons.person_outline),
+                selectedIcon: const Icon(Icons.person, color: TutorSetuTeacherTheme.saffronOrange),
+                label: AppLanguageController.t('Profile', 'प्रोफ़ाइल'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -78,7 +79,8 @@ class _TeacherDashboardScreenState extends State<TeacherDashboardScreen> {
 }
 
 class _TeacherOverviewTab extends StatefulWidget {
-  const _TeacherOverviewTab();
+  final ValueChanged<int> onSwitchTab;
+  const _TeacherOverviewTab({required this.onSwitchTab});
 
   @override
   State<_TeacherOverviewTab> createState() => _TeacherOverviewTabState();
@@ -94,11 +96,13 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
     'pendingDemos': 0,
     'totalNetEarnings': 0.0,
     'walletBalance': 0.0,
-    'isPausedForLeads': false,
+    'isAvailable': true,
     'verificationStatus': 'Draft',
-    'subscriptionTier': 'Free',
-    'badges': {'mobileVerified': true, 'idVerified': false, 'qualificationVerified': false, 'backgroundVerified': false},
+    'city': 'India',
   };
+  List<dynamic> _batches = [];
+  bool _loading = true;
+  final PageController _promoCtrl = PageController();
 
   @override
   void initState() {
@@ -106,350 +110,405 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
     _fetchDashboard();
   }
 
+  @override
+  void dispose() {
+    _promoCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _fetchDashboard() async {
-    try {
-      final data = await TeacherApiService.getDashboard();
-      if (mounted) setState(() => _dashboard = data);
-    } catch (_) {}
-  }
-
-  Future<void> _togglePause(bool val) async {
-    setState(() => _dashboard['isPausedForLeads'] = val);
-    await TeacherApiService.togglePauseLeads(val);
+    setState(() => _loading = true);
+    final res = await Future.wait([
+      TeacherApiService.getDashboard(),
+      TeacherApiService.getMyBatches(),
+    ]);
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(val ? 'New student lead matching paused.' : 'New student leads resumed!')),
-      );
+      setState(() {
+        _dashboard = res[0] as Map<String, dynamic>;
+        _batches = res[1] as List<dynamic>;
+        _loading = false;
+      });
     }
-  }
-
-  int _countVerifiedBadges() {
-    final b = _dashboard['badges'];
-    if (b is Map) {
-      int c = 0;
-      if (b['mobileVerified'] == true) c++;
-      if (b['idVerified'] == true) c++;
-      if (b['qualificationVerified'] == true) c++;
-      if (b['backgroundVerified'] == true) c++;
-      return c;
-    }
-    return 4;
-  }
-
-  void _shareProfile() {
-    final name = (_dashboard['fullName'] ?? 'TutorSetu Educator').toString();
-    Clipboard.setData(ClipboardData(text: 'Learn with $name on TutorSetu India! Book a Free Demo or join Live Batches: https://tutorsetu.in/tutors'));
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Shareable Teacher Profile link copied to clipboard!')));
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool isPaused = _dashboard['isPausedForLeads'] == true;
-    final String verificationStatus = (_dashboard['verificationStatus'] ?? 'Draft').toString();
-    final bool isVerified = verificationStatus == 'Verified';
-    final String name = (_dashboard['fullName'] ?? 'Teacher').toString();
-    final double rating = (_dashboard['ratingAvg'] as num?)?.toDouble() ?? 0.0;
-    final int students = ((_dashboard['activeStudents'] ?? _dashboard['activeStudentsCount'] ?? 0) as num).toInt();
-    final int enquiries = ((_dashboard['newLeadsCount'] ?? 0) as num).toInt();
-    final int demos = ((_dashboard['pendingDemos'] ?? 0) as num).toInt();
-    final double netEarnings = ((_dashboard['totalNetEarnings'] ?? _dashboard['walletBalance'] ?? 0) as num).toDouble();
-    final int verifiedCount = _countVerifiedBadges();
+    final t = AppLanguageController.t;
+    final isDark = AppThemeController.isDark;
+    final String verification = (_dashboard['verificationStatus'] ?? 'Draft').toString();
+    final int newLeads = ((_dashboard['newLeadsCount'] ?? 0) as num).toInt();
+    final int pendingDemos = ((_dashboard['pendingDemos'] ?? 0) as num).toInt();
+    final int activeStudents = ((_dashboard['activeStudents'] ?? 0) as num).toInt();
+    final double monthlyEarnings = ((_dashboard['totalNetEarnings'] ?? 0) as num).toDouble();
+    final double walletBalance = ((_dashboard['walletBalance'] ?? 0) as num).toDouble();
+    final String city = (_dashboard['city'] ?? 'India').toString();
+    final int notifCount = newLeads + pendingDemos;
+
+    final categories = [
+      {
+        'title': t('Premium Batch / Course', 'प्रीमियम बैच / कोर्स'),
+        'sub': t('All Exams', 'सभी परीक्षाएं'),
+        'icon': Icons.workspace_premium_rounded,
+        'color': const Color(0xFF1652E6),
+        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherPremiumCatalogScreen(initialTab: 0))),
+      },
+      {
+        'title': t('Premium Test Series', 'प्रीमियम टेस्ट सीरीज'),
+        'sub': t('Mock • PYQ', 'मॉक • PYQ'),
+        'icon': Icons.quiz_rounded,
+        'color': TutorSetuTeacherTheme.saffronOrange,
+        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherPremiumCatalogScreen(initialTab: 1))),
+      },
+      {
+        'title': t('Student Leads', 'छात्र लीड्स'),
+        'sub': '$newLeads ${t('new', 'नए')}',
+        'icon': Icons.people_alt_rounded,
+        'color': const Color(0xFF14A44D),
+        'onTap': () => widget.onSwitchTab(1),
+      },
+      {
+        'title': t('My Tuition', 'मेरा ट्यूशन'),
+        'sub': t('1-on-1', '1-ऑन-1'),
+        'icon': Icons.school_rounded,
+        'color': const Color(0xFF0B2D7A),
+        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeachingToolsScreen())),
+      },
+      {
+        'title': t('My Batch', 'मेरा बैच'),
+        'sub': t('Private', 'निजी'),
+        'icon': Icons.layers_rounded,
+        'color': const Color(0xFF7C3AED),
+        'onTap': () => widget.onSwitchTab(2),
+      },
+      {
+        'title': t('Live Studio', 'लाइव स्टूडियो'),
+        'sub': t('Whiteboard', 'व्हाइटबोर्ड'),
+        'icon': Icons.podcasts_rounded,
+        'color': Colors.redAccent,
+        'onTap': () => widget.onSwitchTab(2),
+      },
+      {
+        'title': t('PDF Book / Notes', 'PDF बुक / नोट्स'),
+        'sub': t('NCERT + PDF', 'NCERT + PDF'),
+        'icon': Icons.menu_book_rounded,
+        'color': Colors.teal,
+        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherContentStudioScreen(initialTab: 0))),
+      },
+      {
+        'title': t('Earnings & Payouts', 'कमाई और पेआउट'),
+        'sub': '₹${monthlyEarnings.toStringAsFixed(0)}',
+        'icon': Icons.account_balance_wallet_rounded,
+        'color': const Color(0xFF15803D),
+        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsPayoutsScreen())).then((_) => _fetchDashboard()),
+      },
+      {
+        'title': t('Create Notes / Slide', 'नोट्स / स्लाइड बनाएं'),
+        'sub': t('16:9 AI Maker', '16:9 AI मेकर'),
+        'icon': Icons.auto_awesome,
+        'color': TutorSetuTeacherTheme.saffronOrange,
+        'onTap': () => widget.onSwitchTab(3),
+      },
+      {
+        'title': t('Join Us / My Channel', 'कम्युनिटी / चैनल'),
+        'sub': t('Community', 'ग्रोथ हब'),
+        'icon': Icons.trending_up_rounded,
+        'color': const Color(0xFF1652E6),
+        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GrowthHubScreen())),
+      },
+    ];
 
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset('assets/images/logo.jpeg', height: 30, width: 30, fit: BoxFit.cover),
-            ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Text('TutorSetu Teacher Hub', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17), overflow: TextOverflow.ellipsis),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.share_outlined),
-            tooltip: 'Share Teacher Profile',
-            onPressed: _shareProfile,
-          ),
-          IconButton(
-            icon: const Icon(Icons.calendar_month_outlined),
-            tooltip: 'Schedule Calendar',
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherCalendarScreen())),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 10, left: 4),
-            child: GestureDetector(
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherProfileScreen())).then((_) => _fetchDashboard()),
-              child: Tooltip(
-                message: 'Teacher Profile & Settings',
-                child: TeacherAvatar(name: name, photoUrl: _dashboard['profilePhotoUrl']?.toString(), radius: 17),
-              ),
-            ),
-          ),
-        ],
-      ),
       body: RefreshIndicator(
         onRefresh: _fetchDashboard,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.zero,
           children: [
-            if (!isVerified) ...[
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF4E5),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: TutorSetuTeacherTheme.saffronOrange, width: 1.5),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.verified_user_outlined, color: TutorSetuTeacherTheme.saffronOrange),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            verificationStatus == 'Draft'
-                                ? 'Verification Required — Action Needed'
-                                : 'Verification Status: $verificationStatus',
-                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: TutorSetuTeacherTheme.navyBlue),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      verificationStatus == 'Draft'
-                          ? 'Upload your Govt ID & Qualification Certificate to unlock Accepting Student Leads and Publishing Live Batches.'
-                          : 'Your documents are under review by Admin. Accepting Student Leads and Publishing Live Batches will unlock once Verified.',
-                      style: const TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.textMuted),
-                    ),
-                    const SizedBox(height: 10),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.saffronOrange, foregroundColor: Colors.white),
-                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AvailabilityAndDocsScreen())).then((_) => _fetchDashboard()),
-                      icon: const Icon(Icons.upload_file, size: 18),
-                      label: const Text('Upload Govt ID & Qualification Certificate'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-            ],
-            // Hero Welcome & KPIs Card
+            // Top Navy Rounded Header
             Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                gradient: TutorSetuTeacherTheme.heroGradient,
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: TutorSetuTeacherTheme.softShadow,
+              padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 12, 16, 18),
+              decoration: const BoxDecoration(
+                color: Color(0xFF0B2D7A),
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      TeacherAvatar(name: name, photoUrl: _dashboard['profilePhotoUrl']?.toString(), radius: 24),
-                      const SizedBox(width: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.asset('assets/images/logo.jpeg', height: 34, width: 34, fit: BoxFit.cover),
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
                           children: [
-                            Text('Welcome, $name ✓', style: const TextStyle(color: Colors.white, fontSize: 17.5, fontWeight: FontWeight.bold)),
-                            Text('${_dashboard['subscriptionTier'] ?? 'Pro'} Partner • $rating ★ Rating', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                            const Text('TutorSetu India', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(color: Colors.amber, borderRadius: BorderRadius.circular(6)),
+                              child: Text(t('Teacher App', 'शिक्षक ऐप'), style: const TextStyle(color: Color(0xFF0B2D7A), fontSize: 10, fontWeight: FontWeight.w900)),
+                            ),
                           ],
                         ),
                       ),
+                      InkWell(
+                        onTap: AppLanguageController.toggle,
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(16)),
+                          child: Text(AppLanguageController.isHindi ? 'हिं/EN' : 'EN/हिं', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => widget.onSwitchTab(1),
+                        icon: Badge(
+                          isLabelVisible: notifCount > 0,
+                          label: Text('$notifCount'),
+                          child: const Icon(Icons.notifications_outlined, color: Colors.white, size: 21),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: AppThemeController.toggle,
+                        icon: Icon(isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded, color: Colors.amberAccent, size: 21),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 8),
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
                     children: [
-                      _buildMetricItem('Enquiries', '$enquiries'),
-                      _buildMetricItem('Students', '$students'),
-                      _buildMetricItem('Demos', '$demos'),
-                      _buildMetricItem('Net Earned', '₹${netEarnings.toStringAsFixed(0)}'),
+                      const Icon(Icons.location_on, size: 13, color: TutorSetuTeacherTheme.saffronOrange),
+                      const SizedBox(width: 4),
+                      Text('$city • ${t('10 km radius', '10 किमी दायरा')}', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+                      const Spacer(),
+                      Text((_dashboard['fullName'] ?? '').toString(), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                     ],
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Stats Summary Card
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: [
+                        _statCol(t('Monthly Earnings', 'मासिक कमाई'), '₹${monthlyEarnings.toStringAsFixed(0)}'),
+                        InkWell(
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsPayoutsScreen())).then((_) => _fetchDashboard()),
+                          child: _statCol(t('Lead Wallet (+ Add)', 'वॉलेट (+ जोड़ें)'), '₹${walletBalance.toStringAsFixed(0)}'),
+                        ),
+                        _statCol(t('Active Students', 'सक्रिय छात्र'), '$activeStudents'),
+                      ],
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
 
-            // 4-Level Verification Progress Bar
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('4-Level Verification Progress', style: TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
-                        Text('$verifiedCount / 4 Badges', style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.successGreen, fontSize: 12.5)),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: LinearProgressIndicator(
-                        value: verifiedCount / 4.0,
-                        minHeight: 8,
-                        backgroundColor: Colors.grey.shade200,
-                        valueColor: const AlwaysStoppedAnimation<Color>(TutorSetuTeacherTheme.successGreen),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_loading) const LinearProgressIndicator(minHeight: 2),
+
+                  // Verification Banner if not verified
+                  if (verification != 'Verified')
+                    Card(
+                      color: const Color(0xFFFFF4E5),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: const Icon(Icons.verified_user_outlined, color: TutorSetuTeacherTheme.saffronOrange),
+                        title: Text('${t('Verification Required', 'सत्यापन आवश्यक')}: $verification', style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue, fontSize: 13.5)),
+                        subtitle: Text(t('Upload Govt ID & Qualification Certificate to unlock leads & batches.', 'लीड्स और बैच शुरू करने के लिए दस्तावेज़ अपलोड करें।'), style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textDark)),
+                        trailing: ElevatedButton(
+                          style: ElevatedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AvailabilityAndDocsScreen())).then((_) => _fetchDashboard()),
+                          child: Text(t('Verify', 'सत्यापित करें'), style: const TextStyle(fontSize: 11.5)),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+
+                  // Swipeable Promo Banner
+                  SizedBox(
+                    height: 92,
+                    child: PageView(
+                      controller: _promoCtrl,
                       children: [
-                        const Expanded(child: Text('Mobile • Govt ID • Qualification • Background', style: TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted))),
-                        TextButton(
-                          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AvailabilityAndDocsScreen())),
-                          child: const Text('Docs & Slots →'),
+                        InkWell(
+                          onTap: () => widget.onSwitchTab(1),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(colors: [Color(0xFFFF6B00), Color(0xFFE04D00)]),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(t('ZERO COMMISSION LEADS', 'ज़ीरो कमीशन लीड्स'), style: const TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                                      const SizedBox(height: 3),
+                                      Text(t('ZERO COMMISSION — View Student Leads →', 'ज़ीरो कमीशन — छात्र लीड्स देखें →'), style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 18),
+                              ],
+                            ),
+                          ),
+                        ),
+                        InkWell(
+                          onTap: () => widget.onSwitchTab(3),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(colors: [Color(0xFF0B2D7A), Color(0xFF1652E6)]),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Text('GEMINI AI STUDIO', style: TextStyle(color: Colors.amberAccent, fontSize: 10.5, fontWeight: FontWeight.w800)),
+                                      const SizedBox(height: 3),
+                                      Text(t('Create Bilingual MCQ Slides & Notes →', 'द्विभाषी MCQ स्लाइड और नोट्स बनाएं →'), style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.auto_awesome, color: Colors.amberAccent, size: 22),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
+                  ),
+                  const SizedBox(height: 16),
 
-            // Pause Leads Switch
-            Card(
-              child: SwitchListTile(
-                title: const Text('Temporarily Pause New Student Leads', style: TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: const Text('Turn on when your schedule is full to stop new matching inquiries'),
-                value: isPaused,
-                activeThumbColor: TutorSetuTeacherTheme.saffronOrange,
-                onChanged: _togglePause,
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            // Quick Actions Grid
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Quick Teaching & Publishing Studio', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: TutorSetuTeacherTheme.navyBlue)),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      alignment: WrapAlignment.spaceAround,
-                      children: [
-                        _buildQuickAction('Publish Notes', Icons.upload_file, () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherContentStudioScreen(initialTab: 0)));
-                        }),
-                        _buildQuickAction('Create Test', Icons.quiz_outlined, () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherContentStudioScreen(initialTab: 1)));
-                        }),
-                        _buildQuickAction('Comments', Icons.comment_outlined, () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherContentStudioScreen(initialTab: 2)));
-                        }),
-                        _buildQuickAction('Schedule', Icons.calendar_month_outlined, () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherCalendarScreen()));
-                        }),
-                        _buildQuickAction('Student Chat', Icons.chat_bubble_outline, () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherChatScreen(studentId: 5, studentName: 'Aarav Gupta (Student)')));
-                        }),
-                        _buildQuickAction('Policies', Icons.policy_outlined, () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherPolicyPagesScreen()));
-                        }),
-                        _buildQuickAction('AI Studio', Icons.auto_awesome, () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const AiStudioScreen())).then((_) => _fetchDashboard());
-                        }),
-                        _buildQuickAction('Proofs & Khata', Icons.qr_code_2_outlined, () {
-                          Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsPayoutsScreen())).then((_) => _fetchDashboard());
-                        }),
-                      ],
+                  // Teacher Categories 2x2 Grid
+                  Text(t('Teacher Categories', 'शिक्षक श्रेणियाँ'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 10),
+                  GridView.builder(
+                    itemCount: categories.length,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 2.05,
                     ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            // AI Test Series & Notes Studio Card
-            Card(
-              color: TutorSetuTeacherTheme.navyBlue,
-              child: Material(
-                color: Colors.transparent,
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: TutorSetuTeacherTheme.saffronOrange,
-                    child: Icon(Icons.auto_awesome, color: Colors.white),
+                    itemBuilder: (_, i) {
+                      final c = categories[i];
+                      final color = c['color'] as Color;
+                      return InkWell(
+                        onTap: c['onTap'] as VoidCallback,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Card(
+                          margin: EdgeInsets.zero,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                            child: Row(
+                              children: [
+                                CircleAvatar(
+                                  radius: 18,
+                                  backgroundColor: color.withValues(alpha: 0.14),
+                                  child: Icon(c['icon'] as IconData, color: color, size: 19),
+                                ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(c['title'] as String, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.8), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                      Text(c['sub'] as String, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: color), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                  title: const Text('AI Test Series & Notes Studio', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white)),
-                  subtitle: const Text('Generate Bilingual MCQ Slides, Exam Papers & Chapter Notes with Diagrams', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.white),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiStudioScreen())).then((_) => _fetchDashboard()),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
+                  const SizedBox(height: 16),
 
-            // Teacher Growth Hub Card
-            Card(
-              child: Material(
-                color: Colors.transparent,
-                child: ListTile(
-                  leading: const CircleAvatar(
-                    backgroundColor: TutorSetuTeacherTheme.orangeLight,
-                    child: Icon(Icons.trending_up_rounded, color: TutorSetuTeacherTheme.saffronOrange),
+                  // Today's Schedule Section
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(t("Today's Schedule", 'आज का शेड्यूल'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                      TextButton(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherCalendarScreen())),
+                        child: Text(t('Full Calendar', 'पूरा कैलेंडर')),
+                      ),
+                    ],
                   ),
-                  title: const Text('Teacher Growth Hub & Webinars', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Profile completeness score, free webinars & Certified Educator badge'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 14),
-                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GrowthHubScreen())),
-                ),
+                  if (_batches.isEmpty)
+                    Card(
+                      child: ListTile(
+                        leading: const Icon(Icons.event_available, color: TutorSetuTeacherTheme.saffronOrange),
+                        title: Text(t('No live batches scheduled yet', 'अभी कोई लाइव बैच शेड्यूल नहीं है')),
+                        subtitle: Text(t('Tap Classes tab to create a batch or start an instant live session.', 'बैच या लाइव क्लास शुरू करने के लिए क्लास टैब पर जाएं।'), style: const TextStyle(fontSize: 12)),
+                        trailing: ElevatedButton(
+                          onPressed: () => widget.onSwitchTab(2),
+                          child: Text(t('Start Live', 'लाइव शुरू'), style: const TextStyle(fontSize: 12)),
+                        ),
+                      ),
+                    )
+                  else
+                    ..._batches.take(3).map((b) => Card(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListTile(
+                            leading: const CircleAvatar(
+                              backgroundColor: TutorSetuTeacherTheme.orangeLight,
+                              child: Icon(Icons.podcasts, color: TutorSetuTeacherTheme.saffronOrange),
+                            ),
+                            title: Text((b['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+                            subtitle: Text('${b['subject']} • ${b['scheduleText'] ?? 'Scheduled'}', style: const TextStyle(fontSize: 11.5)),
+                            trailing: ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.saffronOrange, padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+                              onPressed: () => widget.onSwitchTab(2),
+                              child: Text(t('Start Live', 'लाइव शुरू'), style: const TextStyle(fontSize: 11.5)),
+                            ),
+                          ),
+                        )),
+                  const DeveloperFooter(),
+                ],
               ),
             ),
-            const DeveloperFooter(),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildMetricItem(String label, String value) {
+  Widget _statCol(String label, String val) {
     return Column(
       children: [
-        Text(value, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.bold)),
+        Text(val, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w900)),
         const SizedBox(height: 2),
-        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 10.5)),
       ],
-    );
-  }
-
-  Widget _buildQuickAction(String title, IconData icon, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: SizedBox(
-        width: 84,
-        child: Column(
-          children: [
-            CircleAvatar(
-              backgroundColor: TutorSetuTeacherTheme.orangeLight,
-              child: Icon(icon, color: TutorSetuTeacherTheme.saffronOrange, size: 20),
-            ),
-            const SizedBox(height: 6),
-            Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: TutorSetuTeacherTheme.navyBlue)),
-          ],
-        ),
-      ),
     );
   }
 }

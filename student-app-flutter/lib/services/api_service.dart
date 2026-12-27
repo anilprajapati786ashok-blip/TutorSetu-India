@@ -866,6 +866,22 @@ class ApiService {
     return [];
   }
 
+  static Future<List<dynamic>> getPremiumBatches({String audience = 'student'}) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/batcheslive/premium?audience=$audience'), headers: await _headers());
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<List<dynamic>> getPremiumMockTests({String audience = 'student'}) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/student/premium-mock-tests?audience=$audience'), headers: await _headers());
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
+
   static Future<Map<String, dynamic>> postPhotoDoubt({
     required int teacherId,
     int? batchId,
