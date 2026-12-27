@@ -57,10 +57,12 @@ public class AuthController : ControllerBase
 
         record.IsUsed = true;
 
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.MobileNumber == mobile);
+        var role = NormalizeRole(req.Role, "Student");
+        var user = await _db.Users.FirstOrDefaultAsync(u =>
+            u.MobileNumber == mobile &&
+            (role == "Student" ? (u.Role == "Student" || u.Role == "Parent") : u.Role == role));
         if (user == null)
         {
-            var role = string.IsNullOrWhiteSpace(req.Role) ? "Student" : req.Role;
             user = new User
             {
                 FullName = string.IsNullOrWhiteSpace(req.FullName) ? "TutorSetu User" : req.FullName,
@@ -139,14 +141,14 @@ public class AuthController : ControllerBase
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(req.Password))
             return BadRequest(new { message = "Email and password are required." });
 
-        var existingEmail = await _db.Users.AnyAsync(u => u.Email == email);
+        var role = NormalizeRole(req.Role, "Student");
+        var existingEmail = await FindUserByEmailAndRoleAsync(email, role) != null;
         if (existingEmail)
-            return Conflict(new { message = "An account with this email already exists." });
+            return Conflict(new { message = $"A {role} account with this email already exists." });
 
         if (string.IsNullOrWhiteSpace(mobile))
             mobile = $"N/A-{Random.Shared.Next(100000, 999999)}";
 
-        var role = string.IsNullOrWhiteSpace(req.Role) ? "Student" : req.Role;
         var user = new User
         {
             FullName = req.FullName.Trim(),
@@ -204,7 +206,8 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] EmailLoginRequest req)
     {
         var email = req.Email.Trim().ToLowerInvariant();
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        var requestedRole = string.IsNullOrWhiteSpace(req.Role) ? req.ExpectedRole : req.Role;
+        var user = await FindUserByEmailAndRoleAsync(email, requestedRole);
         if (user == null)
             return Unauthorized(new { message = "Invalid email or password." });
         if (string.IsNullOrWhiteSpace(user.PasswordHash))
@@ -250,6 +253,28 @@ public class AuthController : ControllerBase
             requiresEmailReverification,
             user = new { user.Id, user.FullName, user.MobileNumber, user.Email, user.Role, user.State, user.City, user.Locality, user.Pincode, user.ProfilePhotoUrl, user.IsEmailVerified, user.EmailVerifiedAt, user.ReferralCode }
         });
+    }
+
+    private static string NormalizeRole(string? role, string fallback = "Student")
+    {
+        if (string.IsNullOrWhiteSpace(role)) return fallback;
+        var r = role.Trim();
+        if (r.Equals("teacher", StringComparison.OrdinalIgnoreCase)) return "Teacher";
+        if (r.Equals("admin", StringComparison.OrdinalIgnoreCase) || r.Equals("superadmin", StringComparison.OrdinalIgnoreCase)) return "Admin";
+        if (r.Equals("parent", StringComparison.OrdinalIgnoreCase)) return "Parent";
+        return "Student";
+    }
+
+    private async Task<User?> FindUserByEmailAndRoleAsync(string email, string? requestedRole)
+    {
+        var role = NormalizeRole(requestedRole, "");
+        if (string.IsNullOrEmpty(role))
+            return await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        if (role == "Admin")
+            return await _db.Users.FirstOrDefaultAsync(u => u.Email == email && (u.Role == "Admin" || u.Role == "SuperAdmin"));
+        if (role == "Student")
+            return await _db.Users.FirstOrDefaultAsync(u => u.Email == email && (u.Role == "Student" || u.Role == "Parent"));
+        return await _db.Users.FirstOrDefaultAsync(u => u.Email == email && u.Role == role);
     }
 
     private async Task EnsureTeacherProfileAsync(User user)
@@ -367,7 +392,7 @@ public class AuthController : ControllerBase
             return Unauthorized(new { message = "Invalid or expired Email OTP." });
 
         record.IsUsed = true;
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        var user = await FindUserByEmailAndRoleAsync(email, req.Role);
         if (user != null)
         {
             user.IsEmailVerified = true;
@@ -403,7 +428,7 @@ public class AuthController : ControllerBase
         if (record == null)
             return Unauthorized(new { message = "Invalid or expired Password Reset OTP." });
 
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        var user = await FindUserByEmailAndRoleAsync(email, req.Role);
         if (user == null)
             return NotFound(new { message = "No account found with this email address." });
 
@@ -420,7 +445,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest req)
     {
         var email = req.Email.Trim().ToLowerInvariant();
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        var user = await FindUserByEmailAndRoleAsync(email, req.Role);
         if (user == null)
             return NotFound(new { message = "No account found with this email address." });
 

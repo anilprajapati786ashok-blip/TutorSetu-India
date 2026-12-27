@@ -585,7 +585,7 @@ class TeacherApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/login'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'password': password, 'expectedRole': 'Teacher'}),
+        body: jsonEncode({'email': email, 'password': password, 'expectedRole': 'Teacher', 'role': 'Teacher'}),
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
@@ -622,7 +622,7 @@ class TeacherApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/forgot-password'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'newPassword': newPassword}),
+        body: jsonEncode({'email': email, 'newPassword': newPassword, 'role': 'Teacher'}),
       );
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -635,7 +635,7 @@ class TeacherApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/send-email-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'purpose': purpose}),
+        body: jsonEncode({'email': email, 'purpose': purpose, 'role': 'Teacher'}),
       );
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -648,7 +648,7 @@ class TeacherApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/verify-email-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'otpCode': otpCode, 'purpose': purpose}),
+        body: jsonEncode({'email': email, 'otpCode': otpCode, 'purpose': purpose, 'role': 'Teacher'}),
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
@@ -665,7 +665,7 @@ class TeacherApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/reset-password-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'otpCode': otpCode, 'newPassword': newPassword}),
+        body: jsonEncode({'email': email, 'otpCode': otpCode, 'newPassword': newPassword, 'role': 'Teacher'}),
       );
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {

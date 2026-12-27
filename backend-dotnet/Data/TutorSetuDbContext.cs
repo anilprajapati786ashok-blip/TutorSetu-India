@@ -56,4 +56,12 @@ public class TutorSetuDbContext : DbContext
     public DbSet<AiStudioRequest> AiStudioRequests => Set<AiStudioRequest>();
     public DbSet<AiStudioDocument> AiStudioDocuments => Set<AiStudioDocument>();
     public DbSet<AiStudioUsageLog> AiStudioUsageLogs => Set<AiStudioUsageLog>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<User>()
+            .HasIndex(u => new { u.Email, u.Role })
+            .IsUnique();
+    }
 }

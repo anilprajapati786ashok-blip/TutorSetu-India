@@ -75,7 +75,7 @@ class ApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/send-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'mobileNumber': mobile}),
+        body: jsonEncode({'mobileNumber': mobile, 'role': 'Student'}),
       );
       return jsonDecode(res.body);
     } catch (_) {
@@ -507,7 +507,7 @@ class ApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/register'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode(payload),
+        body: jsonEncode({...payload, 'role': 'Student'}),
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
@@ -524,7 +524,7 @@ class ApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/login'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'password': password, 'expectedRole': 'Student'}),
+        body: jsonEncode({'email': email, 'password': password, 'expectedRole': 'Student', 'role': 'Student'}),
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
@@ -544,7 +544,7 @@ class ApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/forgot-password'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'newPassword': newPassword}),
+        body: jsonEncode({'email': email, 'newPassword': newPassword, 'role': 'Student'}),
       );
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -557,7 +557,7 @@ class ApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/send-email-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'purpose': purpose}),
+        body: jsonEncode({'email': email, 'purpose': purpose, 'role': 'Student'}),
       );
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -570,7 +570,7 @@ class ApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/verify-email-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'otpCode': otpCode, 'purpose': purpose}),
+        body: jsonEncode({'email': email, 'otpCode': otpCode, 'purpose': purpose, 'role': 'Student'}),
       );
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode == 200 && data['token'] != null) {
@@ -587,7 +587,7 @@ class ApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/auth/reset-password-otp'),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'email': email, 'otpCode': otpCode, 'newPassword': newPassword}),
+        body: jsonEncode({'email': email, 'otpCode': otpCode, 'newPassword': newPassword, 'role': 'Student'}),
       );
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -611,7 +611,7 @@ class ApiService {
       final res = await http.put(
         Uri.parse('$baseUrl/student/profile'),
         headers: await _headers(),
-        body: jsonEncode(payload),
+        body: jsonEncode({...payload, 'role': 'Student'}),
       );
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
@@ -850,7 +850,7 @@ class ApiService {
       final res = await http.post(
         Uri.parse('$baseUrl/payments/submit-proof'),
         headers: await _headers(),
-        body: jsonEncode(payload),
+        body: jsonEncode({...payload, 'role': 'Student'}),
       );
       await _checkAuth(res.statusCode);
       final data = jsonDecode(res.body) as Map<String, dynamic>;

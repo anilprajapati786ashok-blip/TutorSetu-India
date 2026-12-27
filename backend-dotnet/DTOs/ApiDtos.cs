@@ -1,6 +1,6 @@
 namespace TutorSetu.API.DTOs;
 
-public record SendOtpRequest(string MobileNumber);
+public record SendOtpRequest(string MobileNumber, string? Role = "Student");
 public record VerifyOtpRequest(
     string MobileNumber,
     string OtpCode,
@@ -114,8 +114,8 @@ public record RegisterStudentRequest(
     bool ParentConsentGiven = false
 );
 
-public record EmailLoginRequest(string Email, string Password, string? ExpectedRole = null);
-public record ForgotPasswordRequest(string Email, string NewPassword);
+public record EmailLoginRequest(string Email, string Password, string? ExpectedRole = null, string? Role = null);
+public record ForgotPasswordRequest(string Email, string NewPassword, string? Role = null);
 
 public record UpdateStudentProfileRequest(
     string FullName,
@@ -137,9 +137,9 @@ public record UpsertPremiumPlanRequest(string PlanName, int DurationMonths, deci
 public record VerifyTeacherBadgesRequest(bool MobileVerified, bool IdVerified, bool QualificationVerified, bool BackgroundVerified);
 
 // Brevo Email OTP & 90-Day Reverification DTOs
-public record SendEmailOtpRequest(string Email, string Purpose = "Signup");
-public record VerifyEmailOtpRequest(string Email, string OtpCode, string Purpose = "Signup");
-public record ResetPasswordWithOtpRequest(string Email, string OtpCode, string NewPassword);
+public record SendEmailOtpRequest(string Email, string Purpose = "Signup", string? Role = null);
+public record VerifyEmailOtpRequest(string Email, string OtpCode, string Purpose = "Signup", string? Role = null);
+public record ResetPasswordWithOtpRequest(string Email, string OtpCode, string NewPassword, string? Role = null);
 public record ChangePasswordRequest(string? CurrentPassword, string? OtpCode, string NewPassword);
 
 // Teacher App v3 DTOs

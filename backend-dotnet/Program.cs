@@ -297,6 +297,63 @@ try
             "INSERT INTO app_migrations (migration_key, applied_at) VALUES ('reset_content_keep_users_v1', UTC_TIMESTAMP());");
         app.Logger.LogInformation("Applied one-time content reset migration: reset_content_keep_users_v1");
     }
+
+    // Multi-role per email/mobile composite index migration (idempotent)
+    try
+    {
+        var idxConn = db.Database.GetDbConnection();
+        if (idxConn.State != System.Data.ConnectionState.Open)
+            await idxConn.OpenAsync();
+
+        var dropList = new List<string>();
+        await using (var idxCmd = idxConn.CreateCommand())
+        {
+            idxCmd.CommandText = @"
+                SELECT s.INDEX_NAME
+                FROM INFORMATION_SCHEMA.STATISTICS s
+                WHERE s.TABLE_SCHEMA = DATABASE()
+                  AND s.TABLE_NAME = 'users'
+                  AND s.NON_UNIQUE = 0
+                  AND s.INDEX_NAME <> 'PRIMARY'
+                GROUP BY s.INDEX_NAME
+                HAVING COUNT(*) = 1 AND MAX(s.COLUMN_NAME) IN ('email', 'mobile_number');";
+            await using var reader = await idxCmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                dropList.Add(reader.GetString(0));
+            }
+        }
+
+        foreach (var idxName in dropList)
+        {
+            try
+            {
+                await using var dropCmd = idxConn.CreateCommand();
+                dropCmd.CommandText = "ALTER TABLE `users` DROP INDEX `" + idxName + "`;";
+                await dropCmd.ExecuteNonQueryAsync();
+            }
+            catch (Exception dropEx)
+            {
+                app.Logger.LogWarning(dropEx, "Could not drop single-column unique index {IndexName}", idxName);
+            }
+        }
+
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX idx_users_email_role ON users (email, role);");
+        }
+        catch { /* Already exists */ }
+
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync("CREATE UNIQUE INDEX idx_users_mobile_role ON users (mobile_number, role);");
+        }
+        catch { /* Already exists or legacy duplicate empty mobiles */ }
+    }
+    catch (Exception idxEx)
+    {
+        app.Logger.LogWarning(idxEx, "Multi-role index migration skipped.");
+    }
 }
 catch (Exception ex)
 {

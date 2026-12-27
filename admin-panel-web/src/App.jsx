@@ -210,7 +210,7 @@ export default function App() {
       const res = await fetch(`${AUTH_BASE}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }),
+        body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword, role: 'Admin', expectedRole: 'Admin' }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -243,7 +243,7 @@ export default function App() {
       const res = await fetch(`${AUTH_BASE}/send-email-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: loginEmail.trim(), purpose: 'ForgotPassword' }),
+        body: JSON.stringify({ email: loginEmail.trim(), purpose: 'ForgotPassword', role: 'Admin' }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -268,7 +268,7 @@ export default function App() {
       const res = await fetch(`${AUTH_BASE}/reset-password-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: loginEmail.trim(), otpCode: forgotOtp.trim(), newPassword: forgotNewPass }),
+        body: JSON.stringify({ email: loginEmail.trim(), otpCode: forgotOtp.trim(), newPassword: forgotNewPass, role: 'Admin' }),
       });
       const data = await res.json();
       if (!res.ok) {
