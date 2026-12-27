@@ -692,3 +692,65 @@ public class StudentDoubt
     [Column("status")] public string Status { get; set; } = "Open";
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+[Table("ai_studio_subscriptions")]
+public class AiStudioSubscription
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("teacher_user_id")] public ulong TeacherUserId { get; set; }
+    [Column("is_enabled")] public bool IsEnabled { get; set; }
+    [Column("plan_name")] public string PlanName { get; set; } = "Free Trial";
+    [Column("total_quota")] public int TotalQuota { get; set; }
+    [Column("used_quota")] public int UsedQuota { get; set; }
+    [Column("max_items_per_job")] public int MaxItemsPerJob { get; set; } = 30;
+    [Column("expires_at")] public DateTime? ExpiresAt { get; set; }
+    [Column("can_export_pdf")] public bool CanExportPdf { get; set; } = true;
+    [Column("can_export_images")] public bool CanExportImages { get; set; } = true;
+    [Column("can_publish_app")] public bool CanPublishApp { get; set; } = true;
+    [Column("updated_by_admin_id")] public ulong? UpdatedByAdminId { get; set; }
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("ai_studio_requests")]
+public class AiStudioRequest
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("teacher_user_id")] public ulong TeacherUserId { get; set; }
+    [Column("requested_plan")] public string RequestedPlan { get; set; } = "Starter";
+    [Column("requested_quota")] public int RequestedQuota { get; set; } = 25;
+    [Column("payment_utr")] public string? PaymentUtr { get; set; }
+    [Column("amount_paid")] public decimal AmountPaid { get; set; }
+    [Column("note")] public string? Note { get; set; }
+    [Column("status")] public string Status { get; set; } = "Pending";
+    [Column("admin_note")] public string? AdminNote { get; set; }
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    [Column("resolved_at")] public DateTime? ResolvedAt { get; set; }
+}
+
+[Table("ai_studio_documents")]
+public class AiStudioDocument
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("teacher_user_id")] public ulong TeacherUserId { get; set; }
+    [Column("title")] public string Title { get; set; } = string.Empty;
+    [Column("doc_type")] public string DocType { get; set; } = "mcq_slide";
+    [Column("language_mode")] public string LanguageMode { get; set; } = "bilingual_hi_top";
+    [Column("theme_preset")] public string ThemePreset { get; set; } = "manthan_classic";
+    [Column("config_json")] public string ConfigJson { get; set; } = "{}";
+    [Column("content_json")] public string ContentJson { get; set; } = "{}";
+    [Column("source_type")] public string SourceType { get; set; } = "prompt";
+    [Column("item_count")] public int ItemCount { get; set; }
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("ai_studio_usage_logs")]
+public class AiStudioUsageLog
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("teacher_user_id")] public ulong TeacherUserId { get; set; }
+    [Column("document_id")] public ulong? DocumentId { get; set; }
+    [Column("action_type")] public string ActionType { get; set; } = "generate";
+    [Column("credits_used")] public int CreditsUsed { get; set; } = 1;
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

@@ -1,0 +1,256 @@
+using System.Text;
+using System.Text.Json;
+
+namespace TutorSetu.API.Services;
+
+public record AiStudioAttachment(string MimeType, byte[] Bytes, string FileName);
+
+public record AiStudioGenerationInput(
+    string DocType,
+    string LanguageMode,
+    string SourceType,
+    string Prompt,
+    string? RawText,
+    string? Subject,
+    string? ClassGrade,
+    int RequestedItems,
+    bool IncludeDiagrams,
+    List<AiStudioAttachment> Attachments
+);
+
+public class AiStudioService
+{
+    private readonly HttpClient _http;
+    private readonly IConfiguration _config;
+    private readonly ILogger<AiStudioService> _logger;
+
+    public AiStudioService(HttpClient http, IConfiguration config, ILogger<AiStudioService> logger)
+    {
+        _http = http;
+        _http.Timeout = TimeSpan.FromSeconds(120);
+        _config = config;
+        _logger = logger;
+    }
+
+    public async Task<(bool Success, string? ErrorMessage, string? ContentJson, int ItemCount, string SuggestedTitle)> GenerateAsync(
+        AiStudioGenerationInput input,
+        CancellationToken ct = default)
+    {
+        var apiKey = _config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Contains("YOUR_GEMINI", StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, "Gemini API key is not configured on the server. Please ask the administrator to configure Gemini:ApiKey.", null, 0, string.Empty);
+        }
+
+        var model = _config["Gemini:Model"];
+        if (string.IsNullOrWhiteSpace(model)) model = "gemini-2.5-flash";
+
+        var systemPrompt = BuildPrompt(input);
+        var parts = new List<object> { new { text = systemPrompt } };
+
+        foreach (var att in input.Attachments)
+        {
+            parts.Add(new
+            {
+                inline_data = new
+                {
+                    mime_type = att.MimeType,
+                    data = Convert.ToBase64String(att.Bytes)
+                }
+            });
+        }
+
+        var payload = new
+        {
+            contents = new[]
+            {
+                new { role = "user", parts }
+            },
+            generationConfig = new
+            {
+                temperature = 0.35,
+                responseMimeType = "application/json"
+            }
+        };
+
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
+        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+        };
+
+        HttpResponseMessage res;
+        string body;
+        try
+        {
+            res = await _http.SendAsync(req, ct);
+            body = await res.Content.ReadAsStringAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Gemini HTTP call failed.");
+            return (false, "Could not reach AI generation service. Please try again in a moment.", null, 0, string.Empty);
+        }
+
+        if (!res.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("Gemini API returned {Status}: {Body}", res.StatusCode, body);
+            return (false, $"AI service returned status {(int)res.StatusCode}. Please verify Gemini API key & quota.", null, 0, string.Empty);
+        }
+
+        try
+        {
+            using var outer = JsonDocument.Parse(body);
+            var text = outer.RootElement
+                .GetProperty("candidates")[0]
+                .GetProperty("content")
+                .GetProperty("parts")[0]
+                .GetProperty("text")
+                .GetString() ?? string.Empty;
+
+            text = StripCodeFences(text).Trim();
+            using var parsed = JsonDocument.Parse(text);
+            var root = parsed.RootElement;
+
+            var isNotes = input.DocType is "chapter_notes" or "formula_sheet";
+            int count = 0;
+            string title = input.Prompt.Length > 60 ? input.Prompt[..60] : input.Prompt;
+
+            if (isNotes)
+            {
+                if (root.TryGetProperty("sections", out var secs) && secs.ValueKind == JsonValueKind.Array)
+                    count = secs.GetArrayLength();
+                if (root.TryGetProperty("cover", out var cov) && cov.TryGetProperty("title_primary", out var tp))
+                {
+                    var t = tp.GetString();
+                    if (!string.IsNullOrWhiteSpace(t)) title = t;
+                }
+            }
+            else
+            {
+                if (root.TryGetProperty("questions", out var qs) && qs.ValueKind == JsonValueKind.Array)
+                    count = qs.GetArrayLength();
+                if (root.TryGetProperty("title", out var tEl))
+                {
+                    var t = tEl.GetString();
+                    if (!string.IsNullOrWhiteSpace(t)) title = t;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(title))
+                title = $"{input.Subject ?? "TutorSetu"} {input.DocType}";
+
+            return (true, null, text, Math.Max(1, count), title.Trim());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to parse Gemini JSON output.");
+            return (false, "AI generated an unexpected format. Please try again with a clearer prompt or image.", null, 0, string.Empty);
+        }
+    }
+
+    private static string StripCodeFences(string raw)
+    {
+        var s = raw.Trim();
+        if (s.StartsWith("```json", StringComparison.OrdinalIgnoreCase)) s = s[7..];
+        else if (s.StartsWith("```")) s = s[3..];
+        if (s.EndsWith("```")) s = s[..^3];
+        return s.Trim();
+    }
+
+    private static string BuildPrompt(AiStudioGenerationInput input)
+    {
+        var langRule = input.LanguageMode switch
+        {
+            "hi_only" => "Use pure, natural Hindi (Devanagari script) ONLY in primary fields; leave secondary fields empty string \"\".",
+            "en_only" => "Use clear academic English ONLY in primary fields; leave secondary fields empty string \"\".",
+            "bilingual_hi_top" => "BILINGUAL (Hindi Top + English Bottom): primary_* fields MUST be in Hindi (Devanagari), secondary_* fields MUST be accurate English translations.",
+            "bilingual_en_top" => "BILINGUAL (English Top + Hindi Bottom): primary_* fields MUST be in English, secondary_* fields MUST be accurate Hindi (Devanagari) translations.",
+            "hinglish_mix" => "Use natural Hinglish (conversational Hindi + English technical terms in Roman/Devanagari as appropriate) in primary fields; leave secondary fields empty \"\".",
+            _ => "BILINGUAL (Hindi Top + English Bottom): primary_* in Hindi, secondary_* in English."
+        };
+
+        var diagramRule = input.IncludeDiagrams
+            ? "When a question or section benefits from a visual (Cartesian plane, geometry figure, bar/pie chart, circuit, or flowchart), include a clean, valid, self-contained inline SVG string (<svg viewBox=\"0 0 320 200\" xmlns=\"http://www.w3.org/2000/svg\">...</svg>) in svg_diagram with crisp strokes and readable text labels; otherwise set svg_diagram to \"\"."
+            : "Set svg_diagram to \"\" for all items.";
+
+        var isNotes = input.DocType is "chapter_notes" or "formula_sheet";
+        var schema = isNotes
+            ? """
+Return STRICT JSON matching:
+{
+  "cover": {
+    "title_primary": "string",
+    "title_secondary": "string",
+    "subtitle": "string",
+    "topics_strip": "string",
+    "level": "string",
+    "practice_count": "string",
+    "approach": "string"
+  },
+  "toc": ["Section 1 Title", "Section 2 Title"],
+  "sections": [
+    {
+      "heading": "string",
+      "body_primary": "string",
+      "body_secondary": "string",
+      "bullets": ["string"],
+      "formula_box": "string",
+      "callout": "string",
+      "table": { "headers": ["Col 1", "Col 2"], "rows": [["v1", "v2"]] },
+      "svg_diagram": "",
+      "solved_examples": [
+        { "title": "Example 1", "question": "string", "steps": ["step 1", "step 2"], "boxed_answer": "string" }
+      ],
+      "practice_questions": [
+        { "number": 1, "question": "string", "answer": "string" }
+      ]
+    }
+  ]
+}
+"""
+            : """
+Return STRICT JSON matching:
+{
+  "title": "string",
+  "subtitle": "string",
+  "questions": [
+    {
+      "number": 1,
+      "primary_question": "string",
+      "secondary_question": "string",
+      "options": [
+        { "label": "A", "primary": "string", "secondary": "string" },
+        { "label": "B", "primary": "string", "secondary": "string" },
+        { "label": "C", "primary": "string", "secondary": "string" },
+        { "label": "D", "primary": "string", "secondary": "string" }
+      ],
+      "correct_option": "A",
+      "exam_tag": "e.g. SSC CGL / JEE / Class 10",
+      "explanation_primary": "string",
+      "explanation_secondary": "string",
+      "svg_diagram": ""
+    }
+  ]
+}
+""";
+
+        var sourceContext = new StringBuilder();
+        sourceContext.AppendLine($"You are an expert Indian EdTech academic author & OCR specialist for TutorSetu India.");
+        sourceContext.AppendLine($"Document Type: {input.DocType}");
+        if (!string.IsNullOrWhiteSpace(input.Subject)) sourceContext.AppendLine($"Subject: {input.Subject}");
+        if (!string.IsNullOrWhiteSpace(input.ClassGrade)) sourceContext.AppendLine($"Class / Exam: {input.ClassGrade}");
+        sourceContext.AppendLine($"Target Item Count: {input.RequestedItems} (if OCR from attached photo/PDF, extract all visible questions/content accurately up to {input.RequestedItems} items, preserving exact math/chemistry subscripts & superscripts like C₄, CO₂, ΔH, H₂SO₄, x², √, →, and exam tags).");
+        sourceContext.AppendLine($"Language Rule: {langRule}");
+        sourceContext.AppendLine($"Diagrams Rule: {diagramRule}");
+        sourceContext.AppendLine();
+        sourceContext.AppendLine(schema);
+        sourceContext.AppendLine();
+        if (!string.IsNullOrWhiteSpace(input.Prompt))
+            sourceContext.AppendLine($"Teacher Instructions / Topic:\n{input.Prompt}");
+        if (!string.IsNullOrWhiteSpace(input.RawText))
+            sourceContext.AppendLine($"Raw Source Text:\n{input.RawText}");
+
+        return sourceContext.ToString();
+    }
+}

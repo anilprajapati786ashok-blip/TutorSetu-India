@@ -941,4 +941,140 @@ class TeacherApiService {
     final origin = baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
     return s.startsWith('/') ? '$origin$s' : '$origin/$s';
   }
+
+  // AI Test Series & Notes Studio
+  static Future<Map<String, dynamic>> getAiStudioAccess() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/ai-studio/my-access'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'isEnabled': false, 'planName': 'Not Activated', 'totalQuota': 0, 'usedQuota': 0, 'remainingQuota': 0};
+  }
+
+  static Future<Map<String, dynamic>> requestAiStudioAccess(Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/ai-studio/request-access'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      await _checkAuth(res.statusCode);
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      return {'message': 'Could not submit request.'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> generateAiStudioContent({
+    required String docType,
+    required String languageMode,
+    required String themePreset,
+    required String sourceType,
+    required String prompt,
+    String? rawText,
+    String? subject,
+    String? classGrade,
+    required int itemCount,
+    required bool includeDiagrams,
+    required Map<String, dynamic> config,
+    List<Map<String, dynamic>> files = const [],
+  }) async {
+    try {
+      final req = http.MultipartRequest('POST', Uri.parse('$baseUrl/ai-studio/generate'));
+      final hdrs = await _headers();
+      if (hdrs['Authorization'] != null) req.headers['Authorization'] = hdrs['Authorization']!;
+
+      req.fields['docType'] = docType;
+      req.fields['languageMode'] = languageMode;
+      req.fields['themePreset'] = themePreset;
+      req.fields['sourceType'] = sourceType;
+      req.fields['prompt'] = prompt;
+      if (rawText != null && rawText.isNotEmpty) req.fields['rawText'] = rawText;
+      if (subject != null && subject.isNotEmpty) req.fields['subject'] = subject;
+      if (classGrade != null && classGrade.isNotEmpty) req.fields['classGrade'] = classGrade;
+      req.fields['itemCount'] = itemCount.toString();
+      req.fields['includeDiagrams'] = includeDiagrams.toString();
+      req.fields['configJson'] = jsonEncode(config);
+
+      for (final f in files) {
+        final bytes = f['bytes'] as List<int>?;
+        final name = (f['name'] ?? 'upload.jpg').toString();
+        if (bytes != null && bytes.isNotEmpty) {
+          req.files.add(http.MultipartFile.fromBytes('files', bytes, filename: name));
+        }
+      }
+
+      final streamed = await req.send();
+      final res = await http.Response.fromStream(streamed);
+      await _checkAuth(res.statusCode);
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200) return body;
+      return {'error': body['message'] ?? 'Generation failed (${res.statusCode})'};
+    } catch (e) {
+      return {'error': 'Network error: $e'};
+    }
+  }
+
+  static Future<List<dynamic>> getAiStudioDocuments() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/ai-studio/documents'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>?> getAiStudioDocument(int id) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/ai-studio/documents/$id'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<Map<String, dynamic>> updateAiStudioDocument(int id, Map<String, dynamic> payload) async {
+    try {
+      final res = await http.put(
+        Uri.parse('$baseUrl/ai-studio/documents/$id'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      await _checkAuth(res.statusCode);
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {
+      return {'message': 'Save failed'};
+    }
+  }
+
+  static Future<bool> deleteAiStudioDocument(int id) => _deleteEndpoint('ai-studio/documents/$id');
+
+  static Future<Map<String, dynamic>> publishAiStudioMockTest(int id, Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/ai-studio/documents/$id/publish-mock-test'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      await _checkAuth(res.statusCode);
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      return {'message': 'Error: $e'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> publishAiStudioMaterial(int id, Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/ai-studio/documents/$id/publish-material'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      await _checkAuth(res.statusCode);
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (e) {
+      return {'message': 'Error: $e'};
+    }
+  }
 }

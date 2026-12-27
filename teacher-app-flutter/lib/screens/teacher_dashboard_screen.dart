@@ -13,6 +13,7 @@ import 'teacher_chat_screen.dart';
 import 'teacher_policy_pages_screen.dart';
 import 'teacher_profile_screen.dart';
 import 'teacher_content_studio_screen.dart';
+import 'ai_studio_screen.dart';
 import '../widgets/developer_footer.dart';
 
 class TeacherDashboardScreen extends StatefulWidget {
@@ -366,12 +367,34 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
                         _buildQuickAction('Policies', Icons.policy_outlined, () {
                           Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherPolicyPagesScreen()));
                         }),
+                        _buildQuickAction('AI Studio', Icons.auto_awesome, () {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const AiStudioScreen())).then((_) => _fetchDashboard());
+                        }),
                         _buildQuickAction('Proofs & Khata', Icons.qr_code_2_outlined, () {
                           Navigator.push(context, MaterialPageRoute(builder: (_) => const EarningsPayoutsScreen())).then((_) => _fetchDashboard());
                         }),
                       ],
                     ),
                   ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+
+            // AI Test Series & Notes Studio Card
+            Card(
+              color: TutorSetuTeacherTheme.navyBlue,
+              child: Material(
+                color: Colors.transparent,
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: TutorSetuTeacherTheme.saffronOrange,
+                    child: Icon(Icons.auto_awesome, color: Colors.white),
+                  ),
+                  title: const Text('AI Test Series & Notes Studio', style: TextStyle(fontWeight: FontWeight.w800, color: Colors.white)),
+                  subtitle: const Text('Generate Bilingual MCQ Slides, Exam Papers & Chapter Notes with Diagrams', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 14, color: Colors.white),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiStudioScreen())).then((_) => _fetchDashboard()),
                 ),
               ),
             ),

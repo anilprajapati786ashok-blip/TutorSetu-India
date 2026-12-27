@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import 'ai_studio_screen.dart';
 
 class TeacherContentStudioScreen extends StatefulWidget {
   final int initialTab;
@@ -580,7 +581,14 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Content & Test Series Studio'),
-          actions: [IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAll)],
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.auto_awesome, color: TutorSetuTeacherTheme.saffronOrange),
+              tooltip: 'AI Test & Notes Studio',
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AiStudioScreen())).then((_) => _loadAll()),
+            ),
+            IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAll),
+          ],
           bottom: TabBar(
             controller: _tabCtrl,
             labelColor: Colors.white,

@@ -6,7 +6,7 @@ const ROOT_API = 'https://api.tutorsetuindia.online/api';
 const developerLinkedInUrl = '';
 
 const ROLE_TABS = {
-  SuperAdmin: ['overview', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],
+  SuperAdmin: ['overview', 'aiStudio', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],
   DocReviewer: ['overview', 'docs', 'users'],
   FinanceAdmin: ['overview', 'payouts', 'promos', 'audit'],
 };
@@ -94,6 +94,15 @@ export default function App() {
 
   const [premiumPlans, setPremiumPlans] = useState([]);
   const [newPlan, setNewPlan] = useState({ planName: '', targetRole: 'Student', durationMonths: 1, price: 0, allowsUnlimitedTeacherChat: true, featuresSummary: '' });
+
+  // AI Studio Control State
+  const [aiStudioData, setAiStudioData] = useState({
+    kpis: { activeTeachers: 0, totalGenerations: 0, pendingRequests: 0, expiringSoon: 0 },
+    teachers: [],
+    requests: [],
+    logs: [],
+  });
+  const [aiSearch, setAiSearch] = useState('');
 
   // Overview Data
   const [overview, setOverview] = useState({
@@ -338,7 +347,77 @@ export default function App() {
       fetchAuditLogs(),
       fetchAdminPaySettings(),
       fetchPaymentProofs(),
+      fetchAiStudio(),
     ]);
+  };
+
+  const fetchAiStudio = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/ai-studio/overview`);
+      if (res.ok) {
+        const data = await res.json();
+        setAiStudioData({
+          kpis: data.kpis || { activeTeachers: 0, totalGenerations: 0, pendingRequests: 0, expiringSoon: 0 },
+          teachers: data.teachers || [],
+          requests: data.requests || [],
+          logs: data.logs || [],
+        });
+      }
+    } catch (_) {}
+  };
+
+  const handleToggleAiTeacher = async (t) => {
+    try {
+      const res = await authFetch(`${API_BASE}/ai-studio/teachers/${t.teacherUserId}/subscription`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          isEnabled: !t.isEnabled,
+          planName: t.planName && t.planName !== 'None' ? t.planName : 'Starter',
+          totalQuota: t.totalQuota > 0 ? t.totalQuota : 25,
+          resetUsedQuota: false,
+          maxItemsPerJob: t.maxItemsPerJob || 30,
+          expiresAt: t.expiresAt || null,
+          canExportPdf: t.canExportPdf !== false,
+          canExportImages: t.canExportImages !== false,
+          canPublishApp: t.canPublishApp !== false,
+        }),
+      });
+      if (res.ok) {
+        showNotification(`AI Studio ${!t.isEnabled ? 'enabled' : 'disabled'} for ${t.fullName}.`);
+        fetchAiStudio();
+      }
+    } catch (_) {}
+  };
+
+  const handleSaveAiSubscription = async (teacherId, payload) => {
+    try {
+      const res = await authFetch(`${API_BASE}/ai-studio/teachers/${teacherId}/subscription`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        showNotification('AI Studio subscription saved!');
+        setActiveModal(null);
+        fetchAiStudio();
+      }
+    } catch (_) {}
+  };
+
+  const handleResolveAiRequest = async (id, decision, approvedQuota, validDays, planName, adminNote) => {
+    try {
+      const res = await authFetch(`${API_BASE}/ai-studio/requests/${id}/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, approvedQuota, validDays, planName, adminNote }),
+      });
+      if (res.ok) {
+        showNotification(`AI Request #${id} ${decision}.`);
+        setActiveModal(null);
+        fetchAiStudio();
+      }
+    } catch (_) {}
   };
 
   const fetchAdminPaySettings = async () => {
@@ -936,6 +1015,9 @@ export default function App() {
         </div>
         {ROLE_TABS[adminRole].includes('overview') && (
           <button className={`nav-btn ${tab === 'overview' ? 'active' : ''}`} onClick={() => selectTab('overview')}>📊 Overview & Analytics</button>
+        )}
+        {ROLE_TABS[adminRole].includes('aiStudio') && (
+          <button className={`nav-btn ${tab === 'aiStudio' ? 'active' : ''}`} onClick={() => selectTab('aiStudio')}>✨ AI Studio Control</button>
         )}
         {ROLE_TABS[adminRole].includes('categories') && (
           <button className={`nav-btn ${tab === 'categories' ? 'active' : ''}`} onClick={() => selectTab('categories')}>📚 Categories & Exams</button>
@@ -1958,7 +2040,197 @@ export default function App() {
           </div>
         )}
 
+        {tab === 'aiStudio' && (
+          <div>
+            <div className="kpi-grid">
+              <div className="kpi-card">
+                <span className="kpi-label">Active AI Teachers</span>
+                <span className="kpi-val">{aiStudioData.kpis?.activeTeachers || 0}</span>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Total Generations</span>
+                <span className="kpi-val">{aiStudioData.kpis?.totalGenerations || 0}</span>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Pending Requests</span>
+                <span className="kpi-val" style={{ color: '#ff6b00' }}>{aiStudioData.kpis?.pendingRequests || 0}</span>
+              </div>
+              <div className="kpi-card">
+                <span className="kpi-label">Expiring Soon (7d)</span>
+                <span className="kpi-val">{aiStudioData.kpis?.expiringSoon || 0}</span>
+              </div>
+            </div>
+
+            <div className="card" style={{ marginTop: '16px' }}>
+              <h3>Pending AI Studio Upgrade Requests</h3>
+              <div className="table-wrap"><table>
+                <thead>
+                  <tr><th>Teacher</th><th>Plan</th><th>Quota</th><th>UTR / Note</th><th>Status</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  {(aiStudioData.requests || []).length === 0 ? (
+                    <tr><td colSpan="6" style={{ textAlign: 'center', color: '#64748b' }}>No AI Studio requests yet.</td></tr>
+                  ) : (aiStudioData.requests || []).map((r) => (
+                    <tr key={r.id}>
+                      <td><strong>{r.teacherName}</strong><br /><small>{r.teacherEmail}</small></td>
+                      <td>{r.requestedPlan}</td>
+                      <td>{r.requestedQuota} credits</td>
+                      <td><small>{r.paymentUtr || '-'} {r.note ? `• ${r.note}` : ''}</small></td>
+                      <td><span className={`badge ${r.status === 'Approved' ? 'badge-green' : r.status === 'Rejected' ? 'badge-red' : 'badge-orange'}`}>{r.status}</span></td>
+                      <td>
+                        {r.status === 'Pending' ? (
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button className="btn btn-green btn-sm" onClick={() => openModal('resolveAiRequest', r)}>Approve</button>
+                            <button className="btn btn-outline btn-sm" onClick={() => handleResolveAiRequest(r.id, 'Rejected', 0, 0, r.requestedPlan, 'Rejected by Admin')}>Reject</button>
+                          </div>
+                        ) : <small>{r.adminNote || '-'}</small>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </div>
+
+            <div className="card" style={{ marginTop: '16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                <h3 style={{ margin: 0 }}>Teacher AI Studio Quotas</h3>
+                <input
+                  className="input-control"
+                  style={{ maxWidth: '260px' }}
+                  placeholder="Search teacher name / email..."
+                  value={aiSearch}
+                  onChange={(e) => setAiSearch(e.target.value)}
+                />
+              </div>
+              <div className="table-wrap"><table>
+                <thead>
+                  <tr><th>Teacher</th><th>Status</th><th>Plan</th><th>Used / Total</th><th>Expiry</th><th>Permissions</th><th>Actions</th></tr>
+                </thead>
+                <tbody>
+                  {(aiStudioData.teachers || []).filter((t) => {
+                    const q = aiSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (t.fullName || '').toLowerCase().includes(q) || (t.email || '').toLowerCase().includes(q);
+                  }).map((t) => (
+                    <tr key={t.teacherUserId}>
+                      <td><strong>{t.fullName}</strong><br /><small>{t.email} • {t.city || '-'}</small></td>
+                      <td>
+                        <button
+                          className={`btn btn-sm ${t.isEnabled ? 'btn-green' : 'btn-outline'}`}
+                          onClick={() => handleToggleAiTeacher(t)}
+                        >
+                          {t.isEnabled ? 'Enabled ✓' : 'Disabled'}
+                        </button>
+                      </td>
+                      <td>{t.planName}</td>
+                      <td><strong>{t.usedQuota}</strong> / {t.totalQuota}</td>
+                      <td><small>{t.expiresAt ? String(t.expiresAt).split('T')[0] : 'No Expiry'}</small></td>
+                      <td>
+                        <small>
+                          {t.canExportPdf ? 'PDF✓ ' : 'PDF✗ '}
+                          {t.canExportImages ? 'IMG✓ ' : 'IMG✗ '}
+                          {t.canPublishApp ? 'APP✓' : 'APP✗'}
+                        </small>
+                      </td>
+                      <td>
+                        <button className="btn btn-navy btn-sm" onClick={() => openModal('editAiSub', t)}>Edit Quota</button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </div>
+
+            <div className="card" style={{ marginTop: '16px' }}>
+              <h3>Recent AI Usage Logs</h3>
+              <div className="table-wrap"><table>
+                <thead>
+                  <tr><th>Teacher</th><th>Document Title</th><th>Type</th><th>Source</th><th>Items</th><th>Time</th></tr>
+                </thead>
+                <tbody>
+                  {(aiStudioData.logs || []).length === 0 ? (
+                    <tr><td colSpan="6" style={{ textAlign: 'center', color: '#64748b' }}>No AI generation logs yet.</td></tr>
+                  ) : (aiStudioData.logs || []).map((l) => (
+                    <tr key={l.id}>
+                      <td><strong>{l.teacherName}</strong></td>
+                      <td>{l.documentTitle}</td>
+                      <td>{l.docType}</td>
+                      <td>{l.sourceType}</td>
+                      <td>{l.itemCount}</td>
+                      <td><small>{String(l.createdAt).replace('T', ' ').slice(0, 16)}</small></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </div>
+          </div>
+        )}
+
         {/* MODALS */}
+        {activeModal === 'editAiSub' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Edit AI Quota: {modalData.fullName}</h3>
+              <div style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 600 }}>
+                  <input id="aiSubEnabled" type="checkbox" defaultChecked={modalData.isEnabled} /> Enable AI Studio Access
+                </label>
+                <input id="aiSubPlan" className="input-control" placeholder="Plan Name" defaultValue={modalData.planName === 'None' ? 'Starter' : modalData.planName} />
+                <input id="aiSubQuota" className="input-control" type="number" placeholder="Total Quota" defaultValue={modalData.totalQuota || 25} />
+                <input id="aiSubMaxItems" className="input-control" type="number" placeholder="Max Items Per Job" defaultValue={modalData.maxItemsPerJob || 30} />
+                <input id="aiSubExpiry" className="input-control" type="date" defaultValue={modalData.expiresAt ? String(modalData.expiresAt).split('T')[0] : ''} />
+                <label style={{ fontSize: '12px' }}><input id="aiSubReset" type="checkbox" /> Reset Used Quota to 0</label>
+                <label style={{ fontSize: '12px' }}><input id="aiSubPdf" type="checkbox" defaultChecked={modalData.canExportPdf !== false} /> Can Export PDF</label>
+                <label style={{ fontSize: '12px' }}><input id="aiSubImg" type="checkbox" defaultChecked={modalData.canExportImages !== false} /> Can Export Images</label>
+                <label style={{ fontSize: '12px' }}><input id="aiSubApp" type="checkbox" defaultChecked={modalData.canPublishApp !== false} /> Can Publish to Student App</label>
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-orange" onClick={() => {
+                  const expVal = document.getElementById('aiSubExpiry').value;
+                  handleSaveAiSubscription(modalData.teacherUserId, {
+                    isEnabled: document.getElementById('aiSubEnabled').checked,
+                    planName: document.getElementById('aiSubPlan').value,
+                    totalQuota: parseInt(document.getElementById('aiSubQuota').value || '0', 10),
+                    resetUsedQuota: document.getElementById('aiSubReset').checked,
+                    maxItemsPerJob: parseInt(document.getElementById('aiSubMaxItems').value || '30', 10),
+                    expiresAt: expVal ? `${expVal}T23:59:59Z` : null,
+                    canExportPdf: document.getElementById('aiSubPdf').checked,
+                    canExportImages: document.getElementById('aiSubImg').checked,
+                    canPublishApp: document.getElementById('aiSubApp').checked,
+                  });
+                }}>Save Subscription</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'resolveAiRequest' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Approve AI Studio Request: {modalData.teacherName}</h3>
+              <div style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
+                <input id="aiReqPlan" className="input-control" placeholder="Plan Name" defaultValue={modalData.requestedPlan || 'Starter'} />
+                <input id="aiReqQuota" className="input-control" type="number" placeholder="Credits to Add" defaultValue={modalData.requestedQuota || 25} />
+                <input id="aiReqDays" className="input-control" type="number" placeholder="Valid Days" defaultValue={30} />
+                <input id="aiReqNote" className="input-control" placeholder="Admin Note" defaultValue="Approved by Admin" />
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-green" onClick={() => {
+                  handleResolveAiRequest(
+                    modalData.id,
+                    'Approved',
+                    parseInt(document.getElementById('aiReqQuota').value || '25', 10),
+                    parseInt(document.getElementById('aiReqDays').value || '30', 10),
+                    document.getElementById('aiReqPlan').value,
+                    document.getElementById('aiReqNote').value,
+                  );
+                }}>Confirm & Activate</button>
+              </div>
+            </div>
+          </div>
+        )}
         {activeModal === 'verifyBadges' && (
           <div className="modal-overlay">
             <div className="modal-box">

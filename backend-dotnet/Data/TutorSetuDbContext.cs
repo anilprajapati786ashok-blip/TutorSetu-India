@@ -52,4 +52,8 @@ public class TutorSetuDbContext : DbContext
     public DbSet<ContentComment> ContentComments => Set<ContentComment>();
     public DbSet<ManualPaymentProof> ManualPaymentProofs => Set<ManualPaymentProof>();
     public DbSet<StudentDoubt> StudentDoubts => Set<StudentDoubt>();
+    public DbSet<AiStudioSubscription> AiStudioSubscriptions => Set<AiStudioSubscription>();
+    public DbSet<AiStudioRequest> AiStudioRequests => Set<AiStudioRequest>();
+    public DbSet<AiStudioDocument> AiStudioDocuments => Set<AiStudioDocument>();
+    public DbSet<AiStudioUsageLog> AiStudioUsageLogs => Set<AiStudioUsageLog>();
 }
