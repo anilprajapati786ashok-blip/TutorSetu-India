@@ -269,12 +269,15 @@ Rules:
             if (!string.IsNullOrWhiteSpace(_cachedModel) && DateTime.UtcNow < _cachedModelExpiryUtc)
                 return (true, null, _cachedModel);
 
-            var listUrl = $"https://generativelanguage.googleapis.com/v1beta/models?key={apiKey}";
+            const string listUrl = "https://generativelanguage.googleapis.com/v1beta/models";
+            using var listReq = new HttpRequestMessage(HttpMethod.Get, listUrl);
+            listReq.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
+
             HttpResponseMessage res;
             string body;
             try
             {
-                res = await _http.GetAsync(listUrl, ct);
+                res = await _http.SendAsync(listReq, ct);
                 body = await res.Content.ReadAsStringAsync(ct);
             }
             catch (Exception ex)
@@ -285,7 +288,7 @@ Rules:
 
             if (!res.IsSuccessStatusCode)
             {
-                var snippet = body.Length > 200 ? body[..200] : body;
+                var snippet = body.Length > 240 ? body[..240] : body;
                 _logger.LogWarning("Gemini ListModels returned {Status}: {Body}", (int)res.StatusCode, snippet);
                 return (false, $"Gemini ListModels failed (HTTP {(int)res.StatusCode}): {snippet}", string.Empty);
             }
@@ -324,6 +327,9 @@ Rules:
             var picked = (!string.IsNullOrWhiteSpace(preferredModel)
                 ? available.FirstOrDefault(x => string.Equals(x, preferredModel, StringComparison.OrdinalIgnoreCase))
                 : null)
+                ?? available.FirstOrDefault(x => string.Equals(x, "gemini-2.5-flash", StringComparison.OrdinalIgnoreCase))
+                ?? available.FirstOrDefault(x => string.Equals(x, "gemini-2.5-flash-lite", StringComparison.OrdinalIgnoreCase))
+                ?? available.FirstOrDefault(x => string.Equals(x, "gemini-2.0-flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => x.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => x.Contains("2.0-flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => x.Contains("flash", StringComparison.OrdinalIgnoreCase))
@@ -349,7 +355,7 @@ Rules:
         if (!resolvedOk)
             return (false, resolvedErr ?? "Unable to resolve a working Gemini model.", string.Empty);
 
-        var candidates = new[] { resolvedModel, primaryModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash" }
+        var candidates = new[] { resolvedModel, primaryModel, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash" }
             .Where(m => !string.IsNullOrWhiteSpace(m))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -357,11 +363,12 @@ Rules:
         string lastErr = "Could not reach AI service.";
         foreach (var m in candidates)
         {
-            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={apiKey}";
+            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent";
             using var req = new HttpRequestMessage(HttpMethod.Post, url)
             {
                 Content = new StringContent(payloadJson, Encoding.UTF8, "application/json")
             };
+            req.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
 
             HttpResponseMessage res;
             string body;
