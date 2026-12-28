@@ -238,9 +238,9 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
     final trialPlan = allPlans.cast<Map<String, dynamic>?>().firstWhere((p) => p?['isFreeTrial'] == true, orElse: () => null);
     final paidPlans = allPlans.where((p) => p['isFreeTrial'] != true).toList();
     Map<String, dynamic>? selectedPaidPlan = paidPlans.isNotEmpty ? paidPlans.first : null;
-    String plan = (selectedPaidPlan?['name'] ?? 'Starter').toString();
-    int quota = ((selectedPaidPlan?['credits'] ?? 25) as num).toInt();
-    double planPrice = ((selectedPaidPlan?['priceInr'] ?? 199) as num).toDouble();
+    String plan = (selectedPaidPlan?['name'] ?? '').toString();
+    int quota = ((selectedPaidPlan?['credits'] ?? 0) as num).toInt();
+    double planPrice = ((selectedPaidPlan?['priceInr'] ?? 0) as num).toDouble();
 
     final adminUpi = (adminPay['paymentUpiId'] ?? '').toString().trim();
     final adminPhone = (adminPay['paymentPhone'] ?? '').toString().trim();
@@ -318,13 +318,13 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                       onChanged: (pid) => setDlg(() {
                         final found = paidPlans.firstWhere((p) => ((p['id'] ?? 0) as num).toInt() == pid, orElse: () => paidPlans.first);
                         selectedPaidPlan = found;
-                        plan = (found['name'] ?? 'Starter').toString();
-                        quota = ((found['credits'] ?? 25) as num).toInt();
-                        planPrice = ((found['priceInr'] ?? 199) as num).toDouble();
+                        plan = (found['name'] ?? '').toString();
+                        quota = ((found['credits'] ?? 0) as num).toInt();
+                        planPrice = ((found['priceInr'] ?? 0) as num).toDouble();
                       }),
                     ),
                   ],
-                  if (planPrice > 0 && qrImg.isNotEmpty) ...[
+                  if (paidPlans.isNotEmpty && planPrice > 0 && qrImg.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.all(10),
@@ -377,6 +377,7 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                       ),
                     ),
                   ],
+                  if (paidPlans.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   TextField(
                     controller: utrCtrl,
@@ -416,12 +417,14 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: TutorSetuTeacherTheme.navyBlue),
                   ),
+                  ],
                 ],
               ),
             ),
             actions: [
               TextButton(onPressed: submitting ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
-              ElevatedButton(
+              if (paidPlans.isNotEmpty)
+                ElevatedButton(
                 onPressed: submitting
                     ? null
                     : () async {

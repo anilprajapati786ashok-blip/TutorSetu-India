@@ -445,19 +445,50 @@ export default function App() {
     } catch (_) {}
   };
 
+  const parsePlansPayload = (raw) => {
+    if (Array.isArray(raw)) return raw;
+    if (raw && Array.isArray(raw.plans)) return raw.plans;
+    if (raw && Array.isArray(raw.data)) return raw.data;
+    return [];
+  };
+
   const fetchAiStudio = async () => {
     try {
-      const res = await authFetch(`${API_BASE}/ai-studio/overview`);
-      if (res.ok) {
-        const data = await res.json();
-        setAiStudioData({
-          kpis: data.kpis || { activeTeachers: 0, totalGenerations: 0, pendingRequests: 0, expiringSoon: 0 },
-          teachers: data.teachers || [],
-          requests: data.requests || [],
-          logs: data.logs || [],
-        });
+      const [ovRes, plansRes] = await Promise.all([
+        authFetch(`${API_BASE}/ai-studio/overview`),
+        authFetch(`${API_BASE}/ai-studio/plans`).catch(() => null),
+      ]);
+      if (!ovRes.ok) {
+        const err = await ovRes.json().catch(() => ({}));
+        showNotification(err.message || `Failed to load AI Studio overview (HTTP ${ovRes.status}).`);
+        return;
       }
-    } catch (_) {}
+      const data = await ovRes.json();
+      let plansList = parsePlansPayload(data.plans);
+      if (plansRes && plansRes.ok) {
+        const pJson = await plansRes.json().catch(() => null);
+        const parsed = parsePlansPayload(pJson);
+        if (parsed.length > 0 || Array.isArray(pJson)) plansList = parsed;
+      } else {
+        const pubRes = await fetch(`${ROOT_API}/ai-studio/plans`).catch(() => null);
+        if (pubRes && pubRes.ok) {
+          const pJson = await pubRes.json().catch(() => null);
+          plansList = parsePlansPayload(pJson);
+        } else if (plansRes && !plansRes.ok) {
+          const err = await plansRes.json().catch(() => ({}));
+          showNotification(err.message || `Failed to load AI Studio plans (HTTP ${plansRes.status}).`);
+        }
+      }
+      setAiStudioData({
+        kpis: data.kpis || { activeTeachers: 0, totalGenerations: 0, pendingRequests: 0, expiringSoon: 0 },
+        teachers: data.teachers || [],
+        requests: data.requests || [],
+        logs: data.logs || [],
+        plans: plansList,
+      });
+    } catch (err) {
+      showNotification(`Error loading AI Studio: ${err.message}`);
+    }
   };
 
   const handleToggleAiTeacher = async (t) => {
@@ -495,8 +526,13 @@ export default function App() {
         showNotification('AI Studio subscription saved!');
         setActiveModal(null);
         fetchAiStudio();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showNotification(d.message || `Failed to save subscription (HTTP ${res.status}).`);
       }
-    } catch (_) {}
+    } catch (err) {
+      showNotification(`Error saving subscription: ${err.message}`);
+    }
   };
 
   const handleResolveAiRequest = async (id, decision, approvedQuota, validDays, planName, adminNote) => {
@@ -522,8 +558,8 @@ export default function App() {
   const handleSaveAiPlan = async (planId, payload) => {
     try {
       const url = planId
-        ? `${API_BASE}/admin/ai-studio/plans/${planId}/update`
-        : `${API_BASE}/admin/ai-studio/plans`;
+        ? `${API_BASE}/ai-studio/plans/${planId}/update`
+        : `${API_BASE}/ai-studio/plans`;
       const res = await authFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -535,7 +571,7 @@ export default function App() {
         fetchAiStudio();
       } else {
         const d = await res.json().catch(() => ({}));
-        showNotification(d.message || 'Could not save AI plan.');
+        showNotification(d.message || `Could not save AI plan (HTTP ${res.status}).`);
       }
     } catch (err) {
       showNotification(`Error saving AI plan: ${err.message}`);
@@ -545,12 +581,69 @@ export default function App() {
   const handleDeleteAiPlan = async (planId, name) => {
     if (!window.confirm(`Delete AI Studio plan "${name}"?`)) return;
     try {
-      const res = await authFetch(`${API_BASE}/admin/ai-studio/plans/${planId}/delete`, { method: 'POST' });
+      const res = await authFetch(`${API_BASE}/ai-studio/plans/${planId}/delete`, { method: 'POST' });
       if (res.ok) {
         showNotification(`Deleted plan "${name}".`);
         fetchAiStudio();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showNotification(d.message || `Failed to delete plan "${name}" (HTTP ${res.status}).`);
       }
-    } catch (_) {}
+    } catch (err) {
+      showNotification(`Error deleting plan: ${err.message}`);
+    }
+  };
+
+  const handleToggleAiPlanActive = async (p) => {
+    try {
+      const res = await authFetch(`${API_BASE}/ai-studio/plans/${p.id}/update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: p.name,
+          priceInr: p.priceInr,
+          credits: p.credits,
+          validityDays: p.validityDays,
+          isFreeTrial: !!p.isFreeTrial,
+          isActive: !p.isActive,
+          sortOrder: p.sortOrder || 0,
+        }),
+      });
+      if (res.ok) {
+        showNotification(`Plan "${p.name}" marked ${!p.isActive ? 'Active' : 'Inactive'}.`);
+        fetchAiStudio();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showNotification(d.message || `Failed to update plan status (HTTP ${res.status}).`);
+      }
+    } catch (err) {
+      showNotification(`Error toggling plan: ${err.message}`);
+    }
+  };
+
+  const handleAssignAiPlan = async (teacherId, planId, resetUsedQuota, replaceQuota) => {
+    if (!planId) {
+      showNotification('Please select an AI Studio plan.');
+      return;
+    }
+    try {
+      const res = await authFetch(`${API_BASE}/ai-studio/teachers/${teacherId}/assign-plan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ planId: Number(planId), resetUsedQuota, replaceQuota }),
+      });
+      if (res.ok) {
+        const d = await res.json().catch(() => ({}));
+        showNotification(d.message || 'Plan assigned to teacher.');
+        setActiveModal(null);
+        fetchAiStudio();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showNotification(d.message || `Failed to assign plan (HTTP ${res.status}).`);
+      }
+    } catch (err) {
+      showNotification(`Error assigning plan: ${err.message}`);
+    }
   };
 
   const fetchAdminPaySettings = async () => {
@@ -2244,7 +2337,14 @@ export default function App() {
                       <td>{p.credits} credits</td>
                       <td>{p.validityDays} days</td>
                       <td><span className={`badge ${p.isFreeTrial ? 'badge-green' : 'badge-blue'}`}>{p.isFreeTrial ? 'Free Trial' : 'Paid'}</span></td>
-                      <td><span className={`badge ${p.isActive ? 'badge-green' : 'badge-red'}`}>{p.isActive ? 'Active' : 'Inactive'}</span></td>
+                      <td>
+                        <button
+                          className={`btn btn-sm ${p.isActive ? 'btn-green' : 'btn-outline'}`}
+                          onClick={() => handleToggleAiPlanActive(p)}
+                        >
+                          {p.isActive ? 'Active ✓' : 'Inactive'}
+                        </button>
+                      </td>
                       <td>
                         <div style={{ display: 'flex', gap: '6px' }}>
                           <button className="btn btn-outline btn-sm" onClick={() => openModal('upsertAiPlan', p)}>Edit</button>
@@ -2336,7 +2436,10 @@ export default function App() {
                         </small>
                       </td>
                       <td>
-                        <button className="btn btn-navy btn-sm" onClick={() => openModal('editAiSub', t)}>Edit Quota</button>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <button className="btn btn-primary btn-sm" onClick={() => openModal('assignAiPlan', t)}>Assign Plan</button>
+                          <button className="btn btn-navy btn-sm" onClick={() => openModal('editAiSub', t)}>Edit Quota</button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -2495,6 +2598,55 @@ export default function App() {
               <div className="modal-actions">
                 <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
                 <button className="btn btn-approve" onClick={() => handleMarkPayoutPaid(modalData.id, document.getElementById('payoutUtrInput').value)}>Confirm Paid</button>
+              </div>
+            </div>
+          </div>
+        )}
+        {activeModal === 'assignAiPlan' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Assign AI Studio Plan: {modalData.fullName}</h3>
+              <p style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>
+                Current: <strong>{modalData.planName || 'None'}</strong> ({modalData.usedQuota || 0}/{modalData.totalQuota || 0} credits)
+              </p>
+              {(aiStudioData.plans || []).length === 0 ? (
+                <p style={{ color: '#dc2626', fontSize: '13px', marginTop: '10px' }}>
+                  No AI Studio plans configured yet. Create a plan under "Manage AI Studio Plans" first.
+                </p>
+              ) : (
+                <div style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
+                  <select id="assignAiPlanSelect" className="input-control" defaultValue={(aiStudioData.plans || [])[0]?.id || ''}>
+                    {(aiStudioData.plans || []).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} — ₹{p.priceInr} • {p.credits} credits • {p.validityDays}d {p.isFreeTrial ? '(Free Trial)' : ''} {p.isActive ? '' : '(Inactive)'}
+                      </option>
+                    ))}
+                  </select>
+                  <label style={{ fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <input id="assignAiReplace" type="checkbox" />
+                    Replace existing total quota (unchecked = add credits to current quota)
+                  </label>
+                  <label style={{ fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <input id="assignAiReset" type="checkbox" />
+                    Reset Used Quota to 0
+                  </label>
+                </div>
+              )}
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                {(aiStudioData.plans || []).length > 0 && (
+                  <button
+                    className="btn btn-green"
+                    onClick={() => handleAssignAiPlan(
+                      modalData.teacherUserId,
+                      document.getElementById('assignAiPlanSelect').value,
+                      document.getElementById('assignAiReset').checked,
+                      document.getElementById('assignAiReplace').checked,
+                    )}
+                  >
+                    Assign &amp; Activate Plan
+                  </button>
+                )}
               </div>
             </div>
           </div>

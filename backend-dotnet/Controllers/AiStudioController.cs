@@ -788,6 +788,42 @@ public class AiStudioController : ControllerBase
         return Ok(new { deleted = true, message = "AI Studio plan deleted." });
     }
 
+    public record AssignAiPlanDto(ulong PlanId, bool ResetUsedQuota = false, bool ReplaceQuota = false);
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("api/admin/ai-studio/teachers/{teacherId}/assign-plan")]
+    public async Task<IActionResult> AssignPlanToTeacher(ulong teacherId, [FromBody] AssignAiPlanDto dto)
+    {
+        var plan = await _db.AiStudioPlans.FirstOrDefaultAsync(p => p.Id == dto.PlanId);
+        if (plan == null) return NotFound(new { message = "Selected AI Studio plan not found." });
+
+        var teacherExists = await _db.Users.AnyAsync(u => u.Id == teacherId && u.Role == "Teacher");
+        if (!teacherExists) return NotFound(new { message = "Teacher account not found." });
+
+        var sub = await _db.AiStudioSubscriptions.FirstOrDefaultAsync(s => s.TeacherUserId == teacherId);
+        if (sub == null)
+        {
+            sub = new AiStudioSubscription { TeacherUserId = teacherId };
+            _db.AiStudioSubscriptions.Add(sub);
+        }
+
+        sub.IsEnabled = true;
+        sub.PlanName = plan.Name;
+        if (dto.ResetUsedQuota) sub.UsedQuota = 0;
+        sub.TotalQuota = dto.ReplaceQuota
+            ? Math.Max(1, plan.Credits)
+            : Math.Max(sub.TotalQuota, 0) + Math.Max(1, plan.Credits);
+        sub.ExpiresAt = DateTime.UtcNow.AddDays(plan.ValidityDays > 0 ? plan.ValidityDays : 30);
+        sub.CanExportPdf = true;
+        sub.CanExportImages = true;
+        sub.CanPublishApp = true;
+        sub.UpdatedByAdminId = CurrentUserId;
+        sub.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = $"Assigned '{plan.Name}' ({plan.Credits} credits, {plan.ValidityDays} days)!", subscription = sub });
+    }
+
     [Authorize(Roles = "Admin")]
     [HttpGet("api/admin/ai-studio/usage-logs")]
     public async Task<IActionResult> UsageLogs()
