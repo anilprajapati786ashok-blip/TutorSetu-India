@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using UglyToad.PdfPig;
 
 namespace TutorSetu.API.Services;
 
@@ -47,59 +48,98 @@ public class AiStudioService
         AiStudioGenerationInput input,
         CancellationToken ct = default)
     {
-        var apiKey = (_config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Contains("YOUR_GEMINI", StringComparison.OrdinalIgnoreCase))
+        var geminiKey = (_config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty).Trim();
+        var groqKey = (_config["Groq:ApiKey"] ?? Environment.GetEnvironmentVariable("GROQ_API_KEY") ?? string.Empty).Trim();
+        var hasGemini = !string.IsNullOrWhiteSpace(geminiKey) && !geminiKey.Contains("YOUR_GEMINI", StringComparison.OrdinalIgnoreCase);
+        var hasGroq = !string.IsNullOrWhiteSpace(groqKey) && !groqKey.Contains("YOUR_GROQ", StringComparison.OrdinalIgnoreCase);
+
+        if (!hasGemini && !hasGroq)
         {
-            return (false, "Gemini API key is not configured on the server. Please ask the administrator to configure Gemini:ApiKey.", null, 0, string.Empty);
+            return (false, "Neither Gemini:ApiKey nor Groq:ApiKey is configured on the server.", null, 0, string.Empty);
         }
 
         var model = (_config["Gemini:Model"] ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(model)) model = "gemini-2.5-flash";
-
         var systemPrompt = BuildPrompt(input);
-        var parts = new List<object> { new { text = systemPrompt } };
+        string? text = null;
+        string? geminiErr = hasGemini ? null : "Gemini:ApiKey not configured";
 
-        foreach (var att in input.Attachments)
+        if (hasGemini)
         {
-            parts.Add(new
+            var parts = new List<object> { new { text = systemPrompt } };
+            foreach (var att in input.Attachments)
             {
-                inline_data = new
+                parts.Add(new
                 {
-                    mime_type = att.MimeType,
-                    data = Convert.ToBase64String(att.Bytes)
+                    inline_data = new
+                    {
+                        mime_type = att.MimeType,
+                        data = Convert.ToBase64String(att.Bytes)
+                    }
+                });
+            }
+
+            var payload = new
+            {
+                contents = new[]
+                {
+                    new { role = "user", parts }
+                },
+                generationConfig = new
+                {
+                    temperature = 0.35,
+                    responseMimeType = "application/json"
                 }
-            });
+            };
+
+            var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, geminiKey, JsonSerializer.Serialize(payload), ct);
+            if (callOk)
+            {
+                try
+                {
+                    using var outer = JsonDocument.Parse(body);
+                    text = outer.RootElement
+                        .GetProperty("candidates")[0]
+                        .GetProperty("content")
+                        .GetProperty("parts")[0]
+                        .GetProperty("text")
+                        .GetString() ?? string.Empty;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Unexpected Gemini JSON envelope; falling back if possible.");
+                    geminiErr = "Gemini -> Unexpected response envelope";
+                }
+            }
+            else
+            {
+                geminiErr = callErr ?? "Gemini generation failed.";
+            }
         }
 
-        var payload = new
+        if (string.IsNullOrWhiteSpace(text))
         {
-            contents = new[]
-            {
-                new { role = "user", parts }
-            },
-            generationConfig = new
-            {
-                temperature = 0.35,
-                responseMimeType = "application/json"
-            }
-        };
+            if (!hasGroq)
+                return (false, geminiErr ?? "AI generation failed.", null, 0, string.Empty);
 
-        var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, apiKey, JsonSerializer.Serialize(payload), ct);
-        if (!callOk)
-        {
-            return (false, callErr ?? "AI generation failed.", null, 0, string.Empty);
+            var groqPrompt = new StringBuilder(systemPrompt);
+            foreach (var att in input.Attachments.Where(a => a.MimeType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)))
+            {
+                var pdfTxt = ExtractPdfTextWithPdfPig(att.Bytes);
+                if (!string.IsNullOrWhiteSpace(pdfTxt))
+                {
+                    groqPrompt.AppendLine($"\n\n--- EXTRACTED PDF ({att.FileName}) ---\n{pdfTxt}");
+                }
+            }
+
+            var (groqOk, groqErr, groqText) = await CallGroqAsync(groqPrompt.ToString(), 0.35, true, ct);
+            if (!groqOk)
+                return (false, $"{geminiErr} | Groq -> {groqErr}", null, 0, string.Empty);
+
+            text = groqText;
         }
 
         try
         {
-            using var outer = JsonDocument.Parse(body);
-            var text = outer.RootElement
-                .GetProperty("candidates")[0]
-                .GetProperty("content")
-                .GetProperty("parts")[0]
-                .GetProperty("text")
-                .GetString() ?? string.Empty;
-
             text = StripCodeFences(text).Trim();
             using var parsed = JsonDocument.Parse(text);
             var root = parsed.RootElement;
@@ -136,7 +176,7 @@ public class AiStudioService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to parse Gemini JSON output.");
+            _logger.LogError(ex, "Failed to parse AI JSON output.");
             return (false, "AI generated an unexpected format. Please try again with a clearer prompt or image.", null, 0, string.Empty);
         }
     }
@@ -147,14 +187,17 @@ public class AiStudioService
         string classGrade,
         CancellationToken ct = default)
     {
-        var apiKey = (_config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Contains("YOUR_GEMINI", StringComparison.OrdinalIgnoreCase))
+        var geminiKey = (_config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty).Trim();
+        var groqKey = (_config["Groq:ApiKey"] ?? Environment.GetEnvironmentVariable("GROQ_API_KEY") ?? string.Empty).Trim();
+        var hasGemini = !string.IsNullOrWhiteSpace(geminiKey) && !geminiKey.Contains("YOUR_GEMINI", StringComparison.OrdinalIgnoreCase);
+        var hasGroq = !string.IsNullOrWhiteSpace(groqKey) && !groqKey.Contains("YOUR_GROQ", StringComparison.OrdinalIgnoreCase);
+
+        if (!hasGemini && !hasGroq)
         {
-            return (false, "Gemini API key is not configured on the server. Please configure Gemini:ApiKey.", new List<ExtractedMcqDto>());
+            return (false, "Neither Gemini:ApiKey nor Groq:ApiKey is configured on the server.", new List<ExtractedMcqDto>());
         }
 
         var model = (_config["Gemini:Model"] ?? string.Empty).Trim();
-        if (string.IsNullOrWhiteSpace(model)) model = "gemini-2.5-flash";
 
         var prompt = $@"Extract ALL multiple-choice questions (MCQs) from this {subject} ({classGrade}) question paper PDF.
 Return ONLY valid JSON with this exact schema:
@@ -177,45 +220,80 @@ Rules:
 - Preserve all equations, subscripts/superscripts, and bilingual text cleanly.
 - Extract up to 100 questions present in the PDF.";
 
-        var parts = new List<object>
+        string? text = null;
+        string? geminiErr = hasGemini ? null : "Gemini:ApiKey not configured";
+
+        if (hasGemini)
         {
-            new { text = prompt },
-            new
+            var parts = new List<object>
             {
-                inline_data = new
+                new { text = prompt },
+                new
                 {
-                    mime_type = "application/pdf",
-                    data = Convert.ToBase64String(pdfBytes)
+                    inline_data = new
+                    {
+                        mime_type = "application/pdf",
+                        data = Convert.ToBase64String(pdfBytes)
+                    }
+                }
+            };
+
+            var payload = new
+            {
+                contents = new[] { new { role = "user", parts } },
+                generationConfig = new
+                {
+                    temperature = 0.2,
+                    responseMimeType = "application/json"
+                }
+            };
+
+            var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, geminiKey, JsonSerializer.Serialize(payload), ct);
+            if (callOk)
+            {
+                try
+                {
+                    using var outer = JsonDocument.Parse(body);
+                    text = outer.RootElement
+                        .GetProperty("candidates")[0]
+                        .GetProperty("content")
+                        .GetProperty("parts")[0]
+                        .GetProperty("text")
+                        .GetString() ?? string.Empty;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Unexpected Gemini JSON envelope during PDF MCQ extraction.");
+                    geminiErr = "Gemini -> Unexpected response envelope";
                 }
             }
-        };
-
-        var payload = new
-        {
-            contents = new[] { new { role = "user", parts } },
-            generationConfig = new
+            else
             {
-                temperature = 0.2,
-                responseMimeType = "application/json"
+                geminiErr = callErr ?? "AI PDF extraction failed.";
             }
-        };
+        }
+
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            if (!hasGroq)
+                return (false, geminiErr ?? "AI PDF extraction failed.", new List<ExtractedMcqDto>());
+
+            var pdfText = ExtractPdfTextWithPdfPig(pdfBytes);
+            if (string.IsNullOrWhiteSpace(pdfText))
+            {
+                return (false, $"{geminiErr} | Groq -> Could not extract selectable text from PDF (scanned/image-only PDF).", new List<ExtractedMcqDto>());
+            }
+
+            var groqPrompt = $"{prompt}\n\nQUESTION PAPER PDF TEXT:\n{pdfText}";
+            var (groqOk, groqErr, groqText) = await CallGroqAsync(groqPrompt, 0.2, true, ct);
+            if (!groqOk)
+                return (false, $"{geminiErr} | Groq -> {groqErr}", new List<ExtractedMcqDto>());
+
+            text = groqText;
+        }
 
         try
         {
-            var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, apiKey, JsonSerializer.Serialize(payload), ct);
-            if (!callOk)
-            {
-                return (false, callErr ?? "AI PDF extraction failed.", new List<ExtractedMcqDto>());
-            }
-
-            using var outer = JsonDocument.Parse(body);
-            var text = outer.RootElement
-                .GetProperty("candidates")[0]
-                .GetProperty("content")
-                .GetProperty("parts")[0]
-                .GetProperty("text")
-                .GetString() ?? string.Empty;
-
             text = StripCodeFences(text).Trim();
             using var parsed = JsonDocument.Parse(text);
             var list = new List<ExtractedMcqDto>();
@@ -251,6 +329,122 @@ Rules:
         }
     }
 
+    private string ExtractPdfTextWithPdfPig(byte[] pdfBytes)
+    {
+        try
+        {
+            using var doc = PdfDocument.Open(pdfBytes);
+            var sb = new StringBuilder();
+            foreach (var page in doc.GetPages())
+            {
+                if (!string.IsNullOrWhiteSpace(page.Text))
+                {
+                    sb.AppendLine(page.Text);
+                    sb.AppendLine();
+                }
+                if (sb.Length >= 24000) break;
+            }
+            var res = sb.ToString().Trim();
+            return res.Length > 24000 ? res[..24000] : res;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "PdfPig failed to extract text from PDF bytes.");
+            return string.Empty;
+        }
+    }
+
+    private async Task<(bool Ok, string? ErrorMessage, string TextContent)> CallGroqAsync(
+        string userPrompt,
+        double temperature,
+        bool expectJson,
+        CancellationToken ct)
+    {
+        var groqKey = (_config["Groq:ApiKey"] ?? Environment.GetEnvironmentVariable("GROQ_API_KEY") ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(groqKey))
+            return (false, "Groq:ApiKey not configured", string.Empty);
+
+        var groqModel = (_config["Groq:Model"] ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(groqModel)) groqModel = "llama-3.3-70b-versatile";
+
+        object payloadObj = expectJson
+            ? new
+            {
+                model = groqModel,
+                messages = new[] { new { role = "user", content = userPrompt } },
+                temperature,
+                response_format = new { type = "json_object" }
+            }
+            : new
+            {
+                model = groqModel,
+                messages = new[] { new { role = "user", content = userPrompt } },
+                temperature
+            };
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/chat/completions")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payloadObj), Encoding.UTF8, "application/json")
+        };
+        req.Headers.TryAddWithoutValidation("Authorization", $"Bearer {groqKey}");
+
+        using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attemptCts.CancelAfter(TimeSpan.FromSeconds(30));
+
+        HttpResponseMessage res;
+        string body;
+        try
+        {
+            res = await _http.SendAsync(req, attemptCts.Token);
+            body = await res.Content.ReadAsStringAsync(attemptCts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning("Groq model {Model} timed out after 30s.", groqModel);
+            return (false, $"{groqModel} -> Timeout after 30s", string.Empty);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Groq HTTP call failed for model {Model}.", groqModel);
+            return (false, $"{groqModel} -> Network error: {ex.Message}", string.Empty);
+        }
+
+        if (!res.IsSuccessStatusCode)
+        {
+            string reason = string.Empty;
+            try
+            {
+                using var errDoc = JsonDocument.Parse(body);
+                if (errDoc.RootElement.TryGetProperty("error", out var errObj) && errObj.TryGetProperty("message", out var msgEl))
+                    reason = msgEl.GetString() ?? string.Empty;
+            }
+            catch { }
+            if (string.IsNullOrWhiteSpace(reason))
+                reason = body.Length > 140 ? body[..140] : body;
+
+            _logger.LogWarning("Groq model {Model} returned {Status}: {Reason}", groqModel, (int)res.StatusCode, reason);
+            return (false, $"{groqModel} -> HTTP {(int)res.StatusCode}: {reason}", string.Empty);
+        }
+
+        try
+        {
+            using var outer = JsonDocument.Parse(body);
+            var content = outer.RootElement
+                .GetProperty("choices")[0]
+                .GetProperty("message")
+                .GetProperty("content")
+                .GetString() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(content))
+                return (false, $"{groqModel} -> Empty response content", string.Empty);
+            return (true, null, content);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to parse Groq response envelope.");
+            return (false, $"{groqModel} -> Unexpected response envelope", string.Empty);
+        }
+    }
+
     private static string? _cachedModel;
     private static DateTime _cachedModelExpiryUtc = DateTime.MinValue;
     private static readonly SemaphoreSlim _modelLock = new(1, 1);
@@ -259,10 +453,13 @@ Rules:
     {
         if (string.IsNullOrWhiteSpace(model)) return false;
         var m = model.Trim();
-        return m.Equals("gemini-2.0-flash", StringComparison.OrdinalIgnoreCase)
-            || m.Equals("gemini-1.5-flash", StringComparison.OrdinalIgnoreCase)
+        return m.Equals("gemini-1.5-flash", StringComparison.OrdinalIgnoreCase)
+            || m.Equals("gemini-2.0-flash", StringComparison.OrdinalIgnoreCase)
+            || m.Equals("gemini-2.5-flash", StringComparison.OrdinalIgnoreCase)
+            || m.Equals("gemini-2.5-flash-lite", StringComparison.OrdinalIgnoreCase)
+            || m.Contains("1.5-flash", StringComparison.OrdinalIgnoreCase)
             || m.Contains("2.0-flash", StringComparison.OrdinalIgnoreCase)
-            || m.Contains("1.5-flash", StringComparison.OrdinalIgnoreCase);
+            || m.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<(bool Ok, string? ErrorMessage, string Model)> ResolveWorkingGeminiModelAsync(
@@ -288,7 +485,7 @@ Rules:
             listReq.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
 
             using var listCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            listCts.CancelAfter(TimeSpan.FromSeconds(30));
+            listCts.CancelAfter(TimeSpan.FromSeconds(15));
 
             HttpResponseMessage res;
             string body;
@@ -299,8 +496,8 @@ Rules:
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                _logger.LogWarning("Gemini ListModels timed out after 30s.");
-                return (false, "ListModels -> Timeout after 30s", string.Empty);
+                _logger.LogWarning("Gemini ListModels timed out after 15s.");
+                return (false, "ListModels -> Timeout after 15s", string.Empty);
             }
             catch (Exception ex)
             {
@@ -349,11 +546,10 @@ Rules:
             var picked = (!string.IsNullOrWhiteSpace(preferredModel) && !IsRetiredModel(preferredModel)
                 ? available.FirstOrDefault(x => string.Equals(x, preferredModel, StringComparison.OrdinalIgnoreCase))
                 : null)
+                ?? available.FirstOrDefault(x => string.Equals(x, "gemini-3.5-flash-lite", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => string.Equals(x, "gemini-3.8-flash", StringComparison.OrdinalIgnoreCase))
-                ?? available.FirstOrDefault(x => string.Equals(x, "gemini-2.5-flash", StringComparison.OrdinalIgnoreCase))
-                ?? available.FirstOrDefault(x => string.Equals(x, "gemini-2.5-flash-lite", StringComparison.OrdinalIgnoreCase))
+                ?? available.FirstOrDefault(x => x.Contains("3.5-flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => x.Contains("3.8-flash", StringComparison.OrdinalIgnoreCase))
-                ?? available.FirstOrDefault(x => x.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => x.Contains("flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.First();
 
@@ -383,9 +579,8 @@ Rules:
         var rawCandidates = new[]
         {
             configuredModel,
+            "gemini-3.5-flash-lite",
             "gemini-3.8-flash",
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
             resolvedOk ? resolvedModel : null
         };
 
@@ -405,7 +600,7 @@ Rules:
             req.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
 
             using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            attemptCts.CancelAfter(TimeSpan.FromSeconds(30));
+            attemptCts.CancelAfter(TimeSpan.FromSeconds(15));
 
             HttpResponseMessage res;
             string body;
@@ -416,8 +611,8 @@ Rules:
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                _logger.LogWarning("Gemini model {Model} timed out after 30s.", m);
-                errors.Add($"{m} -> Timeout after 30s");
+                _logger.LogWarning("Gemini model {Model} timed out after 15s.", m);
+                errors.Add($"{m} -> Timeout after 15s");
                 continue;
             }
             catch (Exception ex)
