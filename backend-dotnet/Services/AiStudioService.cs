@@ -255,42 +255,64 @@ Rules:
     private static DateTime _cachedModelExpiryUtc = DateTime.MinValue;
     private static readonly SemaphoreSlim _modelLock = new(1, 1);
 
+    private static bool IsRetiredModel(string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return false;
+        var m = model.Trim();
+        return m.Equals("gemini-2.0-flash", StringComparison.OrdinalIgnoreCase)
+            || m.Equals("gemini-1.5-flash", StringComparison.OrdinalIgnoreCase)
+            || m.Contains("2.0-flash", StringComparison.OrdinalIgnoreCase)
+            || m.Contains("1.5-flash", StringComparison.OrdinalIgnoreCase);
+    }
+
     private async Task<(bool Ok, string? ErrorMessage, string Model)> ResolveWorkingGeminiModelAsync(
         string apiKey,
         string? preferredModel,
         CancellationToken ct)
     {
-        if (!string.IsNullOrWhiteSpace(_cachedModel) && DateTime.UtcNow < _cachedModelExpiryUtc)
+        if (!string.IsNullOrWhiteSpace(_cachedModel) && !IsRetiredModel(_cachedModel) && DateTime.UtcNow < _cachedModelExpiryUtc)
             return (true, null, _cachedModel);
+
+        if (IsRetiredModel(_cachedModel))
+            _cachedModel = null;
 
         await _modelLock.WaitAsync(ct);
         try
         {
-            if (!string.IsNullOrWhiteSpace(_cachedModel) && DateTime.UtcNow < _cachedModelExpiryUtc)
+            if (!string.IsNullOrWhiteSpace(_cachedModel) && !IsRetiredModel(_cachedModel) && DateTime.UtcNow < _cachedModelExpiryUtc)
                 return (true, null, _cachedModel);
 
+            _cachedModel = null;
             const string listUrl = "https://generativelanguage.googleapis.com/v1beta/models";
             using var listReq = new HttpRequestMessage(HttpMethod.Get, listUrl);
             listReq.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
+
+            using var listCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            listCts.CancelAfter(TimeSpan.FromSeconds(30));
 
             HttpResponseMessage res;
             string body;
             try
             {
-                res = await _http.SendAsync(listReq, ct);
-                body = await res.Content.ReadAsStringAsync(ct);
+                res = await _http.SendAsync(listReq, listCts.Token);
+                body = await res.Content.ReadAsStringAsync(listCts.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning("Gemini ListModels timed out after 30s.");
+                return (false, "ListModels -> Timeout after 30s", string.Empty);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Gemini ListModels HTTP call failed.");
-                return (false, $"Could not connect to Gemini ListModels API: {ex.Message}", string.Empty);
+                return (false, $"ListModels -> HTTP Error: {ex.Message}", string.Empty);
             }
 
             if (!res.IsSuccessStatusCode)
             {
-                var snippet = body.Length > 240 ? body[..240] : body;
+                var snippet = body.Length > 200 ? body[..200] : body;
                 _logger.LogWarning("Gemini ListModels returned {Status}: {Body}", (int)res.StatusCode, snippet);
-                return (false, $"Gemini ListModels failed (HTTP {(int)res.StatusCode}): {snippet}", string.Empty);
+                return (false, $"ListModels -> HTTP {(int)res.StatusCode}: {snippet}", string.Empty);
             }
 
             var available = new List<string>();
@@ -316,22 +338,22 @@ Rules:
                         }
                     }
 
-                    if (supportsGen && !string.IsNullOrWhiteSpace(name))
+                    if (supportsGen && !string.IsNullOrWhiteSpace(name) && !IsRetiredModel(name))
                         available.Add(name);
                 }
             }
 
             if (available.Count == 0)
-                return (false, "No Gemini models supporting generateContent were found for this API key.", string.Empty);
+                return (false, "ListModels -> No active Gemini models supporting generateContent found.", string.Empty);
 
-            var picked = (!string.IsNullOrWhiteSpace(preferredModel)
+            var picked = (!string.IsNullOrWhiteSpace(preferredModel) && !IsRetiredModel(preferredModel)
                 ? available.FirstOrDefault(x => string.Equals(x, preferredModel, StringComparison.OrdinalIgnoreCase))
                 : null)
+                ?? available.FirstOrDefault(x => string.Equals(x, "gemini-3.8-flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => string.Equals(x, "gemini-2.5-flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => string.Equals(x, "gemini-2.5-flash-lite", StringComparison.OrdinalIgnoreCase))
-                ?? available.FirstOrDefault(x => string.Equals(x, "gemini-2.0-flash", StringComparison.OrdinalIgnoreCase))
+                ?? available.FirstOrDefault(x => x.Contains("3.8-flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => x.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase))
-                ?? available.FirstOrDefault(x => x.Contains("2.0-flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.FirstOrDefault(x => x.Contains("flash", StringComparison.OrdinalIgnoreCase))
                 ?? available.First();
 
@@ -351,16 +373,28 @@ Rules:
         string payloadJson,
         CancellationToken ct)
     {
-        var (resolvedOk, resolvedErr, resolvedModel) = await ResolveWorkingGeminiModelAsync(apiKey, primaryModel, ct);
-        if (!resolvedOk)
-            return (false, resolvedErr ?? "Unable to resolve a working Gemini model.", string.Empty);
+        var errors = new List<string>();
+        var configuredModel = (_config["Gemini:Model"] ?? primaryModel ?? string.Empty).Trim();
 
-        var candidates = new[] { resolvedModel, primaryModel, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash" }
-            .Where(m => !string.IsNullOrWhiteSpace(m))
+        var (resolvedOk, resolvedErr, resolvedModel) = await ResolveWorkingGeminiModelAsync(apiKey, configuredModel, ct);
+        if (!resolvedOk && !string.IsNullOrWhiteSpace(resolvedErr))
+            errors.Add(resolvedErr);
+
+        var rawCandidates = new[]
+        {
+            configuredModel,
+            "gemini-3.8-flash",
+            "gemini-2.5-flash",
+            "gemini-2.5-flash-lite",
+            resolvedOk ? resolvedModel : null
+        };
+
+        var candidates = rawCandidates
+            .Where(m => !string.IsNullOrWhiteSpace(m) && !IsRetiredModel(m))
+            .Select(m => m!.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        string lastErr = "Could not reach AI service.";
         foreach (var m in candidates)
         {
             var url = $"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent";
@@ -370,17 +404,26 @@ Rules:
             };
             req.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
 
+            using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attemptCts.CancelAfter(TimeSpan.FromSeconds(30));
+
             HttpResponseMessage res;
             string body;
             try
             {
-                res = await _http.SendAsync(req, ct);
-                body = await res.Content.ReadAsStringAsync(ct);
+                res = await _http.SendAsync(req, attemptCts.Token);
+                body = await res.Content.ReadAsStringAsync(attemptCts.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning("Gemini model {Model} timed out after 30s.", m);
+                errors.Add($"{m} -> Timeout after 30s");
+                continue;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Gemini HTTP call failed for model {Model}.", m);
-                lastErr = "Could not reach AI generation service. Please try again in a moment.";
+                errors.Add($"{m} -> Network error: {ex.Message}");
                 continue;
             }
 
@@ -396,20 +439,19 @@ Rules:
             }
             catch { }
             if (string.IsNullOrWhiteSpace(reason))
-                reason = body.Length > 180 ? body[..180] : body;
+                reason = body.Length > 140 ? body[..140] : body;
 
             _logger.LogWarning("Gemini model {Model} returned {Status}: {Reason}", m, (int)res.StatusCode, reason);
-            lastErr = $"AI service returned HTTP {(int)res.StatusCode} ({m}): {reason}";
+            errors.Add($"{m} -> HTTP {(int)res.StatusCode}: {reason}");
 
-            if ((int)res.StatusCode == 404)
-            {
+            if ((int)res.StatusCode == 404 && string.Equals(_cachedModel, m, StringComparison.OrdinalIgnoreCase))
                 _cachedModel = null;
-                continue;
-            }
-
-            return (false, lastErr, string.Empty);
         }
-        return (false, lastErr, string.Empty);
+
+        var combinedErr = errors.Count > 0
+            ? string.Join(" | ", errors)
+            : "All Gemini models failed with no response.";
+        return (false, combinedErr, string.Empty);
     }
 
     private static string StripCodeFences(string raw)
