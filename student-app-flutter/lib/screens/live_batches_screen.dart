@@ -154,7 +154,11 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
   }
 
   void _openPreviewPlayer(Map<String, dynamic> b) {
-    final videoId = (b['youtubeVideoId'] ?? 'dQw4w9WgXcQ').toString();
+    final videoId = (b['youtubeVideoId'] ?? '').toString().trim();
+    if (videoId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No preview video uploaded for this batch yet.')));
+      return;
+    }
     showDialog(
       context: context,
       builder: (_) => Dialog(
@@ -260,7 +264,8 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
                           final bid = ((b['id'] ?? 1) as num).toInt();
                           final teacherId = ((b['teacherId'] ?? 2) as num).toInt();
                           final isEnrolled = _enrolledBatchIds.contains(bid);
-                          final videoId = (b['youtubeVideoId'] ?? 'dQw4w9WgXcQ').toString();
+                          final videoId = (b['youtubeVideoId'] ?? '').toString().trim();
+                          final thumbUrl = ApiService.resolveMediaUrl(b['thumbnailUrl']?.toString());
 
                           return Card(
                             margin: const EdgeInsets.only(bottom: 14),
@@ -275,14 +280,19 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
                                     children: [
                                       AspectRatio(
                                         aspectRatio: 16 / 8,
-                                        child: Image.network(
-                                          'https://img.youtube.com/vi/$videoId/hqdefault.jpg',
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, __, ___) => Container(
-                                            color: TutorSetuTheme.navyBlue,
-                                            child: const Center(child: Icon(Icons.play_circle_fill, size: 48, color: Colors.white)),
-                                          ),
-                                        ),
+                                        child: thumbUrl.isNotEmpty
+                                            ? Image.network(
+                                                thumbUrl,
+                                                fit: BoxFit.cover,
+                                                errorBuilder: (_, __, ___) => _batchGradientBanner(b),
+                                              )
+                                            : (videoId.isNotEmpty
+                                                ? Image.network(
+                                                    'https://img.youtube.com/vi/$videoId/hqdefault.jpg',
+                                                    fit: BoxFit.cover,
+                                                    errorBuilder: (_, __, ___) => _batchGradientBanner(b),
+                                                  )
+                                                : _batchGradientBanner(b)),
                                       ),
                                       if (b['isLive'] == true)
                                         Positioned(
@@ -317,7 +327,11 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
                                         onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TutorDetailScreen(teacherId: teacherId))),
                                         child: Row(
                                           children: [
-                                            TutorAvatar(name: (b['teacherName'] ?? 'T').toString(), radius: 16),
+                                            TutorAvatar(
+                                              name: (b['teacherName'] ?? 'T').toString(),
+                                              photoUrl: b['teacherPhotoUrl']?.toString(),
+                                              radius: 16,
+                                            ),
                                             const SizedBox(width: 8),
                                             Expanded(
                                               child: Text(
@@ -398,6 +412,66 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
                           );
                         },
                       ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _batchGradientBanner(Map<String, dynamic> b) {
+    final title = (b['title'] ?? 'Course Batch').toString();
+    final subject = (b['subject'] ?? 'All Subjects').toString();
+    final cls = (b['targetClassOrExam'] ?? b['categoryName'] ?? 'Live Batch').toString();
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [TutorSetuTheme.navyBlue, Color(0xFF1652E6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(Icons.menu_book_rounded, color: Colors.white, size: 30),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(color: TutorSetuTheme.saffronOrange, borderRadius: BorderRadius.circular(8)),
+                      child: Text(subject, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(8)),
+                      child: Text(cls, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),

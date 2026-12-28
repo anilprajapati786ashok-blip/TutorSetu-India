@@ -30,9 +30,9 @@ Future<bool> showUpiPaymentSheet(
   bool submitting = false;
   bool showStaticFallback = false;
 
-  final upiId = (info['paymentUpiId'] ?? 'punee98395@barodampay').toString();
-  final merchantName = (info['merchantName'] ?? 'MR PUNEET OJHA').toString();
-  final phone = (info['paymentPhone'] ?? '9005719111').toString();
+  final upiId = (info['paymentUpiId'] ?? '').toString().trim();
+  final merchantName = (info['merchantName'] ?? 'TutorSetu India').toString();
+  final phone = (info['paymentPhone'] ?? '').toString().trim();
   final qrUrl = (info['paymentQrUrl'] ?? '').toString();
   final message = (info['paymentApprovalMessage'] ??
           'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.')

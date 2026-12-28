@@ -33,10 +33,10 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
   double _udharBalance = 0.0;
   double _udharLimit = 2000.0;
   Map<String, dynamic> _adminPayInfo = {
-    'merchantName': 'MR PUNEET OJHA',
+    'merchantName': 'TutorSetu India',
     'paymentQrUrl': '',
-    'paymentUpiId': 'punee98395@barodampay',
-    'paymentPhone': '9005719111',
+    'paymentUpiId': '',
+    'paymentPhone': '',
     'paymentApprovalMessage': 'Payment karne ke baad apna screenshot aur UPI details submit karein.',
   };
   List<dynamic> _studentProofs = [];
@@ -100,9 +100,9 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
     bool submitting = false;
     bool showStaticFallback = false;
 
-    final adminUpi = (_adminPayInfo['paymentUpiId'] ?? 'punee98395@barodampay').toString();
-    final adminPhone = (_adminPayInfo['paymentPhone'] ?? '9005719111').toString();
-    final adminName = (_adminPayInfo['merchantName'] ?? 'MR PUNEET OJHA').toString();
+    final adminUpi = (_adminPayInfo['paymentUpiId'] ?? '').toString().trim();
+    final adminPhone = (_adminPayInfo['paymentPhone'] ?? '').toString().trim();
+    final adminName = (_adminPayInfo['merchantName'] ?? 'TutorSetu India').toString();
     final adminQr = (_adminPayInfo['paymentQrUrl'] ?? '').toString();
     final adminMsg = (_adminPayInfo['paymentApprovalMessage'] ?? '').toString();
 

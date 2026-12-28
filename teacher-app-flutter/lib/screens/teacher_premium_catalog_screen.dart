@@ -53,8 +53,8 @@ class _TeacherPremiumCatalogScreenState extends State<TeacherPremiumCatalogScree
     final utrCtrl = TextEditingController();
     final upiCtrl = TextEditingController();
     bool submitting = false;
-    final adminUpi = (_adminPayInfo['paymentUpiId'] ?? 'punee98395@barodampay').toString();
-    final adminName = (_adminPayInfo['merchantName'] ?? 'MR PUNEET OJHA').toString();
+    final adminUpi = (_adminPayInfo['paymentUpiId'] ?? '').toString().trim();
+    final adminName = (_adminPayInfo['merchantName'] ?? 'TutorSetu India').toString();
     final orderRef = 'TS_${itemType}_$itemId';
     final upiLink = 'upi://pay?pa=${Uri.encodeComponent(adminUpi)}&pn=${Uri.encodeComponent(adminName)}&am=${amount.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent(orderRef)}';
 

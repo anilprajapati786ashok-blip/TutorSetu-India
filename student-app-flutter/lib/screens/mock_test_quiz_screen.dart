@@ -34,6 +34,17 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
   bool _isSubmitted = false;
   Map<String, dynamic>? _result;
   String _testPdfUrl = '';
+  int _omrQuestionCount = 20;
+  final Map<int, String> _omrAnswers = {};
+  bool _omrSubmitted = false;
+
+  String get _timeTakenFormatted {
+    final totalSecs = (widget.durationMinutes > 0 ? widget.durationMinutes : 30) * 60;
+    final used = (totalSecs - _secondsRemaining).clamp(0, totalSecs);
+    final m = (used ~/ 60).toString().padLeft(2, '0');
+    final s = (used % 60).toString().padLeft(2, '0');
+    return '${m}m ${s}s';
+  }
 
   @override
   void initState() {
@@ -259,7 +270,7 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
                     const SizedBox(height: 6),
                     Text('Score: $score / $total ($pct%)', style: const TextStyle(color: TutorSetuTheme.saffronOrange, fontSize: 20, fontWeight: FontWeight.w900)),
                     const SizedBox(height: 4),
-                    Text('Accuracy: $accuracy% • +${(score as num) * 5} Streak Pts', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
+                    Text('Accuracy: $accuracy% • Time: $_timeTakenFormatted • +${(score as num) * 5} Streak Pts', style: const TextStyle(color: Colors.white70, fontSize: 12.5)),
                   ],
                 ),
               ),
@@ -404,11 +415,148 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: SizedBox(
-                      height: 540,
+                      height: 420,
                       child: WebIframeBox(embedUrl: resolvedPdf, aspectRatio: 4 / 3),
                     ),
                   ),
                 ],
+                const SizedBox(height: 16),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(Icons.grid_on_rounded, color: TutorSetuTheme.navyBlue, size: 22),
+                                SizedBox(width: 8),
+                                Text('Digital OMR Bubble Sheet', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue)),
+                              ],
+                            ),
+                            DropdownButton<int>(
+                              value: _omrQuestionCount,
+                              underline: const SizedBox.shrink(),
+                              items: const [10, 20, 30, 50, 100]
+                                  .map((c) => DropdownMenuItem(value: c, child: Text('$c Qs', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700))))
+                                  .toList(),
+                              onChanged: _omrSubmitted
+                                  ? null
+                                  : (v) {
+                                      if (v != null) setState(() => _omrQuestionCount = v);
+                                    },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Answered: ${_omrAnswers.length} / $_omrQuestionCount • Time Taken: $_timeTakenFormatted',
+                          style: const TextStyle(fontSize: 12, color: TutorSetuTheme.textMuted, fontWeight: FontWeight.w600),
+                        ),
+                        const Divider(height: 20),
+                        ...List.generate(_omrQuestionCount, (idx) {
+                          final qNum = idx + 1;
+                          final picked = _omrAnswers[qNum];
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 42,
+                                  child: Text('Q$qNum.', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: TutorSetuTheme.navyBlue)),
+                                ),
+                                ...['A', 'B', 'C', 'D'].map((opt) {
+                                  final sel = picked == opt;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 10),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(20),
+                                      onTap: _omrSubmitted
+                                          ? null
+                                          : () => setState(() {
+                                                if (sel) {
+                                                  _omrAnswers.remove(qNum);
+                                                } else {
+                                                  _omrAnswers[qNum] = opt;
+                                                }
+                                              }),
+                                      child: Container(
+                                        width: 34,
+                                        height: 34,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: sel ? TutorSetuTheme.saffronOrange : Colors.transparent,
+                                          border: Border.all(
+                                            color: sel ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue.withValues(alpha: 0.4),
+                                            width: 1.6,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          opt,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 12.5,
+                                            color: sel ? Colors.white : TutorSetuTheme.navyBlue,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
+                                const Spacer(),
+                                if (picked != null)
+                                  Text(picked, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: TutorSetuTheme.successGreen)),
+                              ],
+                            ),
+                          );
+                        }),
+                        const SizedBox(height: 16),
+                        if (_omrSubmitted)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: TutorSetuTheme.successGreen.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: TutorSetuTheme.successGreen),
+                            ),
+                            child: Text(
+                              'OMR Submitted! Marked ${_omrAnswers.length} of $_omrQuestionCount questions in $_timeTakenFormatted.',
+                              style: const TextStyle(color: TutorSetuTheme.successGreen, fontWeight: FontWeight.w700),
+                            ),
+                          )
+                        else
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              onPressed: () async {
+                                _timer?.cancel();
+                                final payload = _omrAnswers.map((k, v) => MapEntry('OMR_$k', v));
+                                try {
+                                  await ApiService.submitMockTest(widget.testId, payload);
+                                } catch (_) {}
+                                if (mounted) {
+                                  setState(() => _omrSubmitted = true);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      backgroundColor: TutorSetuTheme.successGreen,
+                                      content: Text('OMR Sheet submitted (${_omrAnswers.length}/$_omrQuestionCount answered)!'),
+                                    ),
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.check_circle_outline),
+                              label: const Text('Submit Digital OMR Sheet'),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

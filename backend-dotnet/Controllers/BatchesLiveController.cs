@@ -50,11 +50,17 @@ public class BatchesLiveController : ControllerBase
                 teacherName = t.FullName,
                 teacherCity = t.City,
                 teacherLocality = t.Locality,
+                teacherPhotoUrl = t.ProfilePhotoUrl,
+                b.ThumbnailUrl,
+                b.IsPrivateHomeTuition,
+                b.AssignedStudentIdsCsv,
                 enrolledCount = _db.BatchEnrollments.Count(e => e.BatchId == b.Id)
             }
         ).ToListAsync();
 
+        var hasAuth = ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
         var filtered = batches.Where(b =>
+            (!b.IsPrivateHomeTuition || (hasAuth && (b.teacherId == uid || (!string.IsNullOrWhiteSpace(b.AssignedStudentIdsCsv) && b.AssignedStudentIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(uid.ToString()))))) &&
             (string.IsNullOrWhiteSpace(subject) || b.Subject.Contains(subject, StringComparison.OrdinalIgnoreCase)) &&
             (string.IsNullOrWhiteSpace(classGrade) || b.ClassGrade.Equals(classGrade, StringComparison.OrdinalIgnoreCase))
         );
@@ -62,6 +68,7 @@ public class BatchesLiveController : ControllerBase
         return Ok(filtered);
     }
 
+    [Authorize(Roles = "Teacher,Admin")]
     [HttpPost("batches")]
     public async Task<IActionResult> CreateBatch([FromBody] CreateBatchRequest dto)
     {
@@ -78,6 +85,8 @@ public class BatchesLiveController : ControllerBase
             ThumbnailUrl = dto.ThumbnailUrl,
             CategoryName = dto.CategoryName,
             SubCategoryName = dto.SubCategoryName,
+            IsPrivateHomeTuition = dto.IsPrivateHomeTuition,
+            AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv,
             IsActive = true
         };
         _db.CourseBatches.Add(batch);
@@ -85,6 +94,7 @@ public class BatchesLiveController : ControllerBase
         return Ok(new { message = "Course batch created.", batchId = batch.Id, batch });
     }
 
+    [Authorize(Roles = "Teacher,Admin")]
     [HttpGet("my-batches")]
     public async Task<IActionResult> GetMyBatches()
     {
@@ -124,6 +134,7 @@ public class BatchesLiveController : ControllerBase
         return Ok(result);
     }
 
+    [Authorize(Roles = "Teacher,Admin")]
     [HttpPost("batches/{batchId}/folders")]
     public async Task<IActionResult> CreateBatchFolder(ulong batchId, [FromBody] CreateBatchFolderRequest dto)
     {
@@ -173,6 +184,7 @@ public class BatchesLiveController : ControllerBase
         return Ok(new { message = "Enrolled in batch successfully! You can now join Unlisted YouTube Live classes." });
     }
 
+    [Authorize(Roles = "Teacher,Admin")]
     [HttpPost("sessions")]
     public async Task<IActionResult> ScheduleYouTubeLiveSession([FromBody] CreateLiveSessionRequest dto)
     {
@@ -200,6 +212,7 @@ public class BatchesLiveController : ControllerBase
         return Ok(new { message = "Live session scheduled.", sessionId = session.Id, youtubeVideoId = videoId, session });
     }
 
+    [Authorize(Roles = "Teacher,Admin")]
     [HttpPost("sessions/{sessionId}/toggle-live")]
     public async Task<IActionResult> ToggleLiveStatus(ulong sessionId, [FromQuery] bool isLive)
     {
@@ -269,13 +282,14 @@ public class BatchesLiveController : ControllerBase
             .OrderByDescending(s => s.IsLiveNow)
             .ToListAsync();
 
-        var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.FullName);
+        var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.FullName, u.ProfilePhotoUrl });
 
         var result = batches.Select(b => new
         {
             b.Id,
             b.TeacherId,
-            teacherName = users.GetValueOrDefault(b.TeacherId, "TutorSetu Official"),
+            teacherName = users.TryGetValue(b.TeacherId, out var uInfo) ? uInfo.FullName : "TutorSetu Official",
+            teacherPhotoUrl = users.TryGetValue(b.TeacherId, out var uInfo2) ? uInfo2.ProfilePhotoUrl : null,
             b.Title,
             b.Subject,
             b.ClassGrade,

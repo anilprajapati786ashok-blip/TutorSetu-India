@@ -99,6 +99,7 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
   bool _micOn = true;
   bool _camOn = true;
   bool _screenSharing = false;
+  bool _boardFullscreen = false;
   int _presentCount = 0;
 
   _BoardTool _tool = _BoardTool.pen;
@@ -468,6 +469,17 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
           ],
         ),
         actions: [
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(10)),
+            child: Center(child: Text('👥 $_presentCount', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white))),
+          ),
+          IconButton(
+            tooltip: _boardFullscreen ? 'Exit Fullscreen' : 'Fullscreen Whiteboard',
+            onPressed: () => setState(() => _boardFullscreen = !_boardFullscreen),
+            icon: Icon(_boardFullscreen ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white, size: 22),
+          ),
           IconButton(
             tooltip: _showVideoView ? 'Notepad' : 'Video / Zoom',
             onPressed: () {
@@ -491,19 +503,21 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
           ),
         ],
       ),
-      body: isWide
-          ? Row(
-              children: [
-                Expanded(flex: 3, child: _showVideoView ? _buildVideoView() : _buildWhiteboard()),
-                SizedBox(width: 330, child: _buildSidePanel()),
-              ],
-            )
-          : Column(
-              children: [
-                Expanded(flex: 3, child: _showVideoView ? _buildVideoView() : _buildWhiteboard()),
-                Expanded(flex: 2, child: _buildSidePanel()),
-              ],
-            ),
+      body: _boardFullscreen
+          ? (_showVideoView ? _buildVideoView() : _buildWhiteboard())
+          : (isWide
+              ? Row(
+                  children: [
+                    Expanded(flex: 3, child: _showVideoView ? _buildVideoView() : _buildWhiteboard()),
+                    SizedBox(width: 330, child: _buildSidePanel()),
+                  ],
+                )
+              : Column(
+                  children: [
+                    Expanded(flex: 3, child: _showVideoView ? _buildVideoView() : _buildWhiteboard()),
+                    Expanded(flex: 2, child: _buildSidePanel()),
+                  ],
+                )),
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

@@ -155,7 +155,8 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
     final url = res['url']?.toString();
     if (url != null) {
       await TeacherApiService.updateProfilePhoto(url);
-      _photoUrl = url;
+      final sep = url.contains('?') ? '&' : '?';
+      _photoUrl = '$url${sep}v=${DateTime.now().millisecondsSinceEpoch}';
     }
     if (mounted) {
       setState(() => _uploadingDp = false);

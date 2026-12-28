@@ -152,8 +152,8 @@ try
     await db.Database.ExecuteSqlRawAsync(@"
         INSERT IGNORE INTO platform_settings (setting_key, setting_value) VALUES
           ('admin_payment_qr_url', ''),
-          ('admin_payment_upi_id', 'punee98395@barodampay'),
-          ('admin_payment_phone', '9005719111'),
+          ('admin_payment_upi_id', ''),
+          ('admin_payment_phone', ''),
           ('admin_payment_message', 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.');");
 
     await db.Database.ExecuteSqlRawAsync(@"
@@ -162,7 +162,17 @@ try
           ADD COLUMN IF NOT EXISTS target_audience VARCHAR(20) NOT NULL DEFAULT 'student',
           ADD COLUMN IF NOT EXISTS commission_percent DECIMAL(5,2) NULL,
           ADD COLUMN IF NOT EXISTS promoted_from_teacher_id BIGINT UNSIGNED NULL,
-          ADD COLUMN IF NOT EXISTS promotion_status VARCHAR(20) NOT NULL DEFAULT 'none';");
+          ADD COLUMN IF NOT EXISTS promotion_status VARCHAR(20) NOT NULL DEFAULT 'none',
+          ADD COLUMN IF NOT EXISTS is_private_home_tuition BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS assigned_student_ids_csv VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE study_materials
+          ADD COLUMN IF NOT EXISTS is_private_home_tuition BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS assigned_student_ids_csv VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE weekly_mock_tests
+          ADD COLUMN IF NOT EXISTS is_private_home_tuition BOOLEAN NOT NULL DEFAULT FALSE,
+          ADD COLUMN IF NOT EXISTS assigned_student_ids_csv VARCHAR(500) NULL;");
     await db.Database.ExecuteSqlRawAsync(@"
         ALTER TABLE weekly_mock_tests
           ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE,

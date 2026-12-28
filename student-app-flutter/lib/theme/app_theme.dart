@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../services/api_service.dart';
 
 class AppThemeController {
   static final ValueNotifier<ThemeMode> mode = ValueNotifier<ThemeMode>(ThemeMode.light);
@@ -250,19 +251,27 @@ class TutorAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasPhoto = photoUrl != null && photoUrl!.trim().isNotEmpty && photoUrl!.startsWith('http');
+    final resolved = ApiService.resolveMediaUrl(photoUrl);
+    final initialsWidget = Text(
+      _initials,
+      style: TextStyle(
+        color: TutorSetuTheme.navyBlue,
+        fontWeight: FontWeight.w800,
+        fontSize: radius * 0.68,
+      ),
+    );
     return CircleAvatar(
       radius: radius,
       backgroundColor: TutorSetuTheme.navyBlue.withValues(alpha: 0.12),
-      backgroundImage: hasPhoto ? NetworkImage(photoUrl!) : null,
-      child: hasPhoto
-          ? null
-          : Text(
-              _initials,
-              style: TextStyle(
-                color: TutorSetuTheme.navyBlue,
-                fontWeight: FontWeight.w800,
-                fontSize: radius * 0.68,
+      child: resolved.isEmpty
+          ? initialsWidget
+          : ClipOval(
+              child: Image.network(
+                resolved,
+                width: radius * 2,
+                height: radius * 2,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => initialsWidget,
               ),
             ),
     );

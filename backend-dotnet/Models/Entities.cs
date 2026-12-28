@@ -206,6 +206,8 @@ public class CourseBatch
     [Column("commission_percent")] public decimal? CommissionPercent { get; set; }
     [Column("promoted_from_teacher_id")] public ulong? PromotedFromTeacherId { get; set; }
     [Column("promotion_status")] public string PromotionStatus { get; set; } = "none";
+    [Column("is_private_home_tuition")] public bool IsPrivateHomeTuition { get; set; }
+    [Column("assigned_student_ids_csv")] public string? AssignedStudentIdsCsv { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -402,6 +404,8 @@ public class WeeklyMockTest
     [Column("commission_percent")] public decimal? CommissionPercent { get; set; }
     [Column("promoted_from_teacher_id")] public ulong? PromotedFromTeacherId { get; set; }
     [Column("promotion_status")] public string PromotionStatus { get; set; } = "none";
+    [Column("is_private_home_tuition")] public bool IsPrivateHomeTuition { get; set; }
+    [Column("assigned_student_ids_csv")] public string? AssignedStudentIdsCsv { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -455,6 +459,8 @@ public class StudyMaterial
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("syllabus_summary")] public string? SyllabusSummary { get; set; }
     [Column("is_active")] public bool IsActive { get; set; } = true;
+    [Column("is_private_home_tuition")] public bool IsPrivateHomeTuition { get; set; }
+    [Column("assigned_student_ids_csv")] public string? AssignedStudentIdsCsv { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

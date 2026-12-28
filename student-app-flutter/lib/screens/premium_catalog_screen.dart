@@ -4,6 +4,7 @@ import '../theme/app_theme.dart';
 import '../widgets/safe_youtube_player.dart';
 import '../widgets/upi_payment_sheet.dart';
 import 'mock_test_quiz_screen.dart';
+import 'lecture_player_screen.dart';
 
 class PremiumCatalogScreen extends StatefulWidget {
   final int initialTab; // 0 = Premium Batches, 1 = Premium Test Series
@@ -153,7 +154,20 @@ class _PremiumCatalogScreenState extends State<PremiumCatalogScreen> with Single
                               final yt = (it['youtubeUrl'] ?? '').toString();
                               final fileUrl = (it['fileUrl'] ?? '').toString();
                               if (yt.isNotEmpty) {
-                                showEmbeddedYoutubeDialog(context, videoUrlOrId: yt, title: (it['title'] ?? 'Lecture').toString());
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => LecturePlayerScreen(
+                                      title: (it['title'] ?? 'Lecture').toString(),
+                                      videoUrlOrId: yt,
+                                      teacherName: (b['teacherName'] ?? 'TutorSetu Faculty').toString(),
+                                      teacherPhotoUrl: b['teacherPhotoUrl']?.toString(),
+                                      teacherId: ((b['teacherId'] ?? 0) as num).toInt(),
+                                      batchId: ((b['id'] ?? 0) as num).toInt(),
+                                      notesPdfUrl: fileUrl,
+                                    ),
+                                  ),
+                                );
                               } else if (fileUrl.isNotEmpty) {
                                 showInAppPdfDialog(context, url: ApiService.resolveMediaUrl(fileUrl), title: (it['title'] ?? 'Notes').toString());
                               }

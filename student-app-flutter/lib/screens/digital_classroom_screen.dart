@@ -103,6 +103,9 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
   bool _showVideoView = true;
   bool _micOn = false;
   bool _camOn = false;
+  bool _handRaised = false;
+  bool _boardFullscreen = false;
+  final int _participantCount = 1;
 
   _BoardTool _tool = _BoardTool.pen;
   Color _color = TutorSetuTheme.navyBlue;
@@ -446,12 +449,23 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
                   child: Text('LIVE ${_formatTimer(_elapsedSec)}', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white)),
                 ),
                 const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
+                  child: Text('👥 $_participantCount', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.white)),
+                ),
+                const SizedBox(width: 6),
                 Flexible(child: Text(widget.subject, style: const TextStyle(fontSize: 11, color: Colors.white70), overflow: TextOverflow.ellipsis)),
               ],
             ),
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: _boardFullscreen ? 'Exit Fullscreen' : 'Fullscreen View',
+            onPressed: () => setState(() => _boardFullscreen = !_boardFullscreen),
+            icon: Icon(_boardFullscreen ? Icons.fullscreen_exit : Icons.fullscreen, color: Colors.white, size: 22),
+          ),
           IconButton(
             tooltip: _showVideoView ? 'Scratchpad' : 'Video / Zoom',
             onPressed: () {
@@ -472,19 +486,21 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
           ),
         ],
       ),
-      body: isWide
-          ? Row(
-              children: [
-                Expanded(flex: 3, child: _showVideoView ? _buildVideoView() : _buildWhiteboard()),
-                SizedBox(width: 330, child: _buildSidePanel()),
-              ],
-            )
-          : Column(
-              children: [
-                Expanded(flex: 3, child: _showVideoView ? _buildVideoView() : _buildWhiteboard()),
-                Expanded(flex: 2, child: _buildSidePanel()),
-              ],
-            ),
+      body: _boardFullscreen
+          ? (_showVideoView ? _buildVideoView() : _buildWhiteboard())
+          : (isWide
+              ? Row(
+                  children: [
+                    Expanded(flex: 3, child: _showVideoView ? _buildVideoView() : _buildWhiteboard()),
+                    SizedBox(width: 330, child: _buildSidePanel()),
+                  ],
+                )
+              : Column(
+                  children: [
+                    Expanded(flex: 3, child: _showVideoView ? _buildVideoView() : _buildWhiteboard()),
+                    Expanded(flex: 2, child: _buildSidePanel()),
+                  ],
+                )),
       bottomNavigationBar: SafeArea(
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -499,6 +515,16 @@ class _DigitalClassroomScreenState extends State<DigitalClassroomScreen> {
               IconButton(
                 icon: Icon(_camOn ? Icons.videocam : Icons.videocam_off, color: _camOn ? Colors.white : Colors.redAccent),
                 onPressed: () => setState(() => _camOn = !_camOn),
+              ),
+              IconButton(
+                tooltip: _handRaised ? 'Lower Hand' : 'Raise Hand',
+                icon: Icon(Icons.pan_tool_rounded, color: _handRaised ? TutorSetuTheme.saffronOrange : Colors.white70),
+                onPressed: () {
+                  setState(() => _handRaised = !_handRaised);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(_handRaised ? 'Hand raised! Teacher notified.' : 'Hand lowered.')),
+                  );
+                },
               ),
               const Chip(
                 label: Text('Attendance Marked ✓', style: TextStyle(fontSize: 11, color: Colors.white)),

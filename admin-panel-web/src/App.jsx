@@ -160,8 +160,8 @@ export default function App() {
   // Admin UPI / QR & Manual Payment Proofs State
   const [adminPaySettings, setAdminPaySettings] = useState({
     paymentQrUrl: '',
-    paymentUpiId: 'punee98395@barodampay',
-    paymentPhone: '9005719111',
+    paymentUpiId: '',
+    paymentPhone: '',
     paymentApprovalMessage: 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
   });
   const [paymentProofs, setPaymentProofs] = useState([]);
@@ -521,8 +521,8 @@ export default function App() {
         const data = await res.json();
         setAdminPaySettings({
           paymentQrUrl: data.paymentQrUrl || '',
-          paymentUpiId: data.paymentUpiId || 'punee98395@barodampay',
-          paymentPhone: data.paymentPhone || '9005719111',
+          paymentUpiId: data.paymentUpiId || '',
+          paymentPhone: data.paymentPhone || '',
           paymentApprovalMessage: data.paymentApprovalMessage || 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
         });
       }
@@ -1680,7 +1680,7 @@ export default function App() {
             <div className="panel" style={{ marginBottom: '18px' }}>
               <div className="panel-header">
                 <h3>Admin Payment QR, UPI ID, Number & Approval Message</h3>
-                <span className="badge badge-blue">Default: punee98395@barodampay</span>
+                <span className="badge badge-blue">Central Admin UPI</span>
               </div>
               <form onSubmit={handleSaveAdminPaySettings} className="settings-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
                 <div>
@@ -1702,13 +1702,13 @@ export default function App() {
                           const apiOrigin = ROOT_API.replace(/\/api$/, '');
                           const resolvedQr = rawQr
                             ? (rawQr.startsWith('http') ? rawQr : `${apiOrigin}${rawQr.startsWith('/') ? '' : '/'}${rawQr}`)
-                            : `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(`upi://pay?pa=${adminPaySettings.paymentUpiId || 'punee98395@barodampay'}&pn=TutorSetu%20India&cu=INR`)}`;
+                            : `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(`upi://pay?pa=${adminPaySettings.paymentUpiId || 'your-upi@bank'}&pn=TutorSetu%20India&cu=INR`)}`;
                           return <img src={resolvedQr} alt="Admin UPI QR" />;
                         })()}
                       </div>
-                      <div><span className="upi-pill">{adminPaySettings.paymentUpiId || 'punee98395@barodampay'}</span></div>
+                      <div><span className="upi-pill">{adminPaySettings.paymentUpiId || 'Not configured'}</span></div>
                       <div style={{ fontSize: '11.5px', color: '#5a657d', marginTop: '4px', fontWeight: 600 }}>
-                        Phone: {adminPaySettings.paymentPhone || '9005719111'}
+                        Phone: {adminPaySettings.paymentPhone || 'Not configured'}
                       </div>
                     </div>
                   </div>

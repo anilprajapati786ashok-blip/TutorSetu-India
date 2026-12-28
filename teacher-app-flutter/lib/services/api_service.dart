@@ -498,7 +498,7 @@ class TeacherApiService {
           'description': 'Engage students using interactive digital boards and structured pacing.',
           'durationMinutes': 60,
           'isFree': true,
-          'resourceUrl': 'https://youtube.com/watch?v=dQw4w9WgXcQ',
+          'resourceUrl': '',
         },
         {
           'title': 'How to Convert 80%+ Free Demo Classes into Monthly Tuitions',
@@ -506,7 +506,7 @@ class TeacherApiService {
           'description': 'Proven 30-minute demo structure with parent feedback.',
           'durationMinutes': 45,
           'isFree': true,
-          'resourceUrl': 'https://youtube.com/watch?v=dQw4w9WgXcQ',
+          'resourceUrl': '',
         },
       ],
       'teachingTips': [
@@ -849,10 +849,10 @@ class TeacherApiService {
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
     return {
-      'merchantName': 'MR PUNEET OJHA',
+      'merchantName': 'TutorSetu India',
       'paymentQrUrl': '',
-      'paymentUpiId': 'punee98395@barodampay',
-      'paymentPhone': '9005719111',
+      'paymentUpiId': '',
+      'paymentPhone': '',
       'paymentApprovalMessage': 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
     };
   }

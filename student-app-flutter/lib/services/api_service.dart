@@ -714,12 +714,21 @@ class ApiService {
     return {'isStarred': true, 'message': 'Starred teacher updated.'};
   }
 
-  static String resolveMediaUrl(String rawUrl) {
-    final u = rawUrl.trim();
+  static String resolveMediaUrl(String? rawUrl, {String? version}) {
+    final u = (rawUrl ?? '').trim();
     if (u.isEmpty) return '';
-    if (u.startsWith('http://') || u.startsWith('https://')) return u;
-    final origin = baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
-    return '$origin${u.startsWith('/') ? '' : '/'}$u';
+    String resolved;
+    if (u.startsWith('http://') || u.startsWith('https://')) {
+      resolved = u;
+    } else {
+      final origin = baseUrl.replaceFirst(RegExp(r'/api/?$'), '');
+      resolved = '$origin${u.startsWith('/') ? '' : '/'}$u';
+    }
+    if (version != null && version.isNotEmpty) {
+      final sep = resolved.contains('?') ? '&' : '?';
+      return '$resolved${sep}v=$version';
+    }
+    return resolved;
   }
 
   static Future<List<dynamic>> getInAppDownloads({String? category}) async {
@@ -823,10 +832,10 @@ class ApiService {
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
     return {
-      'merchantName': 'MR PUNEET OJHA',
+      'merchantName': 'TutorSetu India',
       'paymentQrUrl': '',
-      'paymentUpiId': 'punee98395@barodampay',
-      'paymentPhone': '9005719111',
+      'paymentUpiId': '',
+      'paymentPhone': '',
       'paymentApprovalMessage': 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
     };
   }
@@ -837,10 +846,10 @@ class ApiService {
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
     return {
-      'merchantName': 'MR PUNEET OJHA',
+      'merchantName': 'TutorSetu India',
       'paymentQrUrl': '',
-      'paymentUpiId': 'punee98395@barodampay',
-      'paymentPhone': '9005719111',
+      'paymentUpiId': '',
+      'paymentPhone': '',
       'paymentApprovalMessage': 'Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.',
     };
   }

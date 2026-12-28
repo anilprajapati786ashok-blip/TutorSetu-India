@@ -40,7 +40,9 @@ public record CreateBatchRequest(
     int MaxStudents,
     string? ThumbnailUrl = null,
     string? CategoryName = null,
-    string? SubCategoryName = null
+    string? SubCategoryName = null,
+    bool IsPrivateHomeTuition = false,
+    string? AssignedStudentIdsCsv = null
 );
 
 public record CreateLiveSessionRequest(
@@ -184,7 +186,9 @@ public record PublishStudyMaterialRequest(
     string? ThumbnailUrl,
     decimal Price,
     bool IsFree,
-    string? SyllabusSummary
+    string? SyllabusSummary,
+    bool IsPrivateHomeTuition = false,
+    string? AssignedStudentIdsCsv = null
 );
 
 public record CreateMockTestRequest(
@@ -199,7 +203,9 @@ public record CreateMockTestRequest(
     decimal Price,
     bool IsFree,
     string? SyllabusSummary,
-    string? TestPdfUrl = null
+    string? TestPdfUrl = null,
+    bool IsPrivateHomeTuition = false,
+    string? AssignedStudentIdsCsv = null
 );
 
 public record AddTestQuestionRequest(

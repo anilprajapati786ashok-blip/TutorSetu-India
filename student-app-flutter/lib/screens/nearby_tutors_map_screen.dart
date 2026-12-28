@@ -15,9 +15,15 @@ class NearbyTutorsMapScreen extends StatefulWidget {
 class _NearbyTutorsMapScreenState extends State<NearbyTutorsMapScreen> {
   final MapController _mapController = MapController();
   String _selectedCity = 'Kanpur';
+  String _selectedSubject = 'All';
+  String _selectedMode = 'All';
+  bool _isMapView = true;
   bool _loading = true;
   List<Map<String, dynamic>> _mapTutors = [];
   Map<String, dynamic>? _selectedTutor;
+
+  static const List<String> _subjects = ['All', 'Mathematics', 'Physics', 'Chemistry', 'Science', 'English', 'Biology'];
+  static const List<String> _modes = ['All', 'Offline', 'Online', 'Both'];
 
   // Approximate locality coordinates (never exact home address)
   static const Map<String, LatLng> _localityCoords = {
@@ -34,6 +40,7 @@ class _NearbyTutorsMapScreenState extends State<NearbyTutorsMapScreen> {
   static const Map<String, LatLng> _cityCenters = {
     'Kanpur': LatLng(26.4720, 80.3150),
     'Lucknow': LatLng(26.8600, 80.9550),
+    'All Cities': LatLng(26.6500, 80.6000),
   };
 
   @override
@@ -44,20 +51,23 @@ class _NearbyTutorsMapScreenState extends State<NearbyTutorsMapScreen> {
 
   Future<void> _loadNearbyTutors() async {
     setState(() => _loading = true);
-    final raw = await ApiService.searchTutors(city: _selectedCity, mode: 'Offline');
+    final raw = await ApiService.searchTutors(
+      city: _selectedCity == 'All Cities' ? null : _selectedCity,
+      subject: _selectedSubject == 'All' ? null : _selectedSubject,
+      mode: _selectedMode == 'All' ? null : _selectedMode,
+    );
     final List<Map<String, dynamic>> items = [];
 
-    if (raw.isNotEmpty) {
-      for (int i = 0; i < raw.length; i++) {
-        final t = Map<String, dynamic>.from(raw[i] as Map);
-        final loc = (t['locality'] ?? '').toString();
-        final base = _localityCoords[loc] ?? _cityCenters[_selectedCity] ?? const LatLng(26.4720, 80.3150);
-        // Apply small deterministic jitter (~150m) so pins don't overlap and never reveal exact address
-        final offsetLat = ((i % 3) - 1) * 0.0022;
-        final offsetLng = (((i + 1) % 3) - 1) * 0.0025;
-        t['approxLatLng'] = LatLng(base.latitude + offsetLat, base.longitude + offsetLng);
-        items.add(t);
-      }
+    for (int i = 0; i < raw.length; i++) {
+      final t = Map<String, dynamic>.from(raw[i] as Map);
+      final loc = (t['locality'] ?? '').toString();
+      final city = (t['city'] ?? _selectedCity).toString();
+      final base = _localityCoords[loc] ?? _cityCenters[city] ?? _cityCenters[_selectedCity] ?? const LatLng(26.4720, 80.3150);
+      // Deterministic spread so pins never overlap and never expose exact address
+      final offsetLat = ((i % 4) - 1.5) * 0.0028;
+      final offsetLng = (((i + 1) % 4) - 1.5) * 0.0032;
+      t['approxLatLng'] = LatLng(base.latitude + offsetLat, base.longitude + offsetLng);
+      items.add(t);
     }
 
     if (mounted) {
@@ -66,9 +76,23 @@ class _NearbyTutorsMapScreenState extends State<NearbyTutorsMapScreen> {
         _selectedTutor = items.isNotEmpty ? items.first : null;
         _loading = false;
       });
-      final center = _cityCenters[_selectedCity] ?? const LatLng(26.4720, 80.3150);
-      _mapController.move(center, 12.6);
+      if (_isMapView) {
+        final center = _cityCenters[_selectedCity] ?? const LatLng(26.4720, 80.3150);
+        try {
+          _mapController.move(center, _selectedCity == 'All Cities' ? 8.2 : 12.6);
+        } catch (_) {}
+      }
     }
+  }
+
+  String _feeLabel(Map<String, dynamic> t) {
+    final fee = ((t['monthlyFee'] ?? 0) as num).toDouble();
+    return fee > 0 ? '₹${fee.toStringAsFixed(0)}/mo' : 'Ask Fee';
+  }
+
+  String _shortFeePin(Map<String, dynamic> t) {
+    final fee = ((t['monthlyFee'] ?? 0) as num).toDouble();
+    return fee > 0 ? '₹${fee.toStringAsFixed(0)}' : 'Ask Fee';
   }
 
   @override
@@ -79,19 +103,20 @@ class _NearbyTutorsMapScreenState extends State<NearbyTutorsMapScreen> {
       allowWideGrid: true,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Nearby Verified Tutors'),
+          title: const Text('Find Teacher'),
           actions: [
             Padding(
-              padding: const EdgeInsets.only(right: 12),
+              padding: const EdgeInsets.only(right: 8),
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
                   value: _selectedCity,
                   dropdownColor: TutorSetuTheme.navyBlue,
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
                   iconEnabledColor: Colors.white,
                   items: const [
                     DropdownMenuItem(value: 'Kanpur', child: Text('Kanpur')),
                     DropdownMenuItem(value: 'Lucknow', child: Text('Lucknow')),
+                    DropdownMenuItem(value: 'All Cities', child: Text('All Cities')),
                   ],
                   onChanged: (val) {
                     if (val != null) {
@@ -106,199 +131,291 @@ class _NearbyTutorsMapScreenState extends State<NearbyTutorsMapScreen> {
         ),
         body: Column(
           children: [
-            // Privacy Rule Banner
+            // Map | List Toggle + Privacy Banner
             Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              color: TutorSetuTheme.orangeLight,
-              child: const Row(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              color: TutorSetuTheme.navyBlue.withValues(alpha: 0.05),
+              child: Column(
                 children: [
-                  Icon(Icons.privacy_tip_outlined, size: 16, color: TutorSetuTheme.saffronOrange),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Privacy Protected: Only approximate locality zones (~1.2 km radius) are shown. Exact home addresses stay hidden.',
-                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: TutorSetuTheme.textDark),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Stack(
-                children: [
-                  FlutterMap(
-                    mapController: _mapController,
-                    options: MapOptions(
-                      initialCenter: center,
-                      initialZoom: 12.6,
-                    ),
+                  Row(
                     children: [
-                      TileLayer(
-                        urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                        userAgentPackageName: 'in.tutorsetu.student',
+                      Expanded(
+                        child: SegmentedButton<bool>(
+                          segments: const [
+                            ButtonSegment<bool>(value: true, icon: Icon(Icons.map_outlined, size: 17), label: Text('Map View')),
+                            ButtonSegment<bool>(value: false, icon: Icon(Icons.view_list_rounded, size: 17), label: Text('List View')),
+                          ],
+                          selected: {_isMapView},
+                          onSelectionChanged: (s) => setState(() => _isMapView = s.first),
+                        ),
                       ),
-                      CircleLayer(
-                        circles: _mapTutors.map((t) {
-                          final pos = t['approxLatLng'] as LatLng;
-                          final isSelected = _selectedTutor?['teacherId'] == t['teacherId'];
-                          return CircleMarker(
-                            point: pos,
-                            radius: isSelected ? 48 : 36,
-                            useRadiusInMeter: false,
-                            color: (isSelected ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue).withValues(alpha: 0.16),
-                            borderColor: isSelected ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue,
-                            borderStrokeWidth: 2,
-                          );
-                        }).toList(),
-                      ),
-                      MarkerLayer(
-                        markers: _mapTutors.map((t) {
-                          final pos = t['approxLatLng'] as LatLng;
-                          final isSelected = _selectedTutor?['teacherId'] == t['teacherId'];
-                          return Marker(
-                            point: pos,
-                            width: 110,
-                            height: 52,
-                            child: GestureDetector(
-                              onTap: () => setState(() => _selectedTutor = t),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                    decoration: BoxDecoration(
-                                      color: isSelected ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue,
-                                      borderRadius: BorderRadius.circular(14),
-                                      boxShadow: TutorSetuTheme.softShadow,
-                                    ),
-                                    child: Text(
-                                      '₹${t['monthlyFee'] ?? 2500}',
-                                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
-                                    ),
-                                  ),
-                                  Icon(
-                                    Icons.location_on,
-                                    color: isSelected ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue,
-                                    size: 24,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        }).toList(),
+                      const SizedBox(width: 10),
+                      Text(
+                        '${_mapTutors.length} Tutors',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue),
                       ),
                     ],
                   ),
-                  if (_loading)
-                    const Positioned(
-                      top: 12,
-                      left: 0,
-                      right: 0,
-                      child: Center(child: CircularProgressIndicator()),
-                    ),
-                  // Bottom Tutor Card Preview
-                  if (_selectedTutor != null)
-                    Positioned(
-                      left: 14,
-                      right: 14,
-                      bottom: 14,
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(18),
-                          boxShadow: [
-                            BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 18, offset: const Offset(0, 6)),
-                          ],
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              children: [
-                                TutorAvatar(
-                                  name: (_selectedTutor!['fullName'] ?? 'Tutor').toString(),
-                                  photoUrl: _selectedTutor!['profilePhotoUrl']?.toString(),
-                                  radius: 26,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              (_selectedTutor!['fullName'] ?? 'Tutor').toString(),
-                                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue),
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 6),
-                                          const VerifiedTrustBadge(label: 'Verified'),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        '${_selectedTutor!['subjectsCsv'] ?? 'All Subjects'}',
-                                        style: const TextStyle(fontSize: 12.5, color: TutorSetuTheme.textMuted),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Row(
-                                        children: [
-                                          const Icon(Icons.location_on_outlined, size: 14, color: TutorSetuTheme.saffronOrange),
-                                          const SizedBox(width: 3),
-                                          Text(
-                                            'Approx. ${_selectedTutor!['locality'] ?? _selectedCity} • ★ ${_selectedTutor!['ratingAvg'] ?? 4.8}',
-                                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                  const SizedBox(height: 8),
+                  // Subject & Mode Filter Chips
+                  SizedBox(
+                    height: 34,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        ..._modes.map((m) {
+                          final sel = _selectedMode == m;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: ChoiceChip(
+                              label: Text(m == 'All' ? 'All Modes' : m, style: const TextStyle(fontSize: 11.5)),
+                              selected: sel,
+                              onSelected: (_) {
+                                setState(() => _selectedMode = m);
+                                _loadNearbyTutors();
+                              },
                             ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text('Home Tuition Fee', style: TextStyle(fontSize: 11, color: TutorSetuTheme.textMuted)),
-                                    Text(
-                                      '₹${_selectedTutor!['monthlyFee'] ?? 2500}/mo',
-                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: TutorSetuTheme.navyBlue),
-                                    ),
-                                  ],
-                                ),
-                                const Spacer(),
-                                ElevatedButton.icon(
-                                  icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                                  label: const Text('Book Free Demo'),
-                                  onPressed: () {
-                                    final tid = (_selectedTutor!['teacherId'] ?? _selectedTutor!['id'] ?? 2) as int;
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => TutorDetailScreen(teacherId: tid)),
-                                    );
-                                  },
-                                ),
-                              ],
+                          );
+                        }),
+                        const VerticalDivider(width: 12),
+                        ..._subjects.map((sub) {
+                          final sel = _selectedSubject == sub;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: FilterChip(
+                              label: Text(sub == 'All' ? 'All Subjects' : sub, style: const TextStyle(fontSize: 11.5)),
+                              selected: sel,
+                              onSelected: (_) {
+                                setState(() => _selectedSubject = sub);
+                                _loadNearbyTutors();
+                              },
                             ),
-                          ],
-                        ),
-                      ),
+                          );
+                        }),
+                      ],
                     ),
+                  ),
                 ],
               ),
             ),
+
+            // Body: Map or List
+            Expanded(
+              child: _isMapView
+                  ? Stack(
+                      children: [
+                        FlutterMap(
+                          mapController: _mapController,
+                          options: MapOptions(initialCenter: center, initialZoom: 12.6),
+                          children: [
+                            TileLayer(
+                              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                              userAgentPackageName: 'in.tutorsetu.student',
+                            ),
+                            CircleLayer(
+                              circles: _mapTutors.map((t) {
+                                final pos = t['approxLatLng'] as LatLng;
+                                final isSelected = _selectedTutor?['teacherId'] == t['teacherId'];
+                                return CircleMarker(
+                                  point: pos,
+                                  radius: isSelected ? 42 : 28,
+                                  useRadiusInMeter: false,
+                                  color: (isSelected ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue).withValues(alpha: 0.14),
+                                  borderColor: isSelected ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue,
+                                  borderStrokeWidth: 1.5,
+                                );
+                              }).toList(),
+                            ),
+                            MarkerLayer(
+                              markers: _mapTutors.map((t) {
+                                final pos = t['approxLatLng'] as LatLng;
+                                final isSelected = _selectedTutor?['teacherId'] == t['teacherId'];
+                                return Marker(
+                                  point: pos,
+                                  width: 82,
+                                  height: 44,
+                                  child: GestureDetector(
+                                    onTap: () => setState(() => _selectedTutor = t),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: isSelected ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue,
+                                            borderRadius: BorderRadius.circular(12),
+                                            boxShadow: TutorSetuTheme.softShadow,
+                                          ),
+                                          child: Text(
+                                            _shortFeePin(t),
+                                            style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800),
+                                          ),
+                                        ),
+                                        Icon(
+                                          Icons.location_on,
+                                          color: isSelected ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue,
+                                          size: 20,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                        if (_loading)
+                          const Positioned(
+                            top: 12,
+                            left: 0,
+                            right: 0,
+                            child: Center(child: CircularProgressIndicator()),
+                          ),
+                        if (!_loading && _mapTutors.isEmpty)
+                          Center(
+                            child: Card(
+                              margin: const EdgeInsets.all(24),
+                              child: Padding(
+                                padding: const EdgeInsets.all(20),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.person_search, size: 42, color: TutorSetuTheme.navyBlue),
+                                    const SizedBox(height: 8),
+                                    const Text('No tutors matched your filters', style: TextStyle(fontWeight: FontWeight.w800)),
+                                    const SizedBox(height: 6),
+                                    TextButton(
+                                      onPressed: () {
+                                        setState(() {
+                                          _selectedCity = 'All Cities';
+                                          _selectedMode = 'All';
+                                          _selectedSubject = 'All';
+                                        });
+                                        _loadNearbyTutors();
+                                      },
+                                      child: const Text('Reset Filters'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_selectedTutor != null)
+                          Positioned(
+                            left: 12,
+                            right: 12,
+                            bottom: 12,
+                            child: _buildTutorCard(_selectedTutor!, isFloating: true),
+                          ),
+                      ],
+                    )
+                  : _loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : _mapTutors.isEmpty
+                          ? const Center(child: Text('No verified tutors found for the selected filters.'))
+                          : ListView.builder(
+                              padding: const EdgeInsets.all(14),
+                              itemCount: _mapTutors.length,
+                              itemBuilder: (_, i) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: _buildTutorCard(_mapTutors[i]),
+                              ),
+                            ),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildTutorCard(Map<String, dynamic> t, {bool isFloating = false}) {
+    final tid = ((t['teacherId'] ?? t['id'] ?? 2) as num).toInt();
+    final photo = (t['photoUrl'] ?? t['profilePhotoUrl'])?.toString();
+    final exp = ((t['experienceYears'] ?? 0) as num).toStringAsFixed(0);
+    final rating = (t['ratingAvg'] ?? 4.8).toString();
+    final loc = (t['locality'] ?? t['city'] ?? _selectedCity).toString();
+    final mode = (t['teachingMode'] ?? 'Both').toString();
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: TutorSetuTheme.navyBlue.withValues(alpha: 0.1)),
+        boxShadow: isFloating
+            ? [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 18, offset: const Offset(0, 6))]
+            : TutorSetuTheme.softShadow,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              TutorAvatar(name: (t['fullName'] ?? 'Tutor').toString(), photoUrl: photo, radius: 26),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            (t['fullName'] ?? 'Tutor').toString(),
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const VerifiedTrustBadge(label: 'Verified'),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      (t['subjectsCsv'] ?? 'All Subjects').toString(),
+                      style: const TextStyle(fontSize: 12.5, color: TutorSetuTheme.textMuted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '📍 Approx. $loc • $exp yrs exp • ★ $rating • $mode',
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Tuition Fee', style: TextStyle(fontSize: 10.5, color: TutorSetuTheme.textMuted)),
+                  Text(
+                    _feeLabel(t),
+                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w900, color: TutorSetuTheme.navyBlue),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              OutlinedButton(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TutorDetailScreen(teacherId: tid))),
+                child: const Text('View Profile'),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.calendar_today_rounded, size: 15),
+                label: const Text('Book Free Demo'),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TutorDetailScreen(teacherId: tid))),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

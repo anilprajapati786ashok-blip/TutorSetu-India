@@ -7,6 +7,7 @@ import '../widgets/safe_youtube_player.dart';
 import 'mock_test_quiz_screen.dart';
 import 'tutor_detail_screen.dart';
 import 'splash_login_screen.dart';
+import 'lecture_player_screen.dart';
 
 class StudentProfileScreen extends StatefulWidget {
   const StudentProfileScreen({super.key});
@@ -446,7 +447,16 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
                       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Video URL unavailable.')));
                       return;
                     }
-                    showEmbeddedYoutubeDialog(context, videoUrlOrId: resolvedUrl, title: title);
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => LecturePlayerScreen(
+                          title: title,
+                          videoUrlOrId: resolvedUrl,
+                          teacherName: (d['teacherName'] ?? 'TutorSetu Faculty').toString(),
+                        ),
+                      ),
+                    );
                   } else if (cat == 'TestSeries') {
                     int? tid = (d['itemId'] as num?)?.toInt();
                     if (tid == null) {

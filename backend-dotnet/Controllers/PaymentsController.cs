@@ -145,17 +145,15 @@ public class PaymentsController : ControllerBase
             .ToDictionaryAsync(s => s.SettingKey, s => s.SettingValue);
 
         var qrUrl = settings.GetValueOrDefault("admin_payment_qr_url") ?? "";
-        var upiId = settings.GetValueOrDefault("admin_payment_upi_id");
-        if (string.IsNullOrWhiteSpace(upiId)) upiId = "punee98395@barodampay";
-        var phone = settings.GetValueOrDefault("admin_payment_phone");
-        if (string.IsNullOrWhiteSpace(phone)) phone = "9005719111";
+        var upiId = settings.GetValueOrDefault("admin_payment_upi_id") ?? "";
+        var phone = settings.GetValueOrDefault("admin_payment_phone") ?? "";
         var message = settings.GetValueOrDefault("admin_payment_message");
         if (string.IsNullOrWhiteSpace(message))
-            message = "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.";
+            message = "Payment karne ke baad apna UTR aur screenshot submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.";
 
         return Ok(new
         {
-            merchantName = "MR PUNEET OJHA",
+            merchantName = "TutorSetu India",
             paymentQrUrl = qrUrl,
             paymentUpiId = upiId,
             paymentPhone = phone,
@@ -174,13 +172,11 @@ public class PaymentsController : ControllerBase
         return Ok(new
         {
             teacherId,
-            merchantName = string.IsNullOrWhiteSpace(user.FullName) ? "MR PUNEET OJHA" : user.FullName,
+            merchantName = string.IsNullOrWhiteSpace(user.FullName) ? "TutorSetu Educator" : user.FullName,
             paymentQrUrl = tp.PaymentQrUrl ?? "",
-            paymentUpiId = string.IsNullOrWhiteSpace(tp.PaymentUpiId) ? "punee98395@barodampay" : tp.PaymentUpiId,
-            paymentPhone = string.IsNullOrWhiteSpace(tp.PaymentPhone) ? "9005719111" : tp.PaymentPhone,
-            paymentApprovalMessage = string.IsNullOrWhiteSpace(tp.PaymentApprovalMessage)
-                ? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega."
-                : tp.PaymentApprovalMessage
+            paymentUpiId = tp.PaymentUpiId ?? "",
+            paymentPhone = tp.PaymentPhone ?? "",
+            paymentApprovalMessage = tp.PaymentApprovalMessage ?? ""
         });
     }
 

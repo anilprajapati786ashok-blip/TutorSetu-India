@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:gal/gal.dart';
 import 'package:image_picker/image_picker.dart';
@@ -56,6 +57,12 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
   final _teacherNameCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _taglineCtrl = TextEditingController(text: 'Learn Smart • Score High');
+
+  // 3-Step Studio & Exam Options
+  int _studioStep = 0; // 0 = Templates, 1 = Source & Options, 2 = Live Editor
+  String _examTag = 'Board 10/12';
+  String _questionTypeMix = 'MCQ';
+  String _difficultyMix = 'Balanced';
 
   // Active Document State
   int? _activeDocId;
@@ -213,78 +220,126 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
     });
   }
 
-  void _showRequestUpgradeDialog() {
+  void _showRequestUpgradeDialog() async {
     String plan = 'Starter';
     int quota = 25;
+    double planPrice = 199;
     final utrCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     bool submitting = false;
+    final adminPay = await TeacherApiService.getAdminPaymentInfo();
+    final adminUpi = (adminPay['paymentUpiId'] ?? '').toString().trim();
+    final adminPhone = (adminPay['paymentPhone'] ?? '').toString().trim();
+    final adminMsg = (adminPay['paymentApprovalMessage'] ?? '').toString().trim();
+    if (!mounted) return;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Request AI Studio Plan', style: TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'Submit a plan/quota request to Admin. Once approved, your AI Studio credits activate immediately.',
-                  style: TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.textMuted),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: plan,
-                  decoration: const InputDecoration(labelText: 'Plan Tier'),
-                  items: const [
-                    DropdownMenuItem(value: 'Free Trial', child: Text('Free Trial (5 Credits)')),
-                    DropdownMenuItem(value: 'Starter', child: Text('Starter (25 Credits)')),
-                    DropdownMenuItem(value: 'Pro', child: Text('Pro (75 Credits)')),
-                    DropdownMenuItem(value: 'Institute', child: Text('Institute (200 Credits)')),
+        builder: (ctx, setDlg) {
+          final upiUri = adminUpi.isNotEmpty
+              ? 'upi://pay?pa=$adminUpi&pn=TutorSetu%20India&am=${planPrice.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent("AI Studio $plan Plan")}'
+              : '';
+          final qrImg = upiUri.isNotEmpty
+              ? 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${Uri.encodeComponent(upiUri)}'
+              : '';
+          return AlertDialog(
+            title: const Text('Unlock / Upgrade AI Studio', style: TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Pay Central Admin via UPI/QR and enter your UTR below. Admin activates your credits & expiry immediately after verification.',
+                    style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: plan,
+                    decoration: const InputDecoration(labelText: 'Select AI Studio Plan'),
+                    items: const [
+                      DropdownMenuItem(value: 'Free Trial', child: Text('Free Trial (5 Credits • ₹0)')),
+                      DropdownMenuItem(value: 'Starter', child: Text('Starter (25 Credits • ₹199)')),
+                      DropdownMenuItem(value: 'Pro', child: Text('Pro (75 Credits • ₹499)')),
+                      DropdownMenuItem(value: 'Institute', child: Text('Institute (200 Credits • ₹999)')),
+                    ],
+                    onChanged: (v) => setDlg(() {
+                      plan = v ?? 'Starter';
+                      quota = plan == 'Free Trial' ? 5 : (plan == 'Starter' ? 25 : (plan == 'Pro' ? 75 : 200));
+                      planPrice = plan == 'Free Trial' ? 0 : (plan == 'Starter' ? 199 : (plan == 'Pro' ? 499 : 999));
+                    }),
+                  ),
+                  if (planPrice > 0 && qrImg.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.2)),
+                      ),
+                      child: Column(
+                        children: [
+                          Text('Pay ₹${planPrice.toStringAsFixed(0)} to TutorSetu Admin', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: TutorSetuTeacherTheme.navyBlue)),
+                          const SizedBox(height: 6),
+                          Image.network(qrImg, width: 140, height: 140, errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2, size: 90)),
+                          const SizedBox(height: 6),
+                          InkWell(
+                            onTap: () {
+                              Clipboard.setData(ClipboardData(text: adminUpi));
+                              ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('Copied UPI ID: $adminUpi')));
+                            },
+                            child: Chip(
+                              avatar: const Icon(Icons.copy, size: 14),
+                              label: Text(adminUpi, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                          if (adminPhone.isNotEmpty)
+                            Text('Admin Support: $adminPhone', style: const TextStyle(fontSize: 11, color: TutorSetuTeacherTheme.textMuted)),
+                          if (adminMsg.isNotEmpty)
+                            Text(adminMsg, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10.5, color: TutorSetuTeacherTheme.textMuted)),
+                        ],
+                      ),
+                    ),
                   ],
-                  onChanged: (v) => setDlg(() {
-                    plan = v ?? 'Starter';
-                    quota = plan == 'Free Trial' ? 5 : (plan == 'Starter' ? 25 : (plan == 'Pro' ? 75 : 200));
-                  }),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: utrCtrl,
-                  decoration: const InputDecoration(labelText: 'Payment UTR / Ref (Optional)'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: noteCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Note for Admin (Optional)'),
-                ),
-              ],
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: utrCtrl,
+                    decoration: const InputDecoration(labelText: 'Payment UTR / Transaction Ref'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Note for Admin (Optional)'),
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(onPressed: submitting ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
-            ElevatedButton(
-              onPressed: submitting
-                  ? null
-                  : () async {
-                      setDlg(() => submitting = true);
-                      final res = await TeacherApiService.requestAiStudioAccess({
-                        'requestedPlan': plan,
-                        'requestedQuota': quota,
-                        'paymentUtr': utrCtrl.text.trim(),
-                        'amountPaid': 0,
-                        'note': noteCtrl.text.trim(),
-                      });
-                      if (!ctx.mounted) return;
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Request sent!').toString())));
-                      _loadInitial();
-                    },
-              child: Text(submitting ? 'Sending...' : 'Submit Request'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(onPressed: submitting ? null : () => Navigator.pop(ctx), child: const Text('Cancel')),
+              ElevatedButton(
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        setDlg(() => submitting = true);
+                        final res = await TeacherApiService.requestAiStudioAccess({
+                          'requestedPlan': plan,
+                          'requestedQuota': quota,
+                          'paymentUtr': utrCtrl.text.trim(),
+                          'amountPaid': planPrice,
+                          'note': noteCtrl.text.trim(),
+                        });
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Request sent!').toString())));
+                        _loadInitial();
+                      },
+                child: Text(submitting ? 'Sending...' : 'Submit Request'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -302,12 +357,14 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
     }
 
     setState(() => _generating = true);
+    final enrichedPrompt =
+        '${_promptCtrl.text.trim()} | Exam Target: $_examTag | Question Type: $_questionTypeMix | Difficulty: $_difficultyMix';
     final res = await TeacherApiService.generateAiStudioContent(
       docType: _docType,
       languageMode: _languageMode,
       themePreset: _themePreset,
       sourceType: _sourceType,
-      prompt: _promptCtrl.text.trim(),
+      prompt: enrichedPrompt,
       rawText: _rawTextCtrl.text.trim(),
       subject: _subjectCtrl.text.trim(),
       classGrade: _classCtrl.text.trim(),
@@ -327,8 +384,48 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
     final doc = res['document'] as Map<String, dynamic>?;
     if (doc != null) {
       _loadDocumentIntoEditor(doc);
+      setState(() => _studioStep = 2);
       _loadInitial();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: TutorSetuTeacherTheme.successGreen, content: Text('Generated & saved to Studio!')));
+    }
+  }
+
+  Future<void> _regenerateSingleQuestion(int index) async {
+    if (_access['isEnabled'] != true || ((_access['remainingQuota'] ?? 0) as num) <= 0) {
+      _showRequestUpgradeDialog();
+      return;
+    }
+    setState(() => _generating = true);
+    final res = await TeacherApiService.generateAiStudioContent(
+      docType: _docType,
+      languageMode: _languageMode,
+      themePreset: _themePreset,
+      sourceType: 'prompt',
+      prompt: 'Generate 1 fresh $_questionTypeMix question ($_difficultyMix, $_examTag) on ${_subjectCtrl.text} (${_classCtrl.text}): ${_promptCtrl.text.trim()}',
+      rawText: '',
+      subject: _subjectCtrl.text.trim(),
+      classGrade: _classCtrl.text.trim(),
+      itemCount: 1,
+      includeDiagrams: _includeDiagrams,
+      config: _buildConfigMap(),
+      files: const [],
+    );
+    if (!mounted) return;
+    setState(() => _generating = false);
+    final doc = res['document'] as Map<String, dynamic>?;
+    final rawJson = doc?['contentJson']?.toString();
+    if (rawJson != null) {
+      try {
+        final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
+        final newQs = (decoded['questions'] as List?) ?? [];
+        final curQs = (_activeContent?['questions'] as List?) ?? [];
+        if (newQs.isNotEmpty && index < curQs.length) {
+          setState(() {
+            curQs[index] = newQs.first;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Question regenerated!')));
+        }
+      } catch (_) {}
     }
   }
 
@@ -353,6 +450,7 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
       _applyConfigMap(parsedConfig);
       _activeContent = parsedContent;
       _currentSlideIndex = 0;
+      _studioStep = 2;
     });
   }
 
@@ -807,7 +905,93 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
         ),
         const SizedBox(height: 12),
 
-        // Source Input Card
+        // 3-Step Studio Stepper Bar
+        SegmentedButton<int>(
+          segments: const [
+            ButtonSegment<int>(value: 0, icon: Icon(Icons.dashboard_customize_outlined, size: 16), label: Text('1. Templates')),
+            ButtonSegment<int>(value: 1, icon: Icon(Icons.auto_awesome, size: 16), label: Text('2. Source')),
+            ButtonSegment<int>(value: 2, icon: Icon(Icons.edit_note, size: 16), label: Text('3. Editor')),
+          ],
+          selected: {_studioStep},
+          onSelectionChanged: (s) => setState(() => _studioStep = s.first),
+        ),
+        const SizedBox(height: 12),
+
+        if (_studioStep == 0) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Choose Studio Template Preset', style: TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final tpl in const [
+                        ('mcq_slide', 'manthan_classic', '16:9', 'Manthan 16:9 Bilingual MCQ', Icons.slideshow),
+                        ('exam_paper_2col', 'pw_navy', 'A4', 'PW/Allen A4 2-Col Test Paper', Icons.newspaper),
+                        ('chapter_notes', 'minimal_print', 'A4', 'Chapter Notes Booklet + TOC', Icons.menu_book),
+                        ('formula_sheet', 'obsidian_dark', '16:9', 'Formula / One-Liner Card', Icons.functions),
+                        ('answer_key', 'warm_book', 'A4', 'Answer Key + Solutions', Icons.fact_check_outlined),
+                      ])
+                        ChoiceChip(
+                          avatar: Icon(tpl.$5, size: 16),
+                          label: Text(tpl.$4, style: const TextStyle(fontSize: 12)),
+                          selected: _docType == tpl.$1,
+                          onSelected: (_) => setState(() {
+                            _docType = tpl.$1;
+                            _themePreset = tpl.$2;
+                            _aspectRatio = tpl.$3;
+                          }),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Exam Target & Difficulty Mix', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: ['Board 10/12', 'UP TGT/PGT', 'NEET', 'JEE', 'SSC CGL']
+                        .map((e) => ChoiceChip(label: Text(e, style: const TextStyle(fontSize: 11.5)), selected: _examTag == e, onSelected: (_) => setState(() => _examTag = e)))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: ['MCQ', 'Assertion-Reason', 'Numerical', 'True/False']
+                        .map((q) => ChoiceChip(label: Text(q, style: const TextStyle(fontSize: 11.5)), selected: _questionTypeMix == q, onSelected: (_) => setState(() => _questionTypeMix = q)))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: ['Balanced', 'Easy', 'Medium', 'Hard']
+                        .map((d) => ChoiceChip(label: Text(d, style: const TextStyle(fontSize: 11.5)), selected: _difficultyMix == d, onSelected: (_) => setState(() => _difficultyMix = d)))
+                        .toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: () => setState(() => _studioStep = 1),
+                      icon: const Icon(Icons.arrow_forward),
+                      label: const Text('Next: Add Source & Generate'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+
+        // Source Input Card (Step 2)
+        if (_studioStep == 1) ...[
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -1058,10 +1242,18 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
               : const Icon(Icons.auto_awesome),
           label: Text(_generating ? 'Generating with Gemini AI...' : 'Generate Now (1 Credit)', style: const TextStyle(fontWeight: FontWeight.w800)),
         ),
+        ],
 
-        if (_activeContent != null) ...[
-          const SizedBox(height: 18),
+        if (_studioStep == 2 && _activeContent != null) ...[
+          const SizedBox(height: 6),
           _buildPreviewAndEditorSection(),
+        ] else if (_studioStep == 2 && _activeContent == null) ...[
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(20),
+              child: Center(child: Text('No active document yet. Choose a template & generate in Steps 1–2!')),
+            ),
+          ),
         ],
       ],
     );
@@ -1090,8 +1282,10 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
               spacing: 6,
               children: [
                 OutlinedButton.icon(onPressed: _swapLanguageOrder, icon: const Icon(Icons.swap_vert, size: 16), label: const Text('Swap Lang', style: TextStyle(fontSize: 12))),
-                if (!isNotes)
+                if (!isNotes) ...[
                   OutlinedButton.icon(onPressed: () => _showEditQuestionModal(_currentSlideIndex), icon: const Icon(Icons.edit, size: 16), label: const Text('Edit', style: TextStyle(fontSize: 12))),
+                  OutlinedButton.icon(onPressed: _generating ? null : () => _regenerateSingleQuestion(_currentSlideIndex), icon: const Icon(Icons.refresh, size: 16), label: const Text('Regen 1 Q', style: TextStyle(fontSize: 12))),
+                ],
                 OutlinedButton.icon(onPressed: _saveEdits, icon: const Icon(Icons.save_outlined, size: 16), label: const Text('Save', style: TextStyle(fontSize: 12))),
               ],
             ),

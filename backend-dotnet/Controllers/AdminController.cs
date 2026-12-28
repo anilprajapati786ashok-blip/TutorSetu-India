@@ -871,8 +871,8 @@ public class AdminController : ControllerBase
         var pairs = new Dictionary<string, string>
         {
             ["admin_payment_qr_url"] = dto.PaymentQrUrl?.Trim() ?? "",
-            ["admin_payment_upi_id"] = string.IsNullOrWhiteSpace(dto.PaymentUpiId) ? "punee98395@barodampay" : dto.PaymentUpiId.Trim(),
-            ["admin_payment_phone"] = string.IsNullOrWhiteSpace(dto.PaymentPhone) ? "9005719111" : dto.PaymentPhone.Trim(),
+            ["admin_payment_upi_id"] = dto.PaymentUpiId?.Trim() ?? "",
+            ["admin_payment_phone"] = dto.PaymentPhone?.Trim() ?? "",
             ["admin_payment_message"] = string.IsNullOrWhiteSpace(dto.PaymentApprovalMessage)
                 ? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega."
                 : dto.PaymentApprovalMessage.Trim()

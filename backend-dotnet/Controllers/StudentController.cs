@@ -76,7 +76,7 @@ public class StudentController : ControllerBase
                 teacherName = u.FullName,
                 u.City,
                 u.Locality,
-                tp.ProfilePhotoUrl,
+                profilePhotoUrl = tp.ProfilePhotoUrl ?? u.ProfilePhotoUrl,
                 tp.Qualification,
                 tp.ExperienceYears,
                 tp.SubjectsCsv,
@@ -215,7 +215,8 @@ public class StudentController : ControllerBase
             offlineBatchAddress = profile?.OfflineBatchAddress ?? $"{user.Locality}, {user.City}",
             isStarred,
             freeChatMessageLimit = profile?.FreeChatMessageLimit ?? 5,
-            profilePhotoUrl = profile?.ProfilePhotoUrl,
+            profilePhotoUrl = profile?.ProfilePhotoUrl ?? user.ProfilePhotoUrl,
+            photoUrl = profile?.ProfilePhotoUrl ?? user.ProfilePhotoUrl,
             qualification = profile?.Qualification ?? "Graduate",
             experienceYears = profile?.ExperienceYears ?? 0,
             subjects = profile?.SubjectsCsv ?? "",
@@ -228,8 +229,8 @@ public class StudentController : ControllerBase
             bio = profile?.Bio ?? "",
             demoAvailable = profile?.DemoAvailable ?? true,
             paymentQrUrl = profile?.PaymentQrUrl ?? "",
-            paymentUpiId = string.IsNullOrWhiteSpace(profile?.PaymentUpiId) ? "punee98395@barodampay" : profile!.PaymentUpiId,
-            paymentPhone = string.IsNullOrWhiteSpace(profile?.PaymentPhone) ? "9005719111" : profile!.PaymentPhone,
+            paymentUpiId = profile?.PaymentUpiId ?? "",
+            paymentPhone = profile?.PaymentPhone ?? "",
             paymentApprovalMessage = string.IsNullOrWhiteSpace(profile?.PaymentApprovalMessage)
                 ? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega."
                 : profile!.PaymentApprovalMessage,
@@ -384,7 +385,9 @@ public class StudentController : ControllerBase
         if (!string.IsNullOrWhiteSpace(category)) query = query.Where(t => t.ExamCategory.Contains(category));
 
         var list = await query.OrderByDescending(t => t.CreatedAt).ToListAsync();
-        return Ok(list);
+        var sid = CurrentUserId.ToString();
+        var visible = list.Where(t => !t.IsPrivateHomeTuition || t.TeacherId == CurrentUserId || (!string.IsNullOrWhiteSpace(t.AssignedStudentIdsCsv) && t.AssignedStudentIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(sid))).ToList();
+        return Ok(visible);
     }
 
     [HttpGet("mock-tests/{id}")]
@@ -521,7 +524,9 @@ public class StudentController : ControllerBase
         }
 
         var list = await query.OrderByDescending(m => m.CreatedAt).ToListAsync();
-        return Ok(list);
+        var sid = CurrentUserId.ToString();
+        var visible = list.Where(m => !m.IsPrivateHomeTuition || m.TeacherId == CurrentUserId || (!string.IsNullOrWhiteSpace(m.AssignedStudentIdsCsv) && m.AssignedStudentIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(sid))).ToList();
+        return Ok(visible);
     }
 
     [HttpPost("study-materials/{id}/unlock")]
@@ -1146,7 +1151,7 @@ public class StudentController : ControllerBase
                 fullName = u.FullName,
                 u.City,
                 u.Locality,
-                tp.ProfilePhotoUrl,
+                profilePhotoUrl = tp.ProfilePhotoUrl ?? u.ProfilePhotoUrl,
                 tp.Qualification,
                 tp.SubjectsCsv,
                 tp.MonthlyFee,
@@ -1254,7 +1259,7 @@ public class StudentController : ControllerBase
                                 teacherId = u.Id,
                                 fullName = u.FullName,
                                 u.City,
-                                tp.ProfilePhotoUrl,
+                                profilePhotoUrl = tp.ProfilePhotoUrl ?? u.ProfilePhotoUrl,
                                 tp.SubjectsCsv,
                                 tp.FreeChatMessageLimit,
                                 isSubscribed = allowedIds.Contains(u.Id)

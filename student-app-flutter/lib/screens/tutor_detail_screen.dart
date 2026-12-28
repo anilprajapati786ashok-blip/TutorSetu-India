@@ -9,6 +9,7 @@ import '../widgets/upi_payment_sheet.dart';
 import 'doubt_chat_screen.dart';
 import 'digital_classroom_screen.dart';
 import 'mock_test_quiz_screen.dart';
+import 'lecture_player_screen.dart';
 
 class TutorDetailScreen extends StatefulWidget {
   final int teacherId;
@@ -547,10 +548,21 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
                                 ? () => _buyItem('Batch', bid, (b['title'] ?? 'Batch').toString(), fee)
                                 : () {
                                     if (isVideo) {
-                                      showEmbeddedYoutubeDialog(
+                                      Navigator.push(
                                         context,
-                                        videoUrlOrId: (item['youtubeUrl'] ?? '').toString(),
-                                        title: itemTitle.isEmpty ? 'Playlist Video' : itemTitle,
+                                        MaterialPageRoute(
+                                          builder: (_) => LecturePlayerScreen(
+                                            title: itemTitle.isEmpty ? 'Playlist Video' : itemTitle,
+                                            videoUrlOrId: (item['youtubeUrl'] ?? '').toString(),
+                                            teacherName: (_tutor['fullName'] ?? 'Verified Tutor').toString(),
+                                            teacherPhotoUrl: _tutor['photoUrl']?.toString(),
+                                            teacherId: widget.teacherId,
+                                            batchId: bid,
+                                            notesPdfUrl: (item['notesPdfUrl'] ?? '').toString(),
+                                            playlistItems: items.map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+                                            initialIndex: items.indexOf(item),
+                                          ),
+                                        ),
                                       );
                                     } else if (resourceUrl.isNotEmpty) {
                                       showInAppPdfDialog(context, url: resourceUrl, title: itemTitle.isEmpty ? 'Batch Note' : itemTitle);
@@ -816,10 +828,11 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SafeYoutubePlayerBox(
-                  videoUrlOrId: (s['youtubeUnlistedUrl'] ?? 'dQw4w9WgXcQ').toString(),
-                  title: (s['sessionTitle'] ?? 'Live Class').toString(),
-                ),
+                if ((s['youtubeUnlistedUrl'] ?? '').toString().trim().isNotEmpty)
+                  SafeYoutubePlayerBox(
+                    videoUrlOrId: s['youtubeUnlistedUrl'].toString(),
+                    title: (s['sessionTitle'] ?? 'Live Class').toString(),
+                  ),
                 const SizedBox(height: 10),
                 Text((s['sessionTitle'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: TutorSetuTheme.navyBlue)),
                 const SizedBox(height: 6),

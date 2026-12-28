@@ -41,7 +41,8 @@ public class TeacherController : ControllerBase
             email = user?.Email,
             city = user?.City,
             locality = user?.Locality,
-            profilePhotoUrl = profile?.ProfilePhotoUrl,
+            profilePhotoUrl = profile?.ProfilePhotoUrl ?? user?.ProfilePhotoUrl,
+            photoUrl = profile?.ProfilePhotoUrl ?? user?.ProfilePhotoUrl,
             verificationStatus = profile?.VerificationStatus ?? "Draft",
             isPausedForLeads = profile?.IsPausedForLeads ?? false,
             subscriptionTier = profile?.SubscriptionTier ?? "Free",
@@ -58,9 +59,9 @@ public class TeacherController : ControllerBase
             udharKhataBalance = profile?.UdharKhataBalance ?? 0m,
             udharKhataLimit = profile?.UdharKhataLimit ?? 2000.00m,
             paymentQrUrl = profile?.PaymentQrUrl ?? "",
-            paymentUpiId = profile?.PaymentUpiId ?? "punee98395@barodampay",
-            paymentPhone = profile?.PaymentPhone ?? "9005719111",
-            paymentApprovalMessage = profile?.PaymentApprovalMessage ?? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega.",
+            paymentUpiId = profile?.PaymentUpiId ?? "",
+            paymentPhone = profile?.PaymentPhone ?? "",
+            paymentApprovalMessage = profile?.PaymentApprovalMessage ?? "",
             badges = new
             {
                 mobileVerified = user?.IsMobileVerified ?? false,
@@ -627,10 +628,12 @@ public class TeacherController : ControllerBase
     {
         var profile = await _db.TeacherProfiles.FirstOrDefaultAsync(t => t.UserId == CurrentUserId);
         if (profile == null) return NotFound();
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == CurrentUserId);
 
         profile.ProfilePhotoUrl = dto.ProfilePhotoUrl;
+        if (user != null) user.ProfilePhotoUrl = dto.ProfilePhotoUrl;
         await _db.SaveChangesAsync();
-        return Ok(new { message = "Profile photo updated successfully.", profilePhotoUrl = profile.ProfilePhotoUrl });
+        return Ok(new { message = "Profile photo updated successfully.", profilePhotoUrl = profile.ProfilePhotoUrl, photoUrl = profile.ProfilePhotoUrl });
     }
 
     // 16. Teacher Growth Hub (Webinars, Teaching Tips, Subject Resources, Profile Completeness & Certificate)
@@ -854,7 +857,9 @@ public class TeacherController : ControllerBase
             ThumbnailUrl = dto.ThumbnailUrl,
             Price = dto.IsFree ? 0m : dto.Price,
             IsFreeTier = dto.IsFree,
-            SyllabusSummary = dto.SyllabusSummary
+            SyllabusSummary = dto.SyllabusSummary,
+            IsPrivateHomeTuition = dto.IsPrivateHomeTuition,
+            AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv
         };
         _db.StudyMaterials.Add(mat);
         await _db.SaveChangesAsync();
@@ -912,6 +917,8 @@ public class TeacherController : ControllerBase
             Price = dto.IsFree ? 0m : dto.Price,
             IsFree = dto.IsFree,
             SyllabusSummary = dto.SyllabusSummary,
+            IsPrivateHomeTuition = dto.IsPrivateHomeTuition,
+            AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv,
             IsActive = true
         };
         _db.WeeklyMockTests.Add(test);
@@ -980,11 +987,9 @@ public class TeacherController : ControllerBase
         if (tp == null) return NotFound(new { message = "Teacher profile not found." });
 
         tp.PaymentQrUrl = dto.PaymentQrUrl?.Trim();
-        tp.PaymentUpiId = string.IsNullOrWhiteSpace(dto.PaymentUpiId) ? "punee98395@barodampay" : dto.PaymentUpiId.Trim();
-        tp.PaymentPhone = string.IsNullOrWhiteSpace(dto.PaymentPhone) ? "9005719111" : dto.PaymentPhone.Trim();
-        tp.PaymentApprovalMessage = string.IsNullOrWhiteSpace(dto.PaymentApprovalMessage)
-            ? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega."
-            : dto.PaymentApprovalMessage.Trim();
+        tp.PaymentUpiId = dto.PaymentUpiId?.Trim() ?? "";
+        tp.PaymentPhone = dto.PaymentPhone?.Trim() ?? "";
+        tp.PaymentApprovalMessage = dto.PaymentApprovalMessage?.Trim() ?? "";
 
         await _db.SaveChangesAsync();
         return Ok(new

@@ -30,6 +30,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
   String? _sessionThumbName;
 
   List<dynamic> _myBatches = [];
+  List<dynamic> _homeStudents = [];
   int _selectedBatchId = 1;
   String _verificationStatus = 'Draft';
 
@@ -91,12 +92,16 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     final results = await Future.wait([
       TeacherApiService.getMyBatches(),
       TeacherApiService.getDashboard(),
+      TeacherApiService.getCalendar(),
     ]);
     final list = results[0] as List<dynamic>;
     final dash = results[1] as Map<String, dynamic>;
+    final cal = results[2] as Map<String, dynamic>;
+    final conns = (cal['connections'] as List<dynamic>? ?? []);
     if (mounted) {
       setState(() {
         _myBatches = list;
+        _homeStudents = conns;
         _verificationStatus = (dash['verificationStatus'] ?? 'Draft').toString();
         if (_myBatches.isNotEmpty) {
           _selectedBatchId = ((_myBatches.first['id'] ?? 1) as num).toInt();
@@ -139,6 +144,8 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     final bSchedCtrl = TextEditingController(text: 'Mon-Wed-Fri 6:30 PM IST');
     String catName = 'Class 1-12';
     bool isFreeBatch = false;
+    bool isPrivateHomeTuition = false;
+    final Set<int> selectedStudentIds = {};
     String? thumbUrl;
     String? thumbName;
 
@@ -190,6 +197,46 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                     if (v) bFeeCtrl.text = '0';
                   }),
                 ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Private Home Tuition Batch', style: TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Only visible to assigned Home Tuition students', style: TextStyle(fontSize: 11.5)),
+                  value: isPrivateHomeTuition,
+                  activeThumbColor: TutorSetuTeacherTheme.saffronOrange,
+                  onChanged: (v) => setModalState(() => isPrivateHomeTuition = v),
+                ),
+                if (isPrivateHomeTuition) ...[
+                  if (_homeStudents.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'No accepted Home Tuition students yet. You can still create this private batch and assign students later.',
+                        style: TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted),
+                      ),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: _homeStudents.map((c) {
+                        final sid = ((c['studentId'] ?? c['studentUserId'] ?? c['id'] ?? 0) as num).toInt();
+                        final sname = (c['studentName'] ?? 'Student #$sid').toString();
+                        final sel = selectedStudentIds.contains(sid);
+                        return FilterChip(
+                          label: Text(sname, style: const TextStyle(fontSize: 11.5)),
+                          selected: sel,
+                          onSelected: (on) => setModalState(() {
+                            if (on) {
+                              selectedStudentIds.add(sid);
+                            } else {
+                              selectedStudentIds.remove(sid);
+                            }
+                          }),
+                        );
+                      }).toList(),
+                    ),
+                  const SizedBox(height: 8),
+                ],
                 Row(
                   children: [
                     if (!isFreeBatch) ...[
@@ -238,6 +285,10 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                       'thumbnailUrl': thumbUrl,
                       'categoryName': catName,
                       'subCategoryName': bClassCtrl.text.trim(),
+                      'isPrivateHomeTuition': isPrivateHomeTuition,
+                      'assignedStudentIdsCsv': isPrivateHomeTuition && selectedStudentIds.isNotEmpty
+                          ? selectedStudentIds.join(',')
+                          : null,
                     });
                     _loadBatches();
                     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Course Batch created!')));
@@ -479,85 +530,126 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
               final folders = (b['folders'] as List<dynamic>? ?? []);
               final sessions = (b['sessions'] as List<dynamic>? ?? []);
               final isFree = ((b['monthlyFee'] ?? 0) as num) <= 0;
+              final isPrivateHome = b['isPrivateHomeTuition'] == true;
+              final thumbUrl = TeacherApiService.resolveFileUrl(b['thumbnailUrl']?.toString());
+              final totalLectures = folders.fold<int>(0, (sum, f) => sum + ((f['items'] as List?)?.length ?? 0));
               return Card(
+                clipBehavior: Clip.antiAlias,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(16),
                   side: BorderSide(color: isSelected ? TutorSetuTeacherTheme.saffronOrange : Colors.transparent, width: 2),
                 ),
-                margin: const EdgeInsets.only(bottom: 12),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Material(
-                        color: Colors.transparent,
-                        child: ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          onTap: () => setState(() => _selectedBatchId = bid),
-                          leading: _thumbBox(b['thumbnailUrl']?.toString()),
-                          title: Text((b['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5)),
-                          subtitle: Padding(
-                            padding: const EdgeInsets.only(top: 4),
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: (isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange).withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    isFree ? 'FREE' : '₹${b['monthlyFee']}/mo',
-                                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange),
-                                  ),
+                margin: const EdgeInsets.only(bottom: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Full-width Banner / Branded Gradient Thumbnail
+                    InkWell(
+                      onTap: () => setState(() => _selectedBatchId = bid),
+                      child: SizedBox(
+                        height: 126,
+                        width: double.infinity,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (thumbUrl.isNotEmpty)
+                              Image.network(thumbUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _batchBannerFallback(b))
+                            else
+                              _batchBannerFallback(b),
+                            Positioned(
+                              top: 10,
+                              left: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: isPrivateHome
+                                      ? Colors.deepPurple
+                                      : (isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
-                                Text('Enrolled: ${b['enrolledCount'] ?? 0} • ${b['subject'] ?? ''}', style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
-                              ],
+                                child: Text(
+                                  isPrivateHome ? 'HOME TUITION ONLINE' : (isFree ? 'FREE BATCH' : '₹${b['monthlyFee']}/mo'),
+                                  style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800),
+                                ),
+                              ),
                             ),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
-                                color: isSelected ? TutorSetuTeacherTheme.saffronOrange : TutorSetuTeacherTheme.textMuted,
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 16,
+                                    backgroundColor: Colors.black54,
+                                    child: Icon(
+                                      isSelected ? Icons.check_circle : Icons.radio_button_unchecked,
+                                      color: isSelected ? TutorSetuTeacherTheme.saffronOrange : Colors.white,
+                                      size: 18,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  CircleAvatar(
+                                    radius: 16,
+                                    backgroundColor: Colors.black54,
+                                    child: IconButton(
+                                      padding: EdgeInsets.zero,
+                                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 18),
+                                      tooltip: 'Delete Batch',
+                                      onPressed: () async {
+                                        if (!await _confirmDelete((b['title'] ?? 'Batch').toString())) return;
+                                        final ok = await TeacherApiService.deleteBatch(bid);
+                                        if (ok) _loadBatches();
+                                      },
+                                    ),
+                                  ),
+                                ],
                               ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                                tooltip: 'Delete Batch',
-                                onPressed: () async {
-                                  if (!await _confirmDelete((b['title'] ?? 'Batch').toString())) return;
-                                  final ok = await TeacherApiService.deleteBatch(bid);
-                                  if (ok) _loadBatches();
-                                },
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
-                      const Divider(),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Subject Folders (${folders.length})', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.navyBlue)),
+                          Text((b['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5, color: TutorSetuTeacherTheme.navyBlue)),
+                          const SizedBox(height: 6),
                           Wrap(
-                            spacing: 4,
+                            spacing: 6,
+                            runSpacing: 4,
                             children: [
-                              TextButton.icon(
-                                onPressed: () async {
-                                  final res = await TeacherApiService.requestPremiumListing('batch', bid);
-                                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Requested!').toString())));
-                                },
-                                icon: const Icon(Icons.workspace_premium, size: 15, color: TutorSetuTeacherTheme.saffronOrange),
-                                label: const Text('Go Premium', style: TextStyle(fontSize: 11.5)),
-                              ),
-                              TextButton.icon(onPressed: () => _showAddFolderDialog(bid), icon: const Icon(Icons.create_new_folder_outlined, size: 16), label: const Text('Add Folder')),
+                              _chipPill((b['subject'] ?? 'Subject').toString(), TutorSetuTeacherTheme.navyBlue),
+                              _chipPill((b['classGrade'] ?? 'All Classes').toString(), TutorSetuTeacherTheme.saffronOrange),
+                              _chipPill('${b['enrolledCount'] ?? 0} Students', TutorSetuTeacherTheme.successGreen),
+                              _chipPill('${folders.length} Folders • $totalLectures Lectures', Colors.blueGrey),
                             ],
                           ),
-                        ],
+                          if ((b['scheduleText'] ?? '').toString().isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text('🕒 ${b['scheduleText']}', style: const TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted)),
+                          ],
+                          const Divider(height: 18),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('Folders (${folders.length})', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.navyBlue)),
+                              Wrap(
+                                spacing: 4,
+                                children: [
+                                  TextButton.icon(
+                                    onPressed: () async {
+                                      final res = await TeacherApiService.requestPremiumListing('batch', bid);
+                                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Requested!').toString())));
+                                    },
+                                    icon: const Icon(Icons.workspace_premium, size: 15, color: TutorSetuTeacherTheme.saffronOrange),
+                                    label: const Text('Go Premium', style: TextStyle(fontSize: 11.5)),
+                                  ),
+                                  TextButton.icon(onPressed: () => _showAddFolderDialog(bid), icon: const Icon(Icons.create_new_folder_outlined, size: 16), label: const Text('Add Folder')),
+                                ],
+                              ),
+                            ],
                       ),
                       ...folders.map((f) {
                         final fid = ((f['id'] ?? 1) as num).toInt();
@@ -651,7 +743,9 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                     ],
                   ),
                 ),
-              );
+                ],
+              ),
+            );
             }),
             const SizedBox(height: 14),
 
@@ -831,6 +925,54 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _batchBannerFallback(Map<String, dynamic> b) {
+    final title = (b['title'] ?? 'Course Batch').toString();
+    final subject = (b['subject'] ?? 'Subject').toString();
+    final cls = (b['classGrade'] ?? 'All Classes').toString();
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          colors: [TutorSetuTeacherTheme.navyBlue, Color(0xFF1652E6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(16, 36, 16, 12),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.menu_book_rounded, color: Colors.white, size: 26),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                const SizedBox(height: 4),
+                Text('$subject • $cls', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chipPill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
     );
   }
 }
