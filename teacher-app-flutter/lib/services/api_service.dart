@@ -716,16 +716,16 @@ class TeacherApiService {
     return {'batchId': DateTime.now().millisecondsSinceEpoch, 'message': 'Batch created (Demo Mode)'};
   }
 
-  static Future<Map<String, dynamic>> createBatchFolder(int batchId, String folderName, String description) async {
+  static Future<Map<String, dynamic>> createBatchFolder(int batchId, String folderName, String description, {String? thumbnailUrl}) async {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/batcheslive/batches/$batchId/folders'),
         headers: await _headers(),
-        body: jsonEncode({'folderName': folderName, 'description': description}),
+        body: jsonEncode({'folderName': folderName, 'description': description, 'thumbnailUrl': thumbnailUrl}),
       );
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
-    return {'id': DateTime.now().millisecondsSinceEpoch, 'folderName': folderName, 'description': description, 'items': []};
+    return {'id': DateTime.now().millisecondsSinceEpoch, 'folderName': folderName, 'description': description, 'thumbnailUrl': thumbnailUrl, 'items': []};
   }
 
   static Future<Map<String, dynamic>> addPlaylistItem(int folderId, Map<String, dynamic> payload) async {
@@ -987,6 +987,14 @@ class TeacherApiService {
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
     return {'isEnabled': false, 'planName': 'Not Activated', 'totalQuota': 0, 'usedQuota': 0, 'remainingQuota': 0};
+  }
+
+  static Future<List<dynamic>> getAiStudioPlans() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/ai-studio/plans'), headers: await _headers());
+      if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
+    } catch (_) {}
+    return [];
   }
 
   static Future<Map<String, dynamic>> activateAiStudioFreeTrial() async {

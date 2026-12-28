@@ -128,6 +128,7 @@ public class BatchesLiveController : ControllerBase
                 f.Id,
                 f.FolderName,
                 f.Description,
+                f.ThumbnailUrl,
                 items = items.Where(it => it.FolderId == f.Id)
             })
         });
@@ -143,7 +144,8 @@ public class BatchesLiveController : ControllerBase
             BatchId = batchId,
             FolderName = dto.FolderName.Trim(),
             Description = dto.Description,
-            SortOrder = dto.SortOrder
+            SortOrder = dto.SortOrder,
+            ThumbnailUrl = dto.ThumbnailUrl
         };
         _db.BatchSubjectFolders.Add(folder);
         await _db.SaveChangesAsync();
@@ -161,7 +163,8 @@ public class BatchesLiveController : ControllerBase
             YoutubeUrl = dto.YoutubeUrl,
             FileUrl = dto.FileUrl,
             DurationMinutes = dto.DurationMinutes,
-            IsFreePreview = dto.IsFreePreview
+            IsFreePreview = dto.IsFreePreview,
+            ThumbnailUrl = dto.ThumbnailUrl
         };
         _db.BatchPlaylistItems.Add(item);
         await _db.SaveChangesAsync();
@@ -222,6 +225,66 @@ public class BatchesLiveController : ControllerBase
         session.IsLiveNow = isLive;
         await _db.SaveChangesAsync();
         return Ok(new { sessionId, isLiveNow = session.IsLiveNow });
+    }
+
+    [HttpGet("batches/{batchId}/detail")]
+    public async Task<IActionResult> GetBatchDetail(ulong batchId)
+    {
+        var batch = await (
+            from b in _db.CourseBatches.AsNoTracking()
+            join t in _db.Users.AsNoTracking() on b.TeacherId equals t.Id into tJoin
+            from t in tJoin.DefaultIfEmpty()
+            where b.Id == batchId && b.IsActive
+            select new
+            {
+                b.Id,
+                b.Title,
+                b.Subject,
+                b.ClassGrade,
+                b.Description,
+                b.MonthlyFee,
+                b.ScheduleText,
+                b.MaxStudents,
+                b.ThumbnailUrl,
+                b.CategoryName,
+                b.SubCategoryName,
+                b.IsPrivateHomeTuition,
+                teacherId = b.TeacherId,
+                teacherName = t != null ? t.FullName : "TutorSetu Faculty",
+                teacherPhotoUrl = t != null ? t.ProfilePhotoUrl : null,
+                enrolledCount = _db.BatchEnrollments.Count(e => e.BatchId == b.Id)
+            }
+        ).FirstOrDefaultAsync();
+        if (batch == null) return NotFound(new { message = "Batch not found." });
+
+        var hasAuth = ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
+        var isEnrolled = hasAuth && (batch.MonthlyFee <= 0 || batch.teacherId == uid ||
+            await _db.BatchEnrollments.AnyAsync(e => e.BatchId == batchId && e.StudentId == uid));
+
+        var folders = await _db.BatchSubjectFolders.AsNoTracking()
+            .Where(f => f.BatchId == batchId)
+            .OrderBy(f => f.SortOrder)
+            .ToListAsync();
+        var fIds = folders.Select(f => f.Id).ToList();
+        var items = fIds.Count > 0
+            ? await _db.BatchPlaylistItems.AsNoTracking().Where(i => fIds.Contains(i.FolderId)).OrderBy(i => i.Id).ToListAsync()
+            : new List<BatchPlaylistItem>();
+        var sessions = await _db.BatchLiveSessions.AsNoTracking()
+            .Where(s => s.BatchId == batchId)
+            .OrderByDescending(s => s.IsLiveNow)
+            .ThenByDescending(s => s.ScheduledAt)
+            .ToListAsync();
+
+        var folderResult = folders.Select(f => new
+        {
+            f.Id,
+            f.FolderName,
+            f.Description,
+            f.ThumbnailUrl,
+            items = items.Where(i => i.FolderId == f.Id).ToList()
+        });
+
+        return Ok(new { batch, isEnrolled, folders = folderResult, sessions });
     }
 
     [HttpGet("batches/{batchId}/sessions")]

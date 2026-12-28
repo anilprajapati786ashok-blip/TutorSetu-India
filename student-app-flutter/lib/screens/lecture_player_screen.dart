@@ -329,15 +329,23 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
                                   final item = widget.playlistItems[i];
                                   final active = i == _currentIndex;
                                   final t = (item['title'] ?? 'Lecture ${i + 1}').toString();
+                                  final itemVid = (item['youtubeUnlistedUrl'] ?? item['youtubeUrl'] ?? item['videoUrl'] ?? '').toString();
+                                  final itemKey = '${widget.batchId}_${t}_$itemVid';
+                                  final itemDone = _completedKeys.contains(itemKey);
+                                  final dur = (item['durationMinutes'] ?? 45).toString();
                                   return Card(
                                     color: active ? TutorSetuTheme.saffronOrange.withValues(alpha: 0.1) : null,
                                     child: ListTile(
-                                      leading: CircleAvatar(
-                                        backgroundColor: active ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue,
-                                        child: Icon(active ? Icons.equalizer : Icons.play_arrow, color: Colors.white, size: 18),
+                                      leading: TutorSetuThumbBox(
+                                        customThumb: item['thumbnailUrl']?.toString(),
+                                        videoUrl: itemVid,
+                                        width: 82,
+                                        height: 48,
+                                        badgeText: '${dur}m',
                                       ),
                                       title: Text(t, style: TextStyle(fontWeight: active ? FontWeight.w800 : FontWeight.w600, fontSize: 13.5)),
-                                      subtitle: Text('Lecture ${i + 1}', style: const TextStyle(fontSize: 11.5)),
+                                      subtitle: Text(active ? 'Now Playing • Lecture ${i + 1}' : 'Lecture ${i + 1}', style: TextStyle(fontSize: 11.5, color: active ? TutorSetuTheme.saffronOrange : null)),
+                                      trailing: itemDone ? const Icon(Icons.check_circle, color: TutorSetuTheme.successGreen, size: 18) : null,
                                       onTap: () => _selectPlaylistIndex(i),
                                     ),
                                   );

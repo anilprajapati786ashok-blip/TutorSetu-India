@@ -15,6 +15,11 @@ String extractYoutubeVideoId(String urlOrId) {
   return YoutubePlayer.convertUrlToId(trimmed) ?? trimmed;
 }
 
+bool isDirectVideoStream(String url) {
+  final lower = url.trim().toLowerCase().split('?').first;
+  return lower.endsWith('.mp4') || lower.endsWith('.m3u8') || lower.endsWith('.webm') || lower.endsWith('.mov');
+}
+
 Future<void> showEmbeddedYoutubeDialog(
   BuildContext context, {
   required String videoUrlOrId,
@@ -167,13 +172,16 @@ class _SafeYoutubePlayerBoxState extends State<SafeYoutubePlayerBox> {
 
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb || _controller == null) {
+    final isDirect = isDirectVideoStream(widget.videoUrlOrId);
+    if (kIsWeb || _controller == null || isDirect) {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-            child: WebYoutubeApiPlayer(videoId: _videoId, controller: _webCtrl),
+            child: isDirect
+                ? WebHtml5VideoPlayer(videoUrl: widget.videoUrlOrId, controller: _webCtrl)
+                : WebYoutubeApiPlayer(videoId: _videoId, controller: _webCtrl),
           ),
           AnimatedBuilder(
             animation: _webCtrl,

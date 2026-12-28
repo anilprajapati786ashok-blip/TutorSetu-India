@@ -172,8 +172,8 @@ public record UpdateTeacherFullProfileRequest(
     string? ResumeUrl = null
 );
 
-public record CreateBatchFolderRequest(string FolderName, string? Description, int SortOrder = 0);
-public record CreatePlaylistItemRequest(string Title, string ItemType, string? YoutubeUrl, string? FileUrl, int DurationMinutes = 45, bool IsFreePreview = false);
+public record CreateBatchFolderRequest(string FolderName, string? Description, int SortOrder = 0, string? ThumbnailUrl = null);
+public record CreatePlaylistItemRequest(string Title, string ItemType, string? YoutubeUrl, string? FileUrl, int DurationMinutes = 45, bool IsFreePreview = false, string? ThumbnailUrl = null);
 
 public record PublishStudyMaterialRequest(
     string Title,

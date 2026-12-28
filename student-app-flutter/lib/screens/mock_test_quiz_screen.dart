@@ -583,20 +583,23 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
     final isMarked = _markedForReview.contains(qId);
 
     return Scaffold(
+      backgroundColor: const Color(0xFFF3F6FB),
       appBar: AppBar(
-        titleSpacing: 8,
+        backgroundColor: const Color(0xFF1565C0),
+        foregroundColor: Colors.white,
+        titleSpacing: 6,
         title: Text(widget.title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800), overflow: TextOverflow.ellipsis),
         actions: [
           Container(
             margin: const EdgeInsets.symmetric(vertical: 10),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(8)),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(color: const Color(0xFF0D47A1), borderRadius: BorderRadius.circular(14)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.timer_outlined, size: 15, color: Colors.white),
+                const Icon(Icons.timer_outlined, size: 14, color: Colors.white),
                 const SizedBox(width: 4),
-                Text(_formatTime(_secondsRemaining), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5, color: Colors.white)),
+                Text(_formatTime(_secondsRemaining), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.white)),
               ],
             ),
           ),
@@ -608,7 +611,12 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: TextButton(
-              style: TextButton.styleFrom(backgroundColor: TutorSetuTheme.successGreen, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)),
+              style: TextButton.styleFrom(
+                backgroundColor: TutorSetuTheme.successGreen,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
               onPressed: _confirmSubmit,
               child: const Text('Submit', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
             ),
@@ -617,43 +625,48 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
       ),
       bottomNavigationBar: SafeArea(
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 6)]),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 6,
-            runSpacing: 6,
+          child: Row(
             children: [
-              OutlinedButton(
-                onPressed: _currentIndex > 0 ? () => _goToQuestion(_currentIndex - 1) : null,
-                child: const Text('Previous', style: TextStyle(fontSize: 12)),
-              ),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: isMarked ? Colors.white : const Color(0xFF7C3AED),
-                  backgroundColor: isMarked ? const Color(0xFF7C3AED) : null,
-                  side: const BorderSide(color: Color(0xFF7C3AED)),
-                ),
-                onPressed: () {
-                  setState(() {
-                    if (isMarked) {
-                      _markedForReview.remove(qId);
-                    } else {
-                      _markedForReview.add(qId);
-                    }
-                  });
-                },
-                child: Text(isMarked ? 'Marked' : 'Mark Review', style: const TextStyle(fontSize: 12)),
-              ),
               TextButton(
                 onPressed: currentChoice == null
                     ? null
                     : () => setState(() => _selectedAnswers.remove(qId)),
-                child: const Text('Clear', style: TextStyle(fontSize: 12, color: Colors.red)),
+                child: const Text('Clear', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Colors.red)),
               ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: isMarked ? Colors.white : const Color(0xFF7C3AED),
+                    backgroundColor: isMarked ? const Color(0xFF7C3AED) : null,
+                    side: const BorderSide(color: Color(0xFF7C3AED), width: 1.4),
+                    padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () {
+                    setState(() {
+                      if (isMarked) {
+                        _markedForReview.remove(qId);
+                      } else {
+                        _markedForReview.add(qId);
+                      }
+                    });
+                    if (_currentIndex < _questions.length - 1) {
+                      _goToQuestion(_currentIndex + 1);
+                    }
+                  },
+                  child: const Text('Mark for Review & Next', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 8),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: _currentIndex < _questions.length - 1 ? TutorSetuTheme.navyBlue : TutorSetuTheme.successGreen,
+                  backgroundColor: _currentIndex < _questions.length - 1 ? const Color(0xFF1565C0) : TutorSetuTheme.successGreen,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
                 onPressed: () {
                   if (_currentIndex < _questions.length - 1) {
@@ -662,7 +675,7 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
                     _confirmSubmit();
                   }
                 },
-                child: Text(_currentIndex < _questions.length - 1 ? 'Save & Next' : 'Finish', style: const TextStyle(fontSize: 12)),
+                child: Text(_currentIndex < _questions.length - 1 ? 'Save & Next' : 'Finish', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
               ),
             ],
           ),
@@ -700,32 +713,70 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(14),
               children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text('Question ${_currentIndex + 1} of ${_questions.length}', style: const TextStyle(fontWeight: FontWeight.bold, color: TutorSetuTheme.saffronOrange)),
-                            Text('${q['marks'] ?? 1.0} Mark', style: const TextStyle(color: TutorSetuTheme.textMuted, fontSize: 12)),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Text(q['questionText'] ?? '', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: TutorSetuTheme.navyBlue)),
-                      ],
-                    ),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 10, offset: const Offset(0, 3))],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'Question ${_currentIndex + 1} of ${_questions.length}',
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: Color(0xFF1565C0)),
+                          ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: TutorSetuTheme.successGreen.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              '+${q['marks'] ?? 1} / -0',
+                              style: const TextStyle(color: TutorSetuTheme.successGreen, fontSize: 11.5, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            tooltip: 'Bookmark / Mark for Review',
+                            icon: Icon(
+                              isMarked ? Icons.bookmark : Icons.bookmark_border,
+                              color: isMarked ? const Color(0xFF7C3AED) : Colors.grey,
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                if (isMarked) {
+                                  _markedForReview.remove(qId);
+                                } else {
+                                  _markedForReview.add(qId);
+                                }
+                              });
+                            },
+                          ),
+                        ],
+                      ),
+                      const Divider(height: 18),
+                      Text(
+                        q['questionText'] ?? '',
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Color(0xFF0F172A), height: 1.4),
+                      ),
+                      const SizedBox(height: 16),
+                      _optionTile('A', q['optionA'] ?? '', qId, currentChoice),
+                      _optionTile('B', q['optionB'] ?? '', qId, currentChoice),
+                      _optionTile('C', q['optionC'] ?? '', qId, currentChoice),
+                      _optionTile('D', q['optionD'] ?? '', qId, currentChoice),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 14),
-                _optionTile('A', q['optionA'] ?? '', qId, currentChoice),
-                _optionTile('B', q['optionB'] ?? '', qId, currentChoice),
-                _optionTile('C', q['optionC'] ?? '', qId, currentChoice),
-                _optionTile('D', q['optionD'] ?? '', qId, currentChoice),
               ],
             ),
           ),
@@ -747,13 +798,13 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
 
   Widget _optionTile(String key, String text, String qId, String? selectedKey) {
     final bool isSelected = selectedKey == key;
-    return Card(
-      color: isSelected ? TutorSetuTheme.orangeLight : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: isSelected ? TutorSetuTheme.saffronOrange : Colors.grey.shade200, width: isSelected ? 1.8 : 1),
-      ),
+    return Container(
       margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: isSelected ? const Color(0xFFE3F2FD) : const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isSelected ? const Color(0xFF1565C0) : Colors.grey.shade300, width: isSelected ? 1.8 : 1),
+      ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () {
@@ -766,20 +817,30 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
           child: Row(
             children: [
               Container(
-                width: 32,
-                height: 32,
+                width: 30,
+                height: 30,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isSelected ? TutorSetuTheme.saffronOrange : Colors.grey.shade100,
+                  color: isSelected ? const Color(0xFF1565C0) : Colors.white,
+                  border: Border.all(color: isSelected ? const Color(0xFF1565C0) : Colors.grey.shade400),
                 ),
                 child: Text(
                   key,
-                  style: TextStyle(fontWeight: FontWeight.bold, color: isSelected ? Colors.white : TutorSetuTheme.navyBlue),
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: isSelected ? Colors.white : const Color(0xFF334155)),
                 ),
               ),
               const SizedBox(width: 12),
-              Expanded(child: Text(text, style: TextStyle(fontSize: 14, fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal))),
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected ? const Color(0xFF0D47A1) : const Color(0xFF1E293B),
+                  ),
+                ),
+              ),
             ],
           ),
         ),

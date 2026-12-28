@@ -519,6 +519,40 @@ export default function App() {
     }
   };
 
+  const handleSaveAiPlan = async (planId, payload) => {
+    try {
+      const url = planId
+        ? `${API_BASE}/admin/ai-studio/plans/${planId}/update`
+        : `${API_BASE}/admin/ai-studio/plans`;
+      const res = await authFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        showNotification(planId ? 'AI Studio plan updated.' : 'AI Studio plan created.');
+        setActiveModal(null);
+        fetchAiStudio();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showNotification(d.message || 'Could not save AI plan.');
+      }
+    } catch (err) {
+      showNotification(`Error saving AI plan: ${err.message}`);
+    }
+  };
+
+  const handleDeleteAiPlan = async (planId, name) => {
+    if (!window.confirm(`Delete AI Studio plan "${name}"?`)) return;
+    try {
+      const res = await authFetch(`${API_BASE}/admin/ai-studio/plans/${planId}/delete`, { method: 'POST' });
+      if (res.ok) {
+        showNotification(`Deleted plan "${name}".`);
+        fetchAiStudio();
+      }
+    } catch (_) {}
+  };
+
   const fetchAdminPaySettings = async () => {
     try {
       const res = await fetch(`${ROOT_API}/payments/admin-info`);
@@ -2192,6 +2226,38 @@ export default function App() {
             </div>
 
             <div className="card" style={{ marginTop: '16px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                <h3 style={{ margin: 0 }}>Manage AI Studio Plans</h3>
+                <button className="btn btn-primary btn-sm" onClick={() => openModal('upsertAiPlan', { name: '', priceInr: 199, credits: 25, validityDays: 30, isFreeTrial: false, isActive: true, sortOrder: 10 })}>+ Add AI Plan</button>
+              </div>
+              <div className="table-wrap"><table>
+                <thead>
+                  <tr><th>Plan Name</th><th>Price (₹)</th><th>Credits</th><th>Validity</th><th>Type</th><th>Status</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  {(aiStudioData.plans || []).length === 0 ? (
+                    <tr><td colSpan="7" style={{ textAlign: 'center', color: '#64748b' }}>No AI Studio plans configured.</td></tr>
+                  ) : (aiStudioData.plans || []).map((p) => (
+                    <tr key={p.id}>
+                      <td><strong>{p.name}</strong></td>
+                      <td>₹{p.priceInr}</td>
+                      <td>{p.credits} credits</td>
+                      <td>{p.validityDays} days</td>
+                      <td><span className={`badge ${p.isFreeTrial ? 'badge-green' : 'badge-blue'}`}>{p.isFreeTrial ? 'Free Trial' : 'Paid'}</span></td>
+                      <td><span className={`badge ${p.isActive ? 'badge-green' : 'badge-red'}`}>{p.isActive ? 'Active' : 'Inactive'}</span></td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button className="btn btn-outline btn-sm" onClick={() => openModal('upsertAiPlan', p)}>Edit</button>
+                          <button className="btn btn-outline btn-sm" style={{ color: '#dc2626', borderColor: '#fca5a5' }} onClick={() => handleDeleteAiPlan(p.id, p.name)}>Delete</button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </div>
+
+            <div className="card" style={{ marginTop: '16px' }}>
               <h3>Pending AI Studio Upgrade Requests</h3>
               <div className="table-wrap"><table>
                 <thead>
@@ -2471,6 +2537,42 @@ export default function App() {
           </div>
         )}
 
+        {activeModal === 'upsertAiPlan' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>{modalData.id ? `Edit AI Plan: ${modalData.name}` : 'Create AI Studio Plan'}</h3>
+              <div style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
+                <input id="aiPlanName" className="input-control" placeholder="Plan Name (e.g., Starter)" defaultValue={modalData.name || ''} />
+                <input id="aiPlanPrice" className="input-control" type="number" placeholder="Price (₹)" defaultValue={modalData.priceInr ?? 199} />
+                <input id="aiPlanCredits" className="input-control" type="number" placeholder="Credits" defaultValue={modalData.credits ?? 25} />
+                <input id="aiPlanDays" className="input-control" type="number" placeholder="Validity (Days)" defaultValue={modalData.validityDays ?? 30} />
+                <input id="aiPlanOrder" className="input-control" type="number" placeholder="Sort Order" defaultValue={modalData.sortOrder ?? 10} />
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
+                  <input id="aiPlanTrial" type="checkbox" defaultChecked={!!modalData.isFreeTrial} />
+                  Is Free Trial Plan (1-click teacher self-activation)
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
+                  <input id="aiPlanActive" type="checkbox" defaultChecked={modalData.isActive !== false} />
+                  Active (visible to teachers)
+                </label>
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-green" onClick={() => {
+                  handleSaveAiPlan(modalData.id, {
+                    name: document.getElementById('aiPlanName').value,
+                    priceInr: parseFloat(document.getElementById('aiPlanPrice').value || '0'),
+                    credits: parseInt(document.getElementById('aiPlanCredits').value || '25', 10),
+                    validityDays: parseInt(document.getElementById('aiPlanDays').value || '30', 10),
+                    sortOrder: parseInt(document.getElementById('aiPlanOrder').value || '0', 10),
+                    isFreeTrial: document.getElementById('aiPlanTrial').checked,
+                    isActive: document.getElementById('aiPlanActive').checked,
+                  });
+                }}>Save Plan</button>
+              </div>
+            </div>
+          </div>
+        )}
         {activeModal === 'resolveAiRequest' && (
           <div className="modal-overlay">
             <div className="modal-box">

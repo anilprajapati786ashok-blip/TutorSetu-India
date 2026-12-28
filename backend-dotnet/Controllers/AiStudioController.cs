@@ -80,6 +80,19 @@ public class AiStudioController : ControllerBase
         });
     }
 
+    [AllowAnonymous]
+    [HttpGet("api/ai-studio/plans")]
+    public async Task<IActionResult> GetPublicPlans()
+    {
+        var plans = await _db.AiStudioPlans
+            .AsNoTracking()
+            .Where(p => p.IsActive)
+            .OrderBy(p => p.SortOrder)
+            .ThenBy(p => p.Id)
+            .ToListAsync();
+        return Ok(plans);
+    }
+
     [Authorize(Roles = "Teacher,Admin")]
     [HttpPost("api/ai-studio/activate-free-trial")]
     public async Task<IActionResult> ActivateFreeTrial()
@@ -91,15 +104,25 @@ public class AiStudioController : ControllerBase
             return BadRequest(new { message = "Free Trial has already been used for this account. Please select a paid upgrade plan." });
         }
 
+        var trialPlan = await _db.AiStudioPlans
+            .AsNoTracking()
+            .Where(p => p.IsActive && p.IsFreeTrial)
+            .OrderBy(p => p.SortOrder)
+            .FirstOrDefaultAsync();
+
+        var credits = trialPlan != null && trialPlan.Credits > 0 ? trialPlan.Credits : 5;
+        var days = trialPlan != null && trialPlan.ValidityDays > 0 ? trialPlan.ValidityDays : 7;
+        var planName = trialPlan?.Name ?? "Free Trial";
+
         var sub = new AiStudioSubscription
         {
             TeacherUserId = uid,
             IsEnabled = true,
-            PlanName = "Free Trial",
-            TotalQuota = 5,
+            PlanName = planName,
+            TotalQuota = credits,
             UsedQuota = 0,
             MaxItemsPerJob = 30,
-            ExpiresAt = DateTime.UtcNow.AddDays(7),
+            ExpiresAt = DateTime.UtcNow.AddDays(days),
             CanExportPdf = true,
             CanExportImages = true,
             CanPublishApp = true,
@@ -107,7 +130,7 @@ public class AiStudioController : ControllerBase
         };
         _db.AiStudioSubscriptions.Add(sub);
         await _db.SaveChangesAsync();
-        return Ok(new { message = "Free Trial activated! You now have 5 AI Studio credits valid for 7 days.", subscription = sub });
+        return Ok(new { message = $"{planName} activated! You now have {credits} AI Studio credits valid for {days} days.", subscription = sub });
     }
 
     public record RequestAiAccessDto(string RequestedPlan, int RequestedQuota, string? PaymentUtr, decimal AmountPaid, string? Note, string? ScreenshotUrl = null);
@@ -581,6 +604,12 @@ public class AiStudioController : ControllerBase
             }
         ).Take(100).ToListAsync();
 
+        var plans = await _db.AiStudioPlans
+            .AsNoTracking()
+            .OrderBy(p => p.SortOrder)
+            .ThenBy(p => p.Id)
+            .ToListAsync();
+
         var now = DateTime.UtcNow;
         var soon = now.AddDays(7);
 
@@ -595,7 +624,8 @@ public class AiStudioController : ControllerBase
             },
             teachers,
             requests,
-            logs
+            logs,
+            plans
         });
     }
 
@@ -660,33 +690,102 @@ public class AiStudioController : ControllerBase
         var isApprove = string.Equals(dto.Decision, "Approve", StringComparison.OrdinalIgnoreCase)
             || string.Equals(dto.Decision, "Approved", StringComparison.OrdinalIgnoreCase);
 
-        req.Status = isApprove ? "Approved" : "Rejected";
-        req.AdminNote = dto.AdminNote?.Trim();
-        req.ResolvedAt = DateTime.UtcNow;
-
-        if (isApprove)
+        AiStudioSubscription? updatedSub = null;
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            var sub = await _db.AiStudioSubscriptions.FirstOrDefaultAsync(s => s.TeacherUserId == req.TeacherUserId);
-            if (sub == null)
-            {
-                sub = new AiStudioSubscription { TeacherUserId = req.TeacherUserId };
-                _db.AiStudioSubscriptions.Add(sub);
-            }
-            sub.IsEnabled = true;
-            sub.PlanName = string.IsNullOrWhiteSpace(dto.PlanName) ? req.RequestedPlan : dto.PlanName.Trim();
-            var addQuota = dto.ApprovedQuota ?? req.RequestedQuota;
-            sub.TotalQuota = Math.Max(sub.TotalQuota, 0) + Math.Max(1, addQuota);
-            var days = dto.ValidDays ?? 30;
-            sub.ExpiresAt = DateTime.UtcNow.AddDays(days > 0 ? days : 30);
-            sub.CanExportPdf = true;
-            sub.CanExportImages = true;
-            sub.CanPublishApp = true;
-            sub.UpdatedByAdminId = CurrentUserId;
-            sub.UpdatedAt = DateTime.UtcNow;
-        }
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            req.Status = isApprove ? "Approved" : "Rejected";
+            req.AdminNote = dto.AdminNote?.Trim();
+            req.ResolvedAt = DateTime.UtcNow;
 
+            if (isApprove)
+            {
+                var sub = await _db.AiStudioSubscriptions.FirstOrDefaultAsync(s => s.TeacherUserId == req.TeacherUserId);
+                if (sub == null)
+                {
+                    sub = new AiStudioSubscription { TeacherUserId = req.TeacherUserId };
+                    _db.AiStudioSubscriptions.Add(sub);
+                }
+                sub.IsEnabled = true;
+                sub.PlanName = string.IsNullOrWhiteSpace(dto.PlanName) ? req.RequestedPlan : dto.PlanName.Trim();
+                var addQuota = dto.ApprovedQuota ?? req.RequestedQuota;
+                sub.TotalQuota = Math.Max(sub.TotalQuota, 0) + Math.Max(1, addQuota);
+                var days = dto.ValidDays ?? 30;
+                sub.ExpiresAt = DateTime.UtcNow.AddDays(days > 0 ? days : 30);
+                sub.CanExportPdf = true;
+                sub.CanExportImages = true;
+                sub.CanPublishApp = true;
+                sub.UpdatedByAdminId = CurrentUserId;
+                sub.UpdatedAt = DateTime.UtcNow;
+                updatedSub = sub;
+            }
+
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
+
+        return Ok(new { message = $"Request #{req.Id} marked {req.Status}.", request = req, subscription = updatedSub });
+    }
+
+    public record UpsertAiPlanDto(string Name, decimal PriceInr, int Credits, int ValidityDays, bool IsFreeTrial, bool IsActive = true, int SortOrder = 0);
+
+    [Authorize(Roles = "Admin")]
+    [HttpGet("api/admin/ai-studio/plans")]
+    public async Task<IActionResult> AdminListPlans()
+    {
+        var plans = await _db.AiStudioPlans.AsNoTracking().OrderBy(p => p.SortOrder).ThenBy(p => p.Id).ToListAsync();
+        return Ok(plans);
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("api/admin/ai-studio/plans")]
+    public async Task<IActionResult> AdminCreatePlan([FromBody] UpsertAiPlanDto dto)
+    {
+        var plan = new AiStudioPlan
+        {
+            Name = dto.Name.Trim(),
+            PriceInr = dto.IsFreeTrial ? 0 : Math.Max(0, dto.PriceInr),
+            Credits = Math.Max(1, dto.Credits),
+            ValidityDays = Math.Max(1, dto.ValidityDays),
+            IsFreeTrial = dto.IsFreeTrial,
+            IsActive = dto.IsActive,
+            SortOrder = dto.SortOrder,
+            UpdatedAt = DateTime.UtcNow
+        };
+        _db.AiStudioPlans.Add(plan);
         await _db.SaveChangesAsync();
-        return Ok(new { message = $"Request #{req.Id} marked {req.Status}.", request = req });
+        return Ok(new { message = "AI Studio plan created.", plan });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("api/admin/ai-studio/plans/{id}")]
+    [HttpPost("api/admin/ai-studio/plans/{id}/update")]
+    public async Task<IActionResult> AdminUpdatePlan(ulong id, [FromBody] UpsertAiPlanDto dto)
+    {
+        var plan = await _db.AiStudioPlans.FirstOrDefaultAsync(p => p.Id == id);
+        if (plan == null) return NotFound(new { message = "Plan not found." });
+        plan.Name = dto.Name.Trim();
+        plan.PriceInr = dto.IsFreeTrial ? 0 : Math.Max(0, dto.PriceInr);
+        plan.Credits = Math.Max(1, dto.Credits);
+        plan.ValidityDays = Math.Max(1, dto.ValidityDays);
+        plan.IsFreeTrial = dto.IsFreeTrial;
+        plan.IsActive = dto.IsActive;
+        plan.SortOrder = dto.SortOrder;
+        plan.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "AI Studio plan updated.", plan });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("api/admin/ai-studio/plans/{id}")]
+    [HttpPost("api/admin/ai-studio/plans/{id}/delete")]
+    public async Task<IActionResult> AdminDeletePlan(ulong id)
+    {
+        var plan = await _db.AiStudioPlans.FirstOrDefaultAsync(p => p.Id == id);
+        if (plan == null) return NotFound(new { message = "Plan not found." });
+        _db.AiStudioPlans.Remove(plan);
+        await _db.SaveChangesAsync();
+        return Ok(new { deleted = true, message = "AI Studio plan deleted." });
     }
 
     [Authorize(Roles = "Admin")]

@@ -230,6 +230,34 @@ try
         ALTER TABLE ai_studio_requests
           ADD COLUMN IF NOT EXISTS screenshot_url VARCHAR(500) NULL;");
     await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE batch_subject_folders
+          ADD COLUMN IF NOT EXISTS thumbnail_url VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE batch_playlist_items
+          ADD COLUMN IF NOT EXISTS thumbnail_url VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        CREATE TABLE IF NOT EXISTS ai_studio_plans (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          name VARCHAR(100) NOT NULL,
+          price_inr DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+          credits INT NOT NULL DEFAULT 25,
+          validity_days INT NOT NULL DEFAULT 30,
+          is_free_trial BOOLEAN NOT NULL DEFAULT FALSE,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          sort_order INT NOT NULL DEFAULT 0,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        INSERT INTO ai_studio_plans (name, price_inr, credits, validity_days, is_free_trial, is_active, sort_order)
+        SELECT 'Free Trial', 0.00, 5, 7, TRUE, TRUE, 1
+        WHERE NOT EXISTS (SELECT 1 FROM ai_studio_plans);
+        INSERT INTO ai_studio_plans (name, price_inr, credits, validity_days, is_free_trial, is_active, sort_order)
+        SELECT 'Starter', 199.00, 25, 30, FALSE, TRUE, 2
+        WHERE NOT EXISTS (SELECT 1 FROM ai_studio_plans WHERE name = 'Starter');
+        INSERT INTO ai_studio_plans (name, price_inr, credits, validity_days, is_free_trial, is_active, sort_order)
+        SELECT 'Pro', 499.00, 75, 30, FALSE, TRUE, 3
+        WHERE NOT EXISTS (SELECT 1 FROM ai_studio_plans WHERE name = 'Pro');");
+    await db.Database.ExecuteSqlRawAsync(@"
         CREATE TABLE IF NOT EXISTS ai_studio_documents (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
           teacher_user_id BIGINT UNSIGNED NOT NULL,

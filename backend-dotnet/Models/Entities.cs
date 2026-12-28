@@ -608,6 +608,7 @@ public class BatchSubjectFolder
     [Column("folder_name")] public string FolderName { get; set; } = string.Empty;
     [Column("description")] public string? Description { get; set; }
     [Column("sort_order")] public int SortOrder { get; set; }
+    [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("parent_folder_id")] public ulong? ParentFolderId { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
@@ -623,6 +624,7 @@ public class BatchPlaylistItem
     [Column("file_url")] public string? FileUrl { get; set; }
     [Column("duration_minutes")] public int DurationMinutes { get; set; } = 45;
     [Column("is_free_preview")] public bool IsFreePreview { get; set; }
+    [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("mock_test_id")] public ulong? MockTestId { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
@@ -730,6 +732,20 @@ public class AiStudioSubscription
     [Column("can_export_images")] public bool CanExportImages { get; set; } = true;
     [Column("can_publish_app")] public bool CanPublishApp { get; set; } = true;
     [Column("updated_by_admin_id")] public ulong? UpdatedByAdminId { get; set; }
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("ai_studio_plans")]
+public class AiStudioPlan
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("name")] public string Name { get; set; } = string.Empty;
+    [Column("price_inr")] public decimal PriceInr { get; set; }
+    [Column("credits")] public int Credits { get; set; } = 25;
+    [Column("validity_days")] public int ValidityDays { get; set; } = 30;
+    [Column("is_free_trial")] public bool IsFreeTrial { get; set; }
+    [Column("is_active")] public bool IsActive { get; set; } = true;
+    [Column("sort_order")] public int SortOrder { get; set; }
     [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 

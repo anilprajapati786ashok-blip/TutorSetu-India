@@ -261,6 +261,8 @@ class _WebYoutubeApiPlayerState extends State<WebYoutubeApiPlayer> {
     const videoId = $vidJson;
     const channelId = $chJson;
     let player = null;
+    let isReady = false;
+    let pendingPlay = false;
     function onYouTubeIframeAPIReady() {
       player = new YT.Player('player', {
         videoId: videoId,
@@ -275,12 +277,20 @@ class _WebYoutubeApiPlayerState extends State<WebYoutubeApiPlayer> {
           fs: 0
         },
         events: {
+          onReady: function() {
+            isReady = true;
+            if (pendingPlay && player.playVideo) {
+              pendingPlay = false;
+              player.playVideo();
+            }
+            emitState();
+          },
           onStateChange: function(e) { emitState(); }
         }
       });
     }
     function emitState() {
-      if (!player || !player.getPlayerState) return;
+      if (!player || !isReady || !player.getPlayerState) return;
       const st = player.getPlayerState();
       window.parent.postMessage({
         tsYtChannel: channelId,
@@ -289,10 +299,14 @@ class _WebYoutubeApiPlayerState extends State<WebYoutubeApiPlayer> {
         duration: player.getDuration ? player.getDuration() : 0
       }, '*');
     }
-    setInterval(emitState, 800);
+    setInterval(emitState, 600);
     window.addEventListener('message', function(ev) {
       const d = ev.data || {};
-      if (!d.tsYtCmd || !player) return;
+      if (!d.tsYtCmd) return;
+      if (!player || !isReady) {
+        if (d.tsYtCmd === 'play') pendingPlay = true;
+        return;
+      }
       if (d.tsYtCmd === 'play' && player.playVideo) player.playVideo();
       if (d.tsYtCmd === 'pause' && player.pauseVideo) player.pauseVideo();
       if (d.tsYtCmd === 'seekBy' && player.seekTo && player.getCurrentTime) {
@@ -300,7 +314,7 @@ class _WebYoutubeApiPlayerState extends State<WebYoutubeApiPlayer> {
       }
       if (d.tsYtCmd === 'setRate' && player.setPlaybackRate) player.setPlaybackRate(Number(d.value || 1));
       if (d.tsYtCmd === 'setQuality' && player.setPlaybackQuality) player.setPlaybackQuality(String(d.value || 'default'));
-      setTimeout(emitState, 150);
+      setTimeout(emitState, 120);
     });
   </script>
 </body>
@@ -314,6 +328,122 @@ class _WebYoutubeApiPlayerState extends State<WebYoutubeApiPlayer> {
         ..style.width = '100%'
         ..style.height = '100%'
         ..allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture'
+        ..allowFullscreen = true;
+      widget.controller._attach(iframe);
+      return iframe;
+    });
+
+    _msgSub = html.window.onMessage.listen((event) {
+      final d = event.data;
+      if (d is Map && d['tsYtChannel'] == _channelId) {
+        widget.controller.updateFromMessage(d);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _msgSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: HtmlElementView(viewType: _viewType),
+    );
+  }
+}
+
+/// 100% TutorSetu-branded HTML5 <video> player for direct .mp4 / .m3u8 / .webm streams (ZERO YouTube branding).
+class WebHtml5VideoPlayer extends StatefulWidget {
+  final String videoUrl;
+  final WebYoutubeApiController controller;
+
+  const WebHtml5VideoPlayer({
+    super.key,
+    required this.videoUrl,
+    required this.controller,
+  });
+
+  @override
+  State<WebHtml5VideoPlayer> createState() => _WebHtml5VideoPlayerState();
+}
+
+class _WebHtml5VideoPlayerState extends State<WebHtml5VideoPlayer> {
+  late final String _viewType;
+  late final String _channelId;
+  StreamSubscription<html.MessageEvent>? _msgSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _channelId = 'ts-vdo-${widget.videoUrl.hashCode}-${identityHashCode(this)}';
+    _viewType = _channelId;
+    final urlJson = jsonEncode(widget.videoUrl);
+    final chJson = jsonEncode(_channelId);
+
+    final htmlDoc = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; background: #000; overflow: hidden; }
+    video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+  </style>
+</head>
+<body>
+  <video id="v" playsinline preload="metadata"></video>
+  <script>
+    const srcUrl = $urlJson;
+    const channelId = $chJson;
+    const v = document.getElementById('v');
+    if (srcUrl.toLowerCase().includes('.m3u8') && window.Hls && Hls.isSupported()) {
+      const hls = new Hls();
+      hls.loadSource(srcUrl);
+      hls.attachMedia(v);
+    } else {
+      v.src = srcUrl;
+    }
+    function emit() {
+      window.parent.postMessage({
+        tsYtChannel: channelId,
+        isPlaying: !v.paused && !v.ended,
+        currentTime: v.currentTime || 0,
+        duration: isFinite(v.duration) ? v.duration : 0
+      }, '*');
+    }
+    v.addEventListener('play', emit);
+    v.addEventListener('pause', emit);
+    v.addEventListener('timeupdate', emit);
+    v.addEventListener('loadedmetadata', emit);
+    v.addEventListener('click', function() { v.paused ? v.play() : v.pause(); });
+    window.addEventListener('message', function(ev) {
+      const d = ev.data || {};
+      if (!d.tsYtCmd) return;
+      if (d.tsYtCmd === 'play') v.play();
+      if (d.tsYtCmd === 'pause') v.pause();
+      if (d.tsYtCmd === 'seekBy') v.currentTime = Math.max(0, (v.currentTime || 0) + Number(d.value || 0));
+      if (d.tsYtCmd === 'setRate') v.playbackRate = Number(d.value || 1);
+      emit();
+    });
+  </script>
+</body>
+</html>
+''';
+
+    ui_web.platformViewRegistry.registerViewFactory(_viewType, (int viewId) {
+      final iframe = html.IFrameElement()
+        ..srcdoc = htmlDoc
+        ..style.border = 'none'
+        ..style.width = '100%'
+        ..style.height = '100%'
+        ..allow = 'autoplay; fullscreen'
         ..allowFullscreen = true;
       widget.controller._attach(iframe);
       return iframe;

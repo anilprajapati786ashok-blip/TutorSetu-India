@@ -262,3 +262,81 @@ class TeacherAvatar extends StatelessWidget {
     );
   }
 }
+
+String? resolveVideoThumbnailUrl(String? customThumb, String? videoUrl) {
+  final custom = (customThumb ?? '').trim();
+  if (custom.isNotEmpty) return TeacherApiService.resolveFileUrl(custom);
+  final vid = (videoUrl ?? '').trim();
+  if (vid.isEmpty) return null;
+  final m = RegExp(r'(?:youtu\.be/|youtube\.com/(?:watch\?(?:.*&)?v=|live/|shorts/|embed/))([A-Za-z0-9_-]{11})').firstMatch(vid);
+  if (m != null && m.groupCount >= 1) {
+    return 'https://img.youtube.com/vi/${m.group(1)!}/hqdefault.jpg';
+  }
+  return null;
+}
+
+class TutorSetuThumbBox extends StatelessWidget {
+  final String? customThumb;
+  final String? videoUrl;
+  final double width;
+  final double height;
+  final IconData fallbackIcon;
+  final String? badgeText;
+  final bool showPlayOverlay;
+
+  const TutorSetuThumbBox({
+    super.key,
+    this.customThumb,
+    this.videoUrl,
+    this.width = 104,
+    this.height = 60,
+    this.fallbackIcon = Icons.play_circle_fill_rounded,
+    this.badgeText,
+    this.showPlayOverlay = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final url = resolveVideoThumbnailUrl(customThumb, videoUrl);
+    final fallback = Container(
+      width: width,
+      height: height,
+      decoration: const BoxDecoration(gradient: TutorSetuTeacherTheme.heroGradient),
+      child: Center(child: Icon(fallbackIcon, color: Colors.white, size: height * 0.44)),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (url != null && url.isNotEmpty)
+              Image.network(url, fit: BoxFit.cover, errorBuilder: (_, __, ___) => fallback)
+            else
+              fallback,
+            if (showPlayOverlay)
+              const Center(
+                child: CircleAvatar(
+                  radius: 14,
+                  backgroundColor: Colors.black54,
+                  child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 18),
+                ),
+              ),
+            if (badgeText != null && badgeText!.trim().isNotEmpty)
+              Positioned(
+                right: 4,
+                bottom: 4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.72), borderRadius: BorderRadius.circular(4)),
+                  child: Text(badgeText!, style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700)),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

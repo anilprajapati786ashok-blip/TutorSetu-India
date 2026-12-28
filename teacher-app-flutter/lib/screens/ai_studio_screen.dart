@@ -222,9 +222,6 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
   }
 
   void _showRequestUpgradeDialog() async {
-    String plan = 'Starter';
-    int quota = 25;
-    double planPrice = 199;
     final utrCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     bool submitting = false;
@@ -232,7 +229,19 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
     String? screenshotUrl;
     String? screenshotName;
     final freeTrialEligible = _access['freeTrialEligible'] == true;
-    final adminPay = await TeacherApiService.getAdminPaymentInfo();
+    final results = await Future.wait([
+      TeacherApiService.getAdminPaymentInfo(),
+      TeacherApiService.getAiStudioPlans(),
+    ]);
+    final adminPay = results[0] as Map<String, dynamic>;
+    final allPlans = (results[1] as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    final trialPlan = allPlans.cast<Map<String, dynamic>?>().firstWhere((p) => p?['isFreeTrial'] == true, orElse: () => null);
+    final paidPlans = allPlans.where((p) => p['isFreeTrial'] != true).toList();
+    Map<String, dynamic>? selectedPaidPlan = paidPlans.isNotEmpty ? paidPlans.first : null;
+    String plan = (selectedPaidPlan?['name'] ?? 'Starter').toString();
+    int quota = ((selectedPaidPlan?['credits'] ?? 25) as num).toInt();
+    double planPrice = ((selectedPaidPlan?['priceInr'] ?? 199) as num).toDouble();
+
     final adminUpi = (adminPay['paymentUpiId'] ?? '').toString().trim();
     final adminPhone = (adminPay['paymentPhone'] ?? '').toString().trim();
     final adminMsg = (adminPay['paymentApprovalMessage'] ?? '').toString().trim();
@@ -242,7 +251,7 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) {
-          final upiUri = adminUpi.isNotEmpty
+          final upiUri = adminUpi.isNotEmpty && planPrice > 0
               ? 'upi://pay?pa=$adminUpi&pn=TutorSetu%20India&am=${planPrice.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent("AI Studio $plan Plan")}'
               : '';
           final qrImg = upiUri.isNotEmpty
@@ -255,7 +264,7 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (freeTrialEligible) ...[
+                  if (freeTrialEligible && trialPlan != null) ...[
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: TutorSetuTeacherTheme.successGreen,
@@ -278,29 +287,43 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                               }
                             },
                       icon: const Icon(Icons.bolt_rounded),
-                      label: const Text('Activate Free Trial (5 Credits • No Approval Needed)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                      label: Text(
+                        'Activate ${trialPlan['name']} (${trialPlan['credits']} Credits • ${trialPlan['validityDays']} Days • Free)',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                      ),
                     ),
                     const Divider(height: 20),
                   ],
-                  const Text(
-                    'Or choose a Paid Upgrade Plan, pay exact amount via UPI/QR, and upload your screenshot & 12-digit UTR below.',
-                    style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: plan,
-                    decoration: const InputDecoration(labelText: 'Select Paid Upgrade Plan'),
-                    items: const [
-                      DropdownMenuItem(value: 'Starter', child: Text('Starter (25 Credits • ₹199)')),
-                      DropdownMenuItem(value: 'Pro', child: Text('Pro (75 Credits • ₹499)')),
-                      DropdownMenuItem(value: 'Institute', child: Text('Institute (200 Credits • ₹999)')),
-                    ],
-                    onChanged: (v) => setDlg(() {
-                      plan = v ?? 'Starter';
-                      quota = plan == 'Starter' ? 25 : (plan == 'Pro' ? 75 : 200);
-                      planPrice = plan == 'Starter' ? 199 : (plan == 'Pro' ? 499 : 999);
-                    }),
-                  ),
+                  if (paidPlans.isEmpty)
+                    const Text(
+                      'No paid upgrade plans are currently active. Please contact Admin.',
+                      style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
+                    )
+                  else ...[
+                    const Text(
+                      'Choose a Paid Upgrade Plan, pay exact amount via UPI/QR, and upload your screenshot & 12-digit UTR below.',
+                      style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
+                    ),
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int>(
+                      initialValue: ((selectedPaidPlan?['id'] ?? 0) as num).toInt(),
+                      decoration: const InputDecoration(labelText: 'Select Paid Upgrade Plan'),
+                      items: paidPlans
+                          .map((p) => DropdownMenuItem<int>(
+                                value: ((p['id'] ?? 0) as num).toInt(),
+                                child: Text('${p['name']} (${p['credits']} Credits • ₹${p['priceInr']})'),
+                              ))
+                          .toList(),
+                      onChanged: (pid) => setDlg(() {
+                        final found = paidPlans.firstWhere((p) => ((p['id'] ?? 0) as num).toInt() == pid, orElse: () => paidPlans.first);
+                        selectedPaidPlan = found;
+                        plan = (found['name'] ?? 'Starter').toString();
+                        quota = ((found['credits'] ?? 25) as num).toInt();
+                        planPrice = ((found['priceInr'] ?? 199) as num).toDouble();
+                      }),
+                    ),
+                  ],
                   if (planPrice > 0 && qrImg.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     Container(

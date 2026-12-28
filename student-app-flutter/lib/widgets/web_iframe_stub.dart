@@ -78,3 +78,17 @@ class WebYoutubeApiPlayer extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();
 }
+
+class WebHtml5VideoPlayer extends StatelessWidget {
+  final String videoUrl;
+  final WebYoutubeApiController controller;
+
+  const WebHtml5VideoPlayer({
+    super.key,
+    required this.videoUrl,
+    required this.controller,
+  });
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}

@@ -219,6 +219,14 @@ class ApiService {
     return jsonDecode(res.body) as List<dynamic>;
   }
 
+  static Future<Map<String, dynamic>> getBatchDetail(int batchId) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/batcheslive/batches/$batchId/detail'), headers: await _headers());
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {};
+  }
+
   static Future<Map<String, dynamic>> enrollBatch(int batchId) async {
     final res = await http.post(Uri.parse('$baseUrl/batcheslive/batches/$batchId/enroll'), headers: await _headers());
     return jsonDecode(res.body);

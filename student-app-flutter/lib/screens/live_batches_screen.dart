@@ -4,6 +4,8 @@ import '../services/api_service.dart';
 import '../widgets/safe_youtube_player.dart';
 import '../widgets/comments_sheet.dart';
 import '../widgets/upi_payment_sheet.dart';
+import 'batch_detail_screen.dart';
+import 'lecture_player_screen.dart';
 import 'tutor_detail_screen.dart';
 
 class LiveBatchesScreen extends StatefulWidget {
@@ -153,34 +155,55 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
     );
   }
 
-  void _openPreviewPlayer(Map<String, dynamic> b) {
-    final videoId = (b['youtubeVideoId'] ?? '').toString().trim();
+  Future<void> _openPreviewPlayer(Map<String, dynamic> b) async {
+    final bid = ((b['id'] ?? 1) as num).toInt();
+    String videoId = (b['youtubeVideoId'] ?? '').toString().trim();
+    List<Map<String, dynamic>> playlist = [];
+
     if (videoId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No preview video uploaded for this batch yet.')));
+      final detail = await ApiService.getBatchDetail(bid);
+      final folders = (detail['folders'] as List<dynamic>?) ?? [];
+      for (final f in folders) {
+        final fItems = (f['items'] as List<dynamic>?) ?? [];
+        for (final it in fItems) {
+          final m = Map<String, dynamic>.from(it as Map);
+          final yt = (m['youtubeUrl'] ?? '').toString().trim();
+          final fu = (m['fileUrl'] ?? '').toString().trim();
+          if (yt.isNotEmpty || isDirectVideoStream(fu)) {
+            playlist.add({
+              'title': m['title'] ?? 'Lecture',
+              'youtubeUnlistedUrl': yt.isNotEmpty ? yt : ApiService.resolveMediaUrl(fu),
+              'thumbnailUrl': m['thumbnailUrl'] ?? f['thumbnailUrl'],
+              'durationMinutes': m['durationMinutes'] ?? 45,
+            });
+          }
+        }
+      }
+      if (playlist.isNotEmpty) {
+        videoId = (playlist.first['youtubeUnlistedUrl'] ?? '').toString();
+      }
+    }
+
+    if (!mounted) return;
+    if (videoId.isEmpty) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => BatchDetailScreen(batchId: bid, initialBatch: b)),
+      );
       return;
     }
-    showDialog(
-      context: context,
-      builder: (_) => Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text((b['activeSessionTitle'] ?? b['title'] ?? 'Preview Class').toString(),
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue)),
-                  ),
-                  IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
-                ],
-              ),
-              SafeYoutubePlayerBox(videoUrlOrId: videoId, title: (b['title'] ?? 'Preview').toString()),
-            ],
-          ),
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LecturePlayerScreen(
+          title: (playlist.isNotEmpty ? playlist.first['title'] : (b['activeSessionTitle'] ?? b['title'] ?? 'Lecture')).toString(),
+          videoUrlOrId: videoId,
+          teacherName: (b['teacherName'] ?? 'Verified Tutor').toString(),
+          teacherPhotoUrl: b['teacherPhotoUrl']?.toString(),
+          teacherId: ((b['teacherId'] ?? 0) as num).toInt(),
+          batchId: bid,
+          playlistItems: playlist,
         ),
       ),
     );
@@ -275,7 +298,10 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
                               children: [
                                 // Thumbnail header
                                 GestureDetector(
-                                  onTap: () => _openPreviewPlayer(b),
+                                  onTap: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => BatchDetailScreen(batchId: bid, initialBatch: b)),
+                                  ),
                                   child: Stack(
                                     children: [
                                       AspectRatio(

@@ -512,13 +512,14 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
                           color: Colors.transparent,
                           child: ListTile(
                             dense: true,
-                            leading: Icon(
-                              !isUnlocked
-                                  ? Icons.lock_outline
-                                  : (isVideo ? Icons.play_circle_fill : Icons.picture_as_pdf),
-                              color: !isUnlocked
-                                  ? TutorSetuTheme.textMuted
-                                  : (isVideo ? TutorSetuTheme.saffronOrange : TutorSetuTheme.navyBlue),
+                            leading: TutorSetuThumbBox(
+                              customThumb: item['thumbnailUrl']?.toString(),
+                              videoUrl: isVideo ? (item['youtubeUrl'] ?? '').toString() : null,
+                              width: 72,
+                              height: 44,
+                              fallbackIcon: isVideo ? Icons.play_circle_fill : Icons.picture_as_pdf,
+                              showPlayOverlay: isVideo && isUnlocked,
+                              badgeText: isVideo ? '${item['durationMinutes'] ?? 45}m' : 'PDF',
                             ),
                             title: Text(itemTitle, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                             subtitle: Text(

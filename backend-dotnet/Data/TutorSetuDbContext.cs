@@ -53,6 +53,7 @@ public class TutorSetuDbContext : DbContext
     public DbSet<ManualPaymentProof> ManualPaymentProofs => Set<ManualPaymentProof>();
     public DbSet<StudentDoubt> StudentDoubts => Set<StudentDoubt>();
     public DbSet<AiStudioSubscription> AiStudioSubscriptions => Set<AiStudioSubscription>();
+    public DbSet<AiStudioPlan> AiStudioPlans => Set<AiStudioPlan>();
     public DbSet<AiStudioRequest> AiStudioRequests => Set<AiStudioRequest>();
     public DbSet<AiStudioDocument> AiStudioDocuments => Set<AiStudioDocument>();
     public DbSet<AiStudioUsageLog> AiStudioUsageLogs => Set<AiStudioUsageLog>();

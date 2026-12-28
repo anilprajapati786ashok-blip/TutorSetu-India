@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'availability_and_docs_screen.dart';
@@ -307,30 +308,51 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
   void _showAddFolderDialog(int batchId) {
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
+    String? folderThumbUrl;
+    String? folderThumbName;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create Subject / Module Folder'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Folder Name (e.g., Module 2: Quadratics)')),
-            const SizedBox(height: 10),
-            TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Create Subject / Module Folder'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Folder Name (e.g., Module 2: Quadratics)')),
+                const SizedBox(height: 10),
+                TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
+                    if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                    final f = picked.files.first;
+                    final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                    setDlg(() {
+                      folderThumbUrl = res['url']?.toString();
+                      folderThumbName = f.name;
+                    });
+                  },
+                  icon: const Icon(Icons.image_outlined, size: 17),
+                  label: Text(folderThumbName ?? 'Upload Folder Thumbnail (Optional)'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx);
+                await TeacherApiService.createBatchFolder(batchId, nameCtrl.text.trim(), descCtrl.text.trim(), thumbnailUrl: folderThumbUrl);
+                _loadBatches();
+              },
+              child: const Text('Create Folder'),
+            ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () async {
-              if (nameCtrl.text.trim().isEmpty) return;
-              Navigator.pop(ctx);
-              await TeacherApiService.createBatchFolder(batchId, nameCtrl.text.trim(), descCtrl.text.trim());
-              _loadBatches();
-            },
-            child: const Text('Create Folder'),
-          ),
-        ],
       ),
     );
   }
@@ -338,9 +360,12 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
   void _showAddPlaylistItemDialog(int folderId) {
     final titleCtrl = TextEditingController();
     final ytCtrl = TextEditingController();
+    final durCtrl = TextEditingController(text: '45');
     String itemType = 'Video';
     String? fileUrl;
     String? fileName;
+    String? thumbUrl;
+    String? thumbName;
 
     showDialog(
       context: context,
@@ -357,15 +382,17 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                   initialValue: itemType,
                   decoration: const InputDecoration(labelText: 'Item Type'),
                   items: const [
-                    DropdownMenuItem(value: 'Video', child: Text('YouTube Unlisted Video')),
+                    DropdownMenuItem(value: 'Video', child: Text('Video Lecture (YouTube / MP4 / HLS)')),
                     DropdownMenuItem(value: 'Note', child: Text('PDF Note / DPP')),
                   ],
                   onChanged: (v) => setDlgState(() => itemType = v ?? 'Video'),
                 ),
                 const SizedBox(height: 10),
-                if (itemType == 'Video')
-                  TextField(controller: ytCtrl, decoration: const InputDecoration(labelText: 'YouTube Unlisted URL'))
-                else
+                if (itemType == 'Video') ...[
+                  TextField(controller: ytCtrl, decoration: const InputDecoration(labelText: 'Video URL (YouTube Unlisted or .mp4/.m3u8)')),
+                  const SizedBox(height: 10),
+                  TextField(controller: durCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (Minutes)')),
+                ] else
                   OutlinedButton.icon(
                     onPressed: () async {
                       final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['pdf'], withData: true);
@@ -380,6 +407,21 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                     icon: const Icon(Icons.picture_as_pdf),
                     label: Text(fileName ?? 'Upload PDF Note'),
                   ),
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
+                    if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                    final f = picked.files.first;
+                    final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
+                    setDlgState(() {
+                      thumbUrl = res['url']?.toString();
+                      thumbName = f.name;
+                    });
+                  },
+                  icon: const Icon(Icons.image_outlined, size: 17),
+                  label: Text(thumbName ?? 'Upload Thumbnail (Optional)'),
+                ),
               ],
             ),
           ),
@@ -394,8 +436,9 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                   'itemType': itemType,
                   'youtubeUrl': itemType == 'Video' ? ytCtrl.text.trim() : null,
                   'fileUrl': itemType == 'Note' ? fileUrl : null,
-                  'durationMinutes': 45,
+                  'durationMinutes': int.tryParse(durCtrl.text) ?? 45,
                   'isFreePreview': true,
+                  'thumbnailUrl': thumbUrl,
                 });
                 _loadBatches();
               },
@@ -642,6 +685,16 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                               Wrap(
                                 spacing: 4,
                                 children: [
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: TutorSetuTeacherTheme.navyBlue,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                    ),
+                                    onPressed: () => _openBatchWorkspace(b),
+                                    icon: const Icon(Icons.dashboard_customize_outlined, size: 15),
+                                    label: const Text('Manage Batch', style: TextStyle(fontSize: 11.5)),
+                                  ),
                                   TextButton.icon(
                                     onPressed: () async {
                                       final res = await TeacherApiService.requestPremiumListing('batch', bid);
@@ -658,8 +711,18 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                       ...folders.map((f) {
                         final fid = ((f['id'] ?? 1) as num).toInt();
                         final items = (f['items'] as List<dynamic>? ?? []);
+                        final firstItemYt = items.isNotEmpty ? (items.first['youtubeUrl'] ?? '').toString() : null;
                         return ExpansionTile(
                           tilePadding: EdgeInsets.zero,
+                          leading: TutorSetuThumbBox(
+                            customThumb: f['thumbnailUrl']?.toString(),
+                            videoUrl: firstItemYt,
+                            width: 58,
+                            height: 40,
+                            fallbackIcon: Icons.folder_rounded,
+                            showPlayOverlay: false,
+                            badgeText: '${items.length}',
+                          ),
                           title: Text((f['folderName'] ?? 'Folder').toString(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -687,12 +750,21 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                           children: items
                               .map((it) {
                                 final iid = ((it['id'] ?? 0) as num).toInt();
+                                final isVid = it['itemType'] == 'Video';
                                 return Material(
                                   color: Colors.transparent,
                                   child: ListTile(
                                     dense: true,
-                                    leading: Icon(it['itemType'] == 'Video' ? Icons.play_circle_outline : Icons.picture_as_pdf, size: 18),
-                                    title: Text((it['title'] ?? '').toString(), style: const TextStyle(fontSize: 12.5)),
+                                    leading: TutorSetuThumbBox(
+                                      customThumb: it['thumbnailUrl']?.toString(),
+                                      videoUrl: isVid ? it['youtubeUrl']?.toString() : null,
+                                      width: 68,
+                                      height: 42,
+                                      fallbackIcon: isVid ? Icons.play_circle_fill_rounded : Icons.picture_as_pdf,
+                                      showPlayOverlay: isVid,
+                                      badgeText: isVid ? '${it['durationMinutes'] ?? 45}m' : 'PDF',
+                                    ),
+                                    title: Text((it['title'] ?? '').toString(), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
                                     trailing: IconButton(
                                       icon: const Icon(Icons.delete_outline, color: Colors.red, size: 17),
                                       onPressed: () async {
@@ -989,6 +1061,160 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+    );
+  }
+
+  void _openBatchWorkspace(Map<String, dynamic> b) {
+    final bid = ((b['id'] ?? 0) as num).toInt();
+    final folders = (b['folders'] as List<dynamic>? ?? []);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (wsCtx) => Scaffold(
+          appBar: AppBar(
+            title: Text('${b['title'] ?? 'Batch'} • Workspace'),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.create_new_folder_outlined),
+                tooltip: 'Add Folder',
+                onPressed: () {
+                  Navigator.pop(wsCtx);
+                  _showAddFolderDialog(bid);
+                },
+              ),
+            ],
+          ),
+          body: folders.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.folder_open, size: 48, color: TutorSetuTeacherTheme.navyBlue),
+                      const SizedBox(height: 10),
+                      const Text('No subject folders yet', style: TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 8),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(wsCtx);
+                          _showAddFolderDialog(bid);
+                        },
+                        icon: const Icon(Icons.add),
+                        label: const Text('Create First Folder'),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(14),
+                  itemCount: folders.length,
+                  itemBuilder: (_, idx) {
+                    final f = Map<String, dynamic>.from(folders[idx] as Map);
+                    final fid = ((f['id'] ?? 0) as num).toInt();
+                    final items = (f['items'] as List<dynamic>? ?? []);
+                    final firstYt = items.isNotEmpty ? (items.first['youtubeUrl'] ?? '').toString() : null;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                TutorSetuThumbBox(
+                                  customThumb: f['thumbnailUrl']?.toString(),
+                                  videoUrl: firstYt,
+                                  width: 72,
+                                  height: 46,
+                                  fallbackIcon: Icons.folder_rounded,
+                                  showPlayOverlay: false,
+                                  badgeText: '${items.length}',
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text((f['folderName'] ?? 'Folder').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                                      Text('${items.length} Lecture${items.length == 1 ? '' : 's'} / Notes', style: const TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted)),
+                                    ],
+                                  ),
+                                ),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.saffronOrange),
+                                  onPressed: () {
+                                    Navigator.pop(wsCtx);
+                                    _showAddPlaylistItemDialog(fid);
+                                  },
+                                  icon: const Icon(Icons.add, size: 16),
+                                  label: const Text('Add Video/PDF', style: TextStyle(fontSize: 11.5)),
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 16),
+                            if (items.isEmpty)
+                              const Text('No lectures added in this folder yet.', style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted))
+                            else
+                              ...items.map((raw) {
+                                final it = Map<String, dynamic>.from(raw as Map);
+                                final iid = ((it['id'] ?? 0) as num).toInt();
+                                final isVid = it['itemType'] == 'Video';
+                                final resUrl = isVid ? (it['youtubeUrl'] ?? '').toString() : TeacherApiService.resolveFileUrl(it['fileUrl']?.toString());
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Row(
+                                    children: [
+                                      TutorSetuThumbBox(
+                                        customThumb: it['thumbnailUrl']?.toString(),
+                                        videoUrl: isVid ? it['youtubeUrl']?.toString() : null,
+                                        width: 96,
+                                        height: 56,
+                                        fallbackIcon: isVid ? Icons.play_circle_fill_rounded : Icons.picture_as_pdf,
+                                        showPlayOverlay: isVid,
+                                        badgeText: isVid ? '${it['durationMinutes'] ?? 45}m' : 'PDF',
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text((it['title'] ?? 'Lecture').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                                            Text(isVid ? 'Video • ${it['durationMinutes'] ?? 45} mins' : 'PDF Resource', style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
+                                          ],
+                                        ),
+                                      ),
+                                      if (resUrl.isNotEmpty)
+                                        IconButton(
+                                          tooltip: 'Preview',
+                                          icon: const Icon(Icons.open_in_new, color: TutorSetuTeacherTheme.navyBlue, size: 19),
+                                          onPressed: () => launchUrl(Uri.parse(resUrl), mode: LaunchMode.externalApplication),
+                                        ),
+                                      IconButton(
+                                        tooltip: 'Delete',
+                                        icon: const Icon(Icons.delete_outline, color: Colors.red, size: 19),
+                                        onPressed: () async {
+                                          if (!await _confirmDelete((it['title'] ?? 'Item').toString())) return;
+                                          final ok = await TeacherApiService.deleteBatchItem(iid);
+                                          if (ok) {
+                                            if (wsCtx.mounted) Navigator.pop(wsCtx);
+                                            _loadBatches();
+                                          } else if (mounted) {
+                                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(TeacherApiService.lastDeleteError ?? 'Could not delete item.')));
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ),
     );
   }
 }

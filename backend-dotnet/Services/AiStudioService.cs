@@ -251,13 +251,105 @@ Rules:
         }
     }
 
+    private static string? _cachedModel;
+    private static DateTime _cachedModelExpiryUtc = DateTime.MinValue;
+    private static readonly SemaphoreSlim _modelLock = new(1, 1);
+
+    private async Task<(bool Ok, string? ErrorMessage, string Model)> ResolveWorkingGeminiModelAsync(
+        string apiKey,
+        string? preferredModel,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(_cachedModel) && DateTime.UtcNow < _cachedModelExpiryUtc)
+            return (true, null, _cachedModel);
+
+        await _modelLock.WaitAsync(ct);
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(_cachedModel) && DateTime.UtcNow < _cachedModelExpiryUtc)
+                return (true, null, _cachedModel);
+
+            var listUrl = $"https://generativelanguage.googleapis.com/v1beta/models?key={apiKey}";
+            HttpResponseMessage res;
+            string body;
+            try
+            {
+                res = await _http.GetAsync(listUrl, ct);
+                body = await res.Content.ReadAsStringAsync(ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Gemini ListModels HTTP call failed.");
+                return (false, $"Could not connect to Gemini ListModels API: {ex.Message}", string.Empty);
+            }
+
+            if (!res.IsSuccessStatusCode)
+            {
+                var snippet = body.Length > 200 ? body[..200] : body;
+                _logger.LogWarning("Gemini ListModels returned {Status}: {Body}", (int)res.StatusCode, snippet);
+                return (false, $"Gemini ListModels failed (HTTP {(int)res.StatusCode}): {snippet}", string.Empty);
+            }
+
+            var available = new List<string>();
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("models", out var modelsEl) && modelsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var m in modelsEl.EnumerateArray())
+                {
+                    var name = (m.TryGetProperty("name", out var nEl) ? nEl.GetString() : null) ?? string.Empty;
+                    if (name.StartsWith("models/", StringComparison.OrdinalIgnoreCase))
+                        name = name["models/".Length..];
+
+                    bool supportsGen = false;
+                    if (m.TryGetProperty("supportedGenerationMethods", out var methEl) && methEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var meth in methEl.EnumerateArray())
+                        {
+                            if (string.Equals(meth.GetString(), "generateContent", StringComparison.OrdinalIgnoreCase))
+                            {
+                                supportsGen = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (supportsGen && !string.IsNullOrWhiteSpace(name))
+                        available.Add(name);
+                }
+            }
+
+            if (available.Count == 0)
+                return (false, "No Gemini models supporting generateContent were found for this API key.", string.Empty);
+
+            var picked = (!string.IsNullOrWhiteSpace(preferredModel)
+                ? available.FirstOrDefault(x => string.Equals(x, preferredModel, StringComparison.OrdinalIgnoreCase))
+                : null)
+                ?? available.FirstOrDefault(x => x.Contains("2.5-flash", StringComparison.OrdinalIgnoreCase))
+                ?? available.FirstOrDefault(x => x.Contains("2.0-flash", StringComparison.OrdinalIgnoreCase))
+                ?? available.FirstOrDefault(x => x.Contains("flash", StringComparison.OrdinalIgnoreCase))
+                ?? available.First();
+
+            _cachedModel = picked;
+            _cachedModelExpiryUtc = DateTime.UtcNow.AddHours(6);
+            return (true, null, picked);
+        }
+        finally
+        {
+            _modelLock.Release();
+        }
+    }
+
     private async Task<(bool Ok, string? ErrorMessage, string Body)> CallGeminiWithFallbackAsync(
         string primaryModel,
         string apiKey,
         string payloadJson,
         CancellationToken ct)
     {
-        var candidates = new[] { primaryModel, "gemini-2.0-flash", "gemini-1.5-flash" }
+        var (resolvedOk, resolvedErr, resolvedModel) = await ResolveWorkingGeminiModelAsync(apiKey, primaryModel, ct);
+        if (!resolvedOk)
+            return (false, resolvedErr ?? "Unable to resolve a working Gemini model.", string.Empty);
+
+        var candidates = new[] { resolvedModel, primaryModel, "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash" }
             .Where(m => !string.IsNullOrWhiteSpace(m))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -303,7 +395,10 @@ Rules:
             lastErr = $"AI service returned HTTP {(int)res.StatusCode} ({m}): {reason}";
 
             if ((int)res.StatusCode == 404)
-                continue; // try next fallback model
+            {
+                _cachedModel = null;
+                continue;
+            }
 
             return (false, lastErr, string.Empty);
         }
