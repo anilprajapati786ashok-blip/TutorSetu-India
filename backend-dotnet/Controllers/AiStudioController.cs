@@ -48,7 +48,7 @@ public class AiStudioController : ControllerBase
                 totalQuota = 0,
                 usedQuota = 0,
                 remainingQuota = 0,
-                maxItemsPerJob = 30,
+                maxItemsPerJob = 100,
                 expiresAt = (DateTime?)null,
                 isExpired = false,
                 canExportPdf = false,
@@ -121,7 +121,7 @@ public class AiStudioController : ControllerBase
             PlanName = planName,
             TotalQuota = credits,
             UsedQuota = 0,
-            MaxItemsPerJob = 30,
+            MaxItemsPerJob = 100,
             ExpiresAt = DateTime.UtcNow.AddDays(days),
             CanExportPdf = true,
             CanExportImages = true,
@@ -255,7 +255,7 @@ public class AiStudioController : ControllerBase
         if (preSub.UsedQuota >= preSub.TotalQuota)
             return StatusCode(403, new { code = "AI_STUDIO_QUOTA_EXCEEDED", message = "Your AI Studio quota is exhausted. Please request an upgrade from Admin." });
 
-        requestedItems = Math.Clamp(requestedItems, 1, preSub.MaxItemsPerJob > 0 ? preSub.MaxItemsPerJob : 30);
+        requestedItems = Math.Clamp(requestedItems, 1, preSub.MaxItemsPerJob > 0 ? preSub.MaxItemsPerJob : 100);
 
         var genResult = await _ai.GenerateAsync(new AiStudioGenerationInput(
             docType, languageMode, sourceType, prompt, rawText, subject, classGrade, requestedItems, includeDiagrams, attachments
@@ -664,6 +664,27 @@ public class AiStudioController : ControllerBase
         sub.UpdatedByAdminId = CurrentUserId;
         sub.UpdatedAt = DateTime.UtcNow;
 
+        var tpl = sub.IsEnabled
+            ? await _db.AdminMessageTemplates.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.TemplateKey == "ai_plan_approved_teacher" && t.IsActive)
+            : null;
+        if (tpl != null)
+        {
+            var teacherUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == teacherId);
+            var msg = tpl.BodyTemplate
+                .Replace("{teacher_name}", teacherUser?.FullName ?? "Teacher")
+                .Replace("{item_title}", sub.PlanName);
+            _db.Notifications.Add(new AppNotification
+            {
+                UserId = teacherId,
+                TargetRole = "teacher",
+                Title = tpl.Title,
+                Message = msg,
+                Type = "system",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
         await _db.SaveChangesAsync();
         return Ok(new { message = "AI Studio subscription updated!", subscription = sub });
     }
@@ -718,6 +739,25 @@ public class AiStudioController : ControllerBase
                 sub.UpdatedByAdminId = CurrentUserId;
                 sub.UpdatedAt = DateTime.UtcNow;
                 updatedSub = sub;
+
+                var tpl = await _db.AdminMessageTemplates.AsNoTracking()
+                    .FirstOrDefaultAsync(t => t.TemplateKey == "ai_plan_approved_teacher" && t.IsActive);
+                if (tpl != null)
+                {
+                    var teacherUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == req.TeacherUserId);
+                    var msg = tpl.BodyTemplate
+                        .Replace("{teacher_name}", teacherUser?.FullName ?? "Teacher")
+                        .Replace("{item_title}", sub.PlanName);
+                    _db.Notifications.Add(new AppNotification
+                    {
+                        UserId = req.TeacherUserId,
+                        TargetRole = "teacher",
+                        Title = tpl.Title,
+                        Message = msg,
+                        Type = "system",
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
             }
 
             await _db.SaveChangesAsync();
@@ -819,6 +859,27 @@ public class AiStudioController : ControllerBase
         sub.CanPublishApp = true;
         sub.UpdatedByAdminId = CurrentUserId;
         sub.UpdatedAt = DateTime.UtcNow;
+
+        var tpl = sub.IsEnabled
+            ? await _db.AdminMessageTemplates.AsNoTracking()
+                .FirstOrDefaultAsync(t => t.TemplateKey == "ai_plan_approved_teacher" && t.IsActive)
+            : null;
+        if (tpl != null)
+        {
+            var teacherUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == teacherId);
+            var msg = tpl.BodyTemplate
+                .Replace("{teacher_name}", teacherUser?.FullName ?? "Teacher")
+                .Replace("{item_title}", sub.PlanName);
+            _db.Notifications.Add(new AppNotification
+            {
+                UserId = teacherId,
+                TargetRole = "teacher",
+                Title = tpl.Title,
+                Message = msg,
+                Type = "system",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
 
         await _db.SaveChangesAsync();
         return Ok(new { message = $"Assigned '{plan.Name}' ({plan.Credits} credits, {plan.ValidityDays} days)!", subscription = sub });

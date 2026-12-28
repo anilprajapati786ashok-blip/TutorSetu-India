@@ -57,6 +57,8 @@ public class TutorSetuDbContext : DbContext
     public DbSet<AiStudioRequest> AiStudioRequests => Set<AiStudioRequest>();
     public DbSet<AiStudioDocument> AiStudioDocuments => Set<AiStudioDocument>();
     public DbSet<AiStudioUsageLog> AiStudioUsageLogs => Set<AiStudioUsageLog>();
+    public DbSet<AdminMessageTemplate> AdminMessageTemplates => Set<AdminMessageTemplate>();
+    public DbSet<AppNotification> Notifications => Set<AppNotification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -64,5 +66,10 @@ public class TutorSetuDbContext : DbContext
         modelBuilder.Entity<User>()
             .HasIndex(u => new { u.Email, u.Role })
             .IsUnique();
+        modelBuilder.Entity<CourseBatch>().HasQueryFilter(b => !b.IsDeleted);
+        modelBuilder.Entity<BatchSubjectFolder>().HasQueryFilter(f => !f.IsDeleted);
+        modelBuilder.Entity<BatchPlaylistItem>().HasQueryFilter(i => !i.IsDeleted);
+        modelBuilder.Entity<StudyMaterial>().HasQueryFilter(m => !m.IsDeleted);
+        modelBuilder.Entity<WeeklyMockTest>().HasQueryFilter(t => !t.IsDeleted);
     }
 }

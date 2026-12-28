@@ -962,4 +962,19 @@ class ApiService {
       );
     } catch (_) {}
   }
+
+  static Future<Map<String, dynamic>> getNotifications() async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/notifications'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'unreadCount': 0, 'items': []};
+  }
+
+  static Future<void> markNotificationsRead() async {
+    try {
+      await http.post(Uri.parse('$baseUrl/notifications/mark-read'), headers: await _headers());
+    } catch (_) {}
+  }
 }

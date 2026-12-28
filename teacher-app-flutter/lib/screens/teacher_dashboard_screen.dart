@@ -101,6 +101,8 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
     'city': 'India',
   };
   List<dynamic> _batches = [];
+  List<dynamic> _notifications = [];
+  int _unreadNotifs = 0;
   bool _loading = true;
   final PageController _promoCtrl = PageController();
 
@@ -121,14 +123,112 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
     final res = await Future.wait([
       TeacherApiService.getDashboard(),
       TeacherApiService.getMyBatches(),
+      TeacherApiService.getNotifications(),
     ]);
     if (mounted) {
+      final notifData = res[2] as Map<String, dynamic>;
       setState(() {
         _dashboard = res[0] as Map<String, dynamic>;
         _batches = res[1] as List<dynamic>;
+        _notifications = (notifData['items'] as List?) ?? [];
+        _unreadNotifs = ((notifData['unreadCount'] ?? 0) as num).toInt();
         _loading = false;
       });
     }
+  }
+
+  Future<void> _openNotificationsSheet(int leadsCount) async {
+    if (_unreadNotifs > 0) {
+      setState(() => _unreadNotifs = 0);
+      TeacherApiService.markNotificationsRead();
+    }
+    final latest = await TeacherApiService.getNotifications();
+    if (mounted) {
+      setState(() => _notifications = (latest['items'] as List?) ?? _notifications);
+    }
+    if (!mounted) return;
+    final t = AppLanguageController.t;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.65,
+        maxChildSize: 0.9,
+        builder: (_, ctrl) => Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[400], borderRadius: BorderRadius.circular(2))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.notifications_active_rounded, color: TutorSetuTeacherTheme.saffronOrange),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(t('Notifications & Alerts', 'सूचनाएं और अलर्ट'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+                  if (leadsCount > 0)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        widget.onSwitchTab(1);
+                      },
+                      child: Text('$leadsCount Leads →'),
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: _notifications.isEmpty
+                  ? Center(child: Text(t('No notifications yet.', 'अभी कोई सूचना नहीं है।')))
+                  : ListView.separated(
+                      controller: ctrl,
+                      padding: const EdgeInsets.all(14),
+                      itemCount: _notifications.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, i) {
+                        final n = _notifications[i] as Map<String, dynamic>;
+                        final type = (n['type'] ?? 'system').toString().toLowerCase();
+                        IconData icon = Icons.notifications_rounded;
+                        Color col = TutorSetuTeacherTheme.navyBlue;
+                        if (type == 'payment') {
+                          icon = Icons.verified_rounded;
+                          col = Colors.green;
+                        } else if (type == 'offer') {
+                          icon = Icons.local_offer_rounded;
+                          col = TutorSetuTeacherTheme.saffronOrange;
+                        } else if (type == 'news') {
+                          icon = Icons.newspaper_rounded;
+                          col = const Color(0xFF1652E6);
+                        }
+                        return Card(
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.withValues(alpha: 0.2))),
+                          child: ListTile(
+                            leading: CircleAvatar(backgroundColor: col.withValues(alpha: 0.12), child: Icon(icon, color: col, size: 20)),
+                            title: Text((n['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const SizedBox(height: 3),
+                                Text((n['message'] ?? '').toString(), style: const TextStyle(fontSize: 12.5)),
+                                if (n['createdAt'] != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(n['createdAt'].toString().split('T').first, style: TextStyle(fontSize: 10.5, color: Colors.grey[600])),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -142,7 +242,7 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
     final double monthlyEarnings = ((_dashboard['totalNetEarnings'] ?? 0) as num).toDouble();
     final double walletBalance = ((_dashboard['walletBalance'] ?? 0) as num).toDouble();
     final String city = (_dashboard['city'] ?? 'India').toString();
-    final int notifCount = newLeads + pendingDemos;
+    final int notifCount = _unreadNotifs > 0 ? _unreadNotifs : (newLeads + pendingDemos);
 
     final categories = [
       {
@@ -265,7 +365,7 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
                       ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
-                        onPressed: () => widget.onSwitchTab(1),
+                        onPressed: () => _openNotificationsSheet(newLeads),
                         icon: Badge(
                           isLabelVisible: notifCount > 0,
                           label: Text('$notifCount'),

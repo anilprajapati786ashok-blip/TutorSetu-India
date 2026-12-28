@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using TutorSetu.API.Data;
 using TutorSetu.API.DTOs;
 using TutorSetu.API.Models;
+using TutorSetu.API.Services;
 
 namespace TutorSetu.API.Controllers;
 
@@ -14,8 +15,15 @@ namespace TutorSetu.API.Controllers;
 public class AdminController : ControllerBase
 {
     private readonly TutorSetuDbContext _db;
+    private readonly AiStudioService _ai;
+    private readonly IWebHostEnvironment _env;
 
-    public AdminController(TutorSetuDbContext db) => _db = db;
+    public AdminController(TutorSetuDbContext db, AiStudioService ai, IWebHostEnvironment env)
+    {
+        _db = db;
+        _ai = ai;
+        _env = env;
+    }
 
     private ulong CurrentAdminId => ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 1;
 
@@ -498,24 +506,32 @@ public class AdminController : ControllerBase
         return Ok(new { message = $"Promo code {(promo.IsActive ? "activated" : "deactivated")}.", promo.Id, promo.IsActive });
     }
 
-    // 8. YouTube Live Batches Monitor
+    // 8. YouTube Live Batches Monitor (includes archived/soft-deleted for Admin transparency)
     [HttpGet("batches-monitor")]
+    [HttpGet("batches")]
     public async Task<IActionResult> MonitorBatches()
     {
         var batches = await (
-            from b in _db.CourseBatches
-            join t in _db.Users on b.TeacherId equals t.Id
+            from b in _db.CourseBatches.IgnoreQueryFilters().AsNoTracking()
+            join t in _db.Users.AsNoTracking() on b.TeacherId equals t.Id into tJoin
+            from t in tJoin.DefaultIfEmpty()
+            orderby b.CreatedAt descending
             select new
             {
                 b.Id,
                 b.Title,
                 b.Subject,
                 b.ClassGrade,
-                teacherName = t.FullName,
+                teacherName = t != null ? t.FullName : $"Tutor #{b.TeacherId}",
                 b.MonthlyFee,
                 b.ScheduleText,
                 b.MaxStudents,
                 b.IsActive,
+                b.IsPremium,
+                b.TargetAudience,
+                b.IsDeleted,
+                b.DeletedAt,
+                b.DeletedByRole,
                 b.CreatedAt,
                 enrolledStudents = _db.BatchEnrollments.Count(e => e.BatchId == b.Id),
                 liveSessions = _db.BatchLiveSessions.Where(s => s.BatchId == b.Id).OrderByDescending(s => s.ScheduledAt).ToList()
@@ -745,13 +761,13 @@ public class AdminController : ControllerBase
         return Ok(new { message = "Plan deleted." });
     }
 
-    // 13. Content Moderation (Batches, Study Materials, Mock Tests, Comments)
+    // 13. Content Moderation (Batches, Study Materials, Mock Tests, Comments — includes Deleted Archive)
     [HttpGet("content-moderation")]
     public async Task<IActionResult> GetContentModeration()
     {
         var batches = await (
-            from b in _db.CourseBatches
-            join u in _db.Users on b.TeacherId equals u.Id into tg
+            from b in _db.CourseBatches.IgnoreQueryFilters().AsNoTracking()
+            join u in _db.Users.AsNoTracking() on b.TeacherId equals u.Id into tg
             from u in tg.DefaultIfEmpty()
             orderby b.CreatedAt descending
             select new
@@ -762,21 +778,25 @@ public class AdminController : ControllerBase
                 b.ClassGrade,
                 b.MonthlyFee,
                 b.IsActive,
+                b.IsDeleted,
+                b.DeletedAt,
+                b.DeletedByRole,
+                b.CreatedAt,
                 teacherName = u != null ? u.FullName : "Tutor"
             }
-        ).Take(50).ToListAsync();
+        ).Take(80).ToListAsync();
 
-        var studyMaterials = await _db.StudyMaterials
+        var studyMaterials = await _db.StudyMaterials.IgnoreQueryFilters().AsNoTracking()
             .OrderByDescending(m => m.CreatedAt)
-            .Take(50)
+            .Take(80)
             .ToListAsync();
 
-        var mockTests = await _db.WeeklyMockTests
+        var mockTests = await _db.WeeklyMockTests.IgnoreQueryFilters().AsNoTracking()
             .OrderByDescending(t => t.CreatedAt)
-            .Take(50)
+            .Take(80)
             .ToListAsync();
 
-        var comments = await _db.ContentComments
+        var comments = await _db.ContentComments.AsNoTracking()
             .OrderByDescending(c => c.CreatedAt)
             .Take(50)
             .ToListAsync();
@@ -1080,6 +1100,29 @@ public class AdminController : ControllerBase
                             RequestedAt = DateTime.UtcNow
                         });
                     }
+
+                    // Auto-send verified payment notification using editable Admin template
+                    var payerUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == proof.PayerUserId);
+                    var payTpl = await _db.AdminMessageTemplates.AsNoTracking()
+                        .FirstOrDefaultAsync(t => t.TemplateKey == "payment_verified_student" && t.IsActive);
+                    if (payTpl != null)
+                    {
+                        var notifMsg = payTpl.BodyTemplate
+                            .Replace("{student_name}", payerUser?.FullName ?? "Learner")
+                            .Replace("{item_title}", proof.ItemTitle)
+                            .Replace("{amount}", proof.Amount.ToString("0.##"));
+                        _db.Notifications.Add(new AppNotification
+                        {
+                            UserId = proof.PayerUserId,
+                            TargetRole = string.Equals(proof.ItemType, "TeacherPlan", StringComparison.OrdinalIgnoreCase)
+                                ? "teacher"
+                                : (payerUser?.Role ?? "student").ToLowerInvariant(),
+                            Title = payTpl.Title,
+                            Message = notifMsg,
+                            Type = "payment",
+                            CreatedAt = DateTime.UtcNow
+                        });
+                    }
                 }
             }
 
@@ -1165,6 +1208,9 @@ public class AdminController : ControllerBase
             t.TotalMarks,
             t.Price,
             t.IsFree,
+            t.TestPdfUrl,
+            t.ThumbnailUrl,
+            questionCount = _db.TestQuestions.Count(q => q.TestId == t.Id),
             t.IsPremium,
             t.TargetAudience,
             t.CommissionPercent,
@@ -1391,5 +1437,248 @@ public class AdminController : ControllerBase
 
         await _db.SaveChangesAsync();
         return Ok(new { message = $"Payout #{payout.Id} marked as Paid!", payout });
+    }
+
+    // =========================================================================
+    // 17. Admin PDF-to-200 Live Questions Extract (Bypasses Teacher Quota)
+    // =========================================================================
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/mock-tests/{testId}/extract-questions-from-pdf")]
+    public async Task<IActionResult> AdminExtractQuestionsFromPdf(ulong testId, [FromForm] IFormFile? file, CancellationToken ct)
+    {
+        var test = await _db.WeeklyMockTests.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == testId, ct);
+        if (test == null) return NotFound(new { message = "Mock test not found." });
+
+        byte[]? pdfBytes = null;
+        var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
+            ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")
+            : _env.WebRootPath;
+
+        if (file != null && file.Length > 0)
+        {
+            var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+            if (ext != ".pdf") return BadRequest(new { message = "Only PDF files are supported." });
+            using var ms = new MemoryStream();
+            await file.CopyToAsync(ms, ct);
+            pdfBytes = ms.ToArray();
+
+            var dir = Path.Combine(webRoot, "uploads", "materials");
+            Directory.CreateDirectory(dir);
+            var safeName = $"{Guid.NewGuid():N}.pdf";
+            await System.IO.File.WriteAllBytesAsync(Path.Combine(dir, safeName), pdfBytes, ct);
+            test.TestPdfUrl = $"/uploads/materials/{safeName}";
+        }
+        else if (!string.IsNullOrWhiteSpace(test.TestPdfUrl))
+        {
+            var rawUrl = test.TestPdfUrl.Trim();
+            var uploadsIdx = rawUrl.IndexOf("/uploads/", StringComparison.OrdinalIgnoreCase);
+            if (uploadsIdx >= 0)
+            {
+                var rel = rawUrl[(uploadsIdx + 1)..].Split('?')[0].Replace('/', Path.DirectorySeparatorChar);
+                var fullPath = Path.Combine(webRoot, rel);
+                if (System.IO.File.Exists(fullPath))
+                    pdfBytes = await System.IO.File.ReadAllBytesAsync(fullPath, ct);
+            }
+            if (pdfBytes == null && (rawUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || rawUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+                pdfBytes = await http.GetByteArrayAsync(rawUrl, ct);
+            }
+        }
+
+        if (pdfBytes == null || pdfBytes.Length == 0)
+            return BadRequest(new { message = "Please attach or upload a PDF file first." });
+
+        var (ok, err, extracted) = await _ai.ExtractMcqsFromPdfAsync(pdfBytes, test.Subject, test.ClassGrade, ct);
+        if (!ok) return BadRequest(new { message = err ?? "Failed to extract questions from PDF." });
+
+        var added = new List<TestQuestion>();
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            foreach (var item in extracted)
+            {
+                var q = new TestQuestion
+                {
+                    TestId = testId,
+                    QuestionText = item.QuestionText,
+                    OptionA = item.OptionA,
+                    OptionB = item.OptionB,
+                    OptionC = item.OptionC,
+                    OptionD = item.OptionD,
+                    CorrectOption = item.CorrectOption,
+                    Explanation = item.Explanation,
+                    Marks = item.Marks
+                };
+                _db.TestQuestions.Add(q);
+                added.Add(q);
+            }
+            if (test.TotalMarks <= 0)
+                test.TotalMarks = added.Sum(x => x.Marks);
+
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        });
+
+        return Ok(new
+        {
+            extractedCount = added.Count,
+            testPdfUrl = test.TestPdfUrl,
+            message = $"Extracted {added.Count} live CBT questions from PDF!",
+            questions = added
+        });
+    }
+
+    // =========================================================================
+    // 18. Teacher Full History & Deleted Archive Drawer Endpoint
+    // =========================================================================
+    [Authorize(Roles = "Admin")]
+    [HttpGet("teachers/{teacherId}/full-history")]
+    public async Task<IActionResult> GetTeacherFullHistory(ulong teacherId)
+    {
+        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == teacherId);
+        if (user == null) return NotFound(new { message = "Teacher not found." });
+
+        var profile = await _db.TeacherProfiles.AsNoTracking().FirstOrDefaultAsync(tp => tp.UserId == teacherId);
+
+        var batches = await _db.CourseBatches.IgnoreQueryFilters().AsNoTracking()
+            .Where(b => b.TeacherId == teacherId)
+            .OrderByDescending(b => b.CreatedAt)
+            .ToListAsync();
+        var batchIds = batches.Select(b => b.Id).ToList();
+
+        var folders = await _db.BatchSubjectFolders.IgnoreQueryFilters().AsNoTracking()
+            .Where(f => batchIds.Contains(f.BatchId))
+            .OrderBy(f => f.SortOrder)
+            .ToListAsync();
+        var folderIds = folders.Select(f => f.Id).ToList();
+
+        var playlistItems = await _db.BatchPlaylistItems.IgnoreQueryFilters().AsNoTracking()
+            .Where(i => folderIds.Contains(i.FolderId))
+            .ToListAsync();
+
+        var materials = await _db.StudyMaterials.IgnoreQueryFilters().AsNoTracking()
+            .Where(m => m.TeacherId == teacherId)
+            .OrderByDescending(m => m.CreatedAt)
+            .ToListAsync();
+
+        var tests = await _db.WeeklyMockTests.IgnoreQueryFilters().AsNoTracking()
+            .Where(t => t.TeacherId == teacherId)
+            .OrderByDescending(t => t.CreatedAt)
+            .ToListAsync();
+        var testIds = tests.Select(t => t.Id).ToList();
+        var qCounts = await _db.TestQuestions.AsNoTracking()
+            .Where(q => testIds.Contains(q.TestId))
+            .GroupBy(q => q.TestId)
+            .Select(g => new { testId = g.Key, count = g.Count() })
+            .ToDictionaryAsync(x => x.testId, x => x.count);
+
+        var payouts = await _db.TeacherPayouts.AsNoTracking()
+            .Where(p => p.TeacherId == teacherId)
+            .OrderByDescending(p => p.RequestedAt)
+            .ToListAsync();
+
+        var transactions = await _db.PaymentTransactions.AsNoTracking()
+            .Where(p => p.PayeeTeacherId == teacherId || p.PayerUserId == teacherId)
+            .OrderByDescending(p => p.CreatedAt)
+            .Take(100)
+            .ToListAsync();
+
+        var paymentProofs = await _db.ManualPaymentProofs.AsNoTracking()
+            .Where(p => p.PayeeTeacherId == teacherId || p.PayerUserId == teacherId)
+            .OrderByDescending(p => p.CreatedAt)
+            .Take(100)
+            .ToListAsync();
+
+        var enrichedBatches = batches.Select(b => new
+        {
+            b.Id,
+            b.Title,
+            b.Subject,
+            b.ClassGrade,
+            b.MonthlyFee,
+            b.ScheduleText,
+            b.IsActive,
+            b.IsPremium,
+            b.IsDeleted,
+            b.DeletedAt,
+            b.DeletedByRole,
+            b.CreatedAt,
+            enrolledStudents = _db.BatchEnrollments.Count(e => e.BatchId == b.Id),
+            folders = folders.Where(f => f.BatchId == b.Id).Select(f => new
+            {
+                f.Id,
+                f.FolderName,
+                f.IsDeleted,
+                f.DeletedAt,
+                f.DeletedByRole,
+                items = playlistItems.Where(i => i.FolderId == f.Id).Select(i => new
+                {
+                    i.Id,
+                    i.Title,
+                    i.ItemType,
+                    i.YoutubeUrl,
+                    i.FileUrl,
+                    i.IsDeleted,
+                    i.DeletedAt,
+                    i.DeletedByRole
+                })
+            })
+        });
+
+        var enrichedTests = tests.Select(t => new
+        {
+            t.Id,
+            t.Title,
+            t.Subject,
+            t.ClassGrade,
+            t.Price,
+            t.IsFree,
+            t.IsActive,
+            t.IsPremium,
+            t.IsDeleted,
+            t.DeletedAt,
+            t.DeletedByRole,
+            t.CreatedAt,
+            t.TestPdfUrl,
+            questionCount = qCounts.GetValueOrDefault(t.Id, 0)
+        });
+
+        return Ok(new
+        {
+            user = new
+            {
+                user.Id,
+                user.FullName,
+                user.Email,
+                user.MobileNumber,
+                user.State,
+                user.City,
+                area = user.Locality,
+                user.Pincode,
+                user.IsActive,
+                user.CreatedAt
+            },
+            profile,
+            batches = enrichedBatches,
+            materials,
+            mockTests = enrichedTests,
+            payouts,
+            transactions,
+            paymentProofs,
+            summary = new
+            {
+                totalBatches = batches.Count,
+                deletedBatches = batches.Count(b => b.IsDeleted),
+                totalMaterials = materials.Count,
+                deletedMaterials = materials.Count(m => m.IsDeleted),
+                totalTests = tests.Count,
+                deletedTests = tests.Count(t => t.IsDeleted),
+                totalGrossRevenue = transactions.Where(t => t.PayeeTeacherId == teacherId && t.Status == "Paid").Sum(t => t.GrossAmount),
+                totalNetEarned = transactions.Where(t => t.PayeeTeacherId == teacherId && t.Status == "Paid").Sum(t => t.NetTeacherAmount),
+                pendingPayoutAmount = payouts.Where(p => p.Status != "Paid").Sum(p => p.Amount),
+                paidOutAmount = payouts.Where(p => p.Status == "Paid").Sum(p => p.Amount)
+            }
+        });
     }
 }

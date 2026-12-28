@@ -1274,12 +1274,18 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                 children: [
                   Text('Items: $_itemCount', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
                   Expanded(
-                    child: Slider(
-                      value: _itemCount.toDouble(),
-                      min: 1,
-                      max: ((_access['maxItemsPerJob'] ?? 30) as num).toDouble().clamp(5, 30),
-                      divisions: 29,
-                      onChanged: (v) => setState(() => _itemCount = v.round()),
+                    child: Builder(
+                      builder: (_) {
+                        final maxItems = ((_access['maxItemsPerJob'] ?? 100) as num).toDouble().clamp(5.0, 100.0);
+                        final safeVal = _itemCount.toDouble().clamp(1.0, maxItems);
+                        return Slider(
+                          value: safeVal,
+                          min: 1,
+                          max: maxItems,
+                          divisions: (maxItems - 1).round(),
+                          onChanged: (v) => setState(() => _itemCount = v.round()),
+                        );
+                      },
                     ),
                   ),
                 ],

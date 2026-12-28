@@ -6,7 +6,7 @@ const ROOT_API = 'https://api.tutorsetuindia.online/api';
 const developerLinkedInUrl = '';
 
 const ROLE_TABS = {
-  SuperAdmin: ['overview', 'aiStudio', 'premiumCatalog', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'audit', 'settings'],
+  SuperAdmin: ['overview', 'aiStudio', 'premiumCatalog', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'notifications', 'audit', 'settings'],
   DocReviewer: ['overview', 'docs', 'users'],
   FinanceAdmin: ['overview', 'payouts', 'promos', 'audit'],
 };
@@ -116,6 +116,20 @@ export default function App() {
   const [payoutsQueue, setPayoutsQueue] = useState([]);
   const [newPremBatch, setNewPremBatch] = useState({ title: '', subject: 'Mathematics', classGrade: 'Class 10', monthlyFee: 499, scheduleText: 'Recorded + Live', targetAudience: 'student', commissionPercent: 10 });
   const [newPremTest, setNewPremTest] = useState({ title: '', subject: 'General', classGrade: 'All', durationMinutes: 30, totalMarks: 50, price: 99, isFree: false, targetAudience: 'student', commissionPercent: 10 });
+  const [premTestPdfFile, setPremTestPdfFile] = useState(null);
+  const [creatingPremTest, setCreatingPremTest] = useState(false);
+  const [extractingTestId, setExtractingTestId] = useState(null);
+
+  // Teacher Full History & Archive Drawer State
+  const [teacherHistory, setTeacherHistory] = useState(null);
+  const [teacherHistoryLoading, setTeacherHistoryLoading] = useState(false);
+  const [teacherHistoryFilter, setTeacherHistoryFilter] = useState('all');
+
+  // Notifications & Editable Auto-Message Templates State
+  const [notifTemplates, setNotifTemplates] = useState([]);
+  const [notifSentHistory, setNotifSentHistory] = useState([]);
+  const [notifForm, setNotifForm] = useState({ targetRole: 'all', userId: '', title: '', message: '', type: 'news' });
+  const [sendingNotif, setSendingNotif] = useState(false);
 
   // Overview Data
   const [overview, setOverview] = useState({
@@ -401,18 +415,145 @@ export default function App() {
 
   const handleCreatePremTest = async (e) => {
     e.preventDefault();
+    setCreatingPremTest(true);
     try {
       const res = await authFetch(`${API_BASE}/premium-catalog/mock-tests`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newPremTest),
       });
-      if (res.ok) {
-        showNotification('Premium Test Series created!');
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.test?.id) {
+        if (premTestPdfFile) {
+          showNotification('Test Series created! Extracting up to 200 questions from PDF via AI...');
+          await handleExtractPdfForTest(data.test.id, premTestPdfFile, true);
+          setPremTestPdfFile(null);
+        } else {
+          showNotification('Premium Test Series created!');
+          fetchPremiumCatalog();
+        }
         setNewPremTest({ ...newPremTest, title: '' });
+      } else {
+        showNotification(data.message || 'Failed to create test series.');
+      }
+    } catch (err) {
+      showNotification(`Error: ${err.message}`);
+    } finally {
+      setCreatingPremTest(false);
+    }
+  };
+
+  const handleExtractPdfForTest = async (testId, file = null, skipNotice = false) => {
+    setExtractingTestId(testId);
+    try {
+      const fd = new FormData();
+      if (file) fd.append('file', file);
+      const res = await authFetch(`${API_BASE}/premium-catalog/mock-tests/${testId}/extract-questions-from-pdf`, {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showNotification(data.message || `Extracted ${data.extractedCount || 0} live questions!`);
         fetchPremiumCatalog();
+      } else if (!skipNotice || data.message) {
+        showNotification(data.message || 'PDF question extraction failed.');
+      }
+    } catch (err) {
+      showNotification(`Extract error: ${err.message}`);
+    } finally {
+      setExtractingTestId(null);
+    }
+  };
+
+  const openTeacherHistory = async (teacherId) => {
+    setActiveModal('teacherHistory');
+    setTeacherHistoryLoading(true);
+    setTeacherHistory(null);
+    setTeacherHistoryFilter('all');
+    try {
+      const res = await authFetch(`${API_BASE}/teachers/${teacherId}/full-history`);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
+        setTeacherHistory(data);
+      } else {
+        showNotification(data?.message || 'Could not load teacher full history.');
+      }
+    } catch (err) {
+      showNotification(`History error: ${err.message}`);
+    } finally {
+      setTeacherHistoryLoading(false);
+    }
+  };
+
+  const fetchNotificationsAdmin = async () => {
+    try {
+      const [tplRes, sentRes] = await Promise.all([
+        authFetch(`${API_BASE}/notifications/templates`),
+        authFetch(`${API_BASE}/notifications/sent`),
+      ]);
+      if (tplRes.ok) {
+        const d = await tplRes.json();
+        if (Array.isArray(d)) setNotifTemplates(d);
+      }
+      if (sentRes.ok) {
+        const s = await sentRes.json();
+        if (Array.isArray(s)) setNotifSentHistory(s);
       }
     } catch (_) {}
+  };
+
+  const handleSaveTemplate = async (tpl) => {
+    try {
+      const res = await authFetch(`${API_BASE}/notifications/templates/${tpl.id}/update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: tpl.title,
+          bodyTemplate: tpl.bodyTemplate,
+          isActive: tpl.isActive,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showNotification('Auto-message template saved!');
+        fetchNotificationsAdmin();
+      } else {
+        showNotification(data.message || 'Failed to save template.');
+      }
+    } catch (err) {
+      showNotification(`Save error: ${err.message}`);
+    }
+  };
+
+  const handleSendNotification = async (e) => {
+    e.preventDefault();
+    setSendingNotif(true);
+    try {
+      const res = await authFetch(`${API_BASE}/notifications/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetRole: notifForm.targetRole,
+          userId: notifForm.targetRole === 'user' && notifForm.userId ? Number(notifForm.userId) : null,
+          title: notifForm.title,
+          message: notifForm.message,
+          type: notifForm.type,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showNotification('Notification broadcast sent!');
+        setNotifForm({ ...notifForm, title: '', message: '' });
+        fetchNotificationsAdmin();
+      } else {
+        showNotification(data.message || 'Failed to send notification.');
+      }
+    } catch (err) {
+      showNotification(`Send error: ${err.message}`);
+    } finally {
+      setSendingNotif(false);
+    }
   };
 
   const handlePromoteContent = async (itemType, id, decision, targetAudience, commissionPercent) => {
@@ -1159,6 +1300,9 @@ export default function App() {
     setMobileMenuOpen(false);
     if (nextTab === 'users') fetchUsers();
     if (nextTab === 'docs') fetchDocuments();
+    if (nextTab === 'batches') fetchBatches();
+    if (nextTab === 'premiumCatalog') fetchPremiumCatalog();
+    if (nextTab === 'notifications') fetchNotificationsAdmin();
     if (nextTab === 'payouts') {
       fetchAdminPaySettings();
       fetchPaymentProofs();
@@ -1278,6 +1422,9 @@ export default function App() {
         )}
         {ROLE_TABS[adminRole].includes('batches') && (
           <button className={`nav-btn ${tab === 'batches' ? 'active' : ''}`} onClick={() => selectTab('batches')}>📺 Batches & YouTube Live</button>
+        )}
+        {ROLE_TABS[adminRole].includes('notifications') && (
+          <button className={`nav-btn ${tab === 'notifications' ? 'active' : ''}`} onClick={() => selectTab('notifications')}>🔔 Notifications & Messages</button>
         )}
         {ROLE_TABS[adminRole].includes('audit') && (
           <button className={`nav-btn ${tab === 'audit' ? 'active' : ''}`} onClick={() => selectTab('audit')}>🔒 Audit Logs</button>
@@ -1557,10 +1704,18 @@ export default function App() {
                 <thead><tr><th>ID</th><th>Batch Title</th><th>Teacher</th><th>Subject / Class</th><th>Fee</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                   {(moderation.batches || []).map((b) => (
-                    <tr key={b.id}>
+                    <tr key={b.id} style={b.isDeleted ? { opacity: 0.72, background: '#fef2f2' } : undefined}>
                       <td>#{b.id}</td><td><strong>{b.title}</strong></td><td>{b.teacherName}</td><td>{b.subject} ({b.classGrade})</td><td>₹{b.monthlyFee}</td>
-                      <td><span className={`badge ${b.isActive ? 'badge-green' : 'badge-red'}`}>{b.isActive ? 'Active' : 'Hidden'}</span></td>
-                      <td><button className="btn btn-outline" onClick={() => handleToggleContent('Batch', b.id)}>{b.isActive ? 'Hide' : 'Activate'}</button></td>
+                      <td>
+                        {b.isDeleted ? (
+                          <span className="badge badge-red" title={b.deletedAt ? `Deleted at ${new Date(b.deletedAt).toLocaleString()}` : ''}>
+                            DELETED ({b.deletedByRole || 'Teacher'})
+                          </span>
+                        ) : (
+                          <span className={`badge ${b.isActive ? 'badge-green' : 'badge-red'}`}>{b.isActive ? 'Active' : 'Hidden'}</span>
+                        )}
+                      </td>
+                      <td>{!b.isDeleted && <button className="btn btn-outline" onClick={() => handleToggleContent('Batch', b.id)}>{b.isActive ? 'Hide' : 'Activate'}</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1571,10 +1726,16 @@ export default function App() {
                 <thead><tr><th>ID</th><th>Title</th><th>Subject / Class</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                   {(moderation.studyMaterials || []).map((m) => (
-                    <tr key={m.id}>
+                    <tr key={m.id} style={m.isDeleted ? { opacity: 0.72, background: '#fef2f2' } : undefined}>
                       <td>#{m.id}</td><td><strong>{m.title}</strong></td><td>{m.subject} ({m.classGrade})</td><td>{m.price ? `₹${m.price}` : 'FREE'}</td>
-                      <td><span className={`badge ${m.isActive !== false ? 'badge-green' : 'badge-red'}`}>{m.isActive !== false ? 'Active' : 'Hidden'}</span></td>
-                      <td><button className="btn btn-outline" onClick={() => handleToggleContent('StudyMaterial', m.id)}>{m.isActive !== false ? 'Hide' : 'Activate'}</button></td>
+                      <td>
+                        {m.isDeleted ? (
+                          <span className="badge badge-red">DELETED ({m.deletedByRole || 'Teacher'})</span>
+                        ) : (
+                          <span className={`badge ${m.isActive !== false ? 'badge-green' : 'badge-red'}`}>{m.isActive !== false ? 'Active' : 'Hidden'}</span>
+                        )}
+                      </td>
+                      <td>{!m.isDeleted && <button className="btn btn-outline" onClick={() => handleToggleContent('StudyMaterial', m.id)}>{m.isActive !== false ? 'Hide' : 'Activate'}</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1585,10 +1746,16 @@ export default function App() {
                 <thead><tr><th>ID</th><th>Test Title</th><th>Subject / Class</th><th>Price</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
                   {(moderation.mockTests || []).map((t) => (
-                    <tr key={t.id}>
+                    <tr key={t.id} style={t.isDeleted ? { opacity: 0.72, background: '#fef2f2' } : undefined}>
                       <td>#{t.id}</td><td><strong>{t.title}</strong></td><td>{t.subject} ({t.classGrade})</td><td>{t.price ? `₹${t.price}` : 'FREE'}</td>
-                      <td><span className={`badge ${t.isActive !== false ? 'badge-green' : 'badge-red'}`}>{t.isActive !== false ? 'Active' : 'Hidden'}</span></td>
-                      <td><button className="btn btn-outline" onClick={() => handleToggleContent('MockTest', t.id)}>{t.isActive !== false ? 'Hide' : 'Activate'}</button></td>
+                      <td>
+                        {t.isDeleted ? (
+                          <span className="badge badge-red">DELETED ({t.deletedByRole || 'Teacher'})</span>
+                        ) : (
+                          <span className={`badge ${t.isActive !== false ? 'badge-green' : 'badge-red'}`}>{t.isActive !== false ? 'Active' : 'Hidden'}</span>
+                        )}
+                      </td>
+                      <td>{!t.isDeleted && <button className="btn btn-outline" onClick={() => handleToggleContent('MockTest', t.id)}>{t.isActive !== false ? 'Hide' : 'Activate'}</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1779,6 +1946,13 @@ export default function App() {
                               Verify Teacher
                             </button>
                           )}
+                          <button
+                            className="btn btn-outline"
+                            style={{ marginRight: '6px' }}
+                            onClick={() => openTeacherHistory(u.id)}
+                          >
+                            📜 Full History
+                          </button>
                           <button
                             className="btn btn-outline"
                             style={{ marginRight: '6px' }}
@@ -2030,33 +2204,161 @@ export default function App() {
           <div className="panel">
             <div className="panel-header">
               <h3>Course Batches & YouTube Unlisted Live Streams Monitor</h3>
-              <span className="badge badge-red">● Live Broadcasts</span>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <span className="badge badge-red">● Live & Archive Monitor</span>
+                <button type="button" className="btn btn-outline btn-sm" onClick={fetchBatches}>↻ Refresh</button>
+              </div>
             </div>
             <div className="table-wrap"><table>
               <thead>
-                <tr><th>Batch Title</th><th>Mentor</th><th>Schedule</th><th>Enrolled</th><th>Current Session</th><th>Live Broadcast</th></tr>
+                <tr><th>Batch Title</th><th>Mentor</th><th>Fee & Schedule</th><th>Enrolled</th><th>Latest Live Session</th><th>Status / Stream</th></tr>
               </thead>
               <tbody>
-                {batches.map((b) => (
-                  <tr key={b.id}>
-                    <td><strong>{b.title}</strong></td>
-                    <td>{b.teacherName}</td>
-                    <td>{b.schedule}</td>
-                    <td>{b.enrolledCount} / {b.maxStudents}</td>
-                    <td>{b.currentSessionTitle}</td>
-                    <td>
-                      {b.isLiveNow ? (
-                        <a href={b.youtubeUnlistedUrl} target="_blank" rel="noreferrer" className="badge badge-red" style={{ textDecoration: 'none' }}>
-                          🔴 LIVE NOW (Unlisted)
-                        </a>
-                      ) : (
-                        <span className="badge badge-blue">Scheduled</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {batches.map((b) => {
+                  const latest = Array.isArray(b.liveSessions) && b.liveSessions.length > 0 ? b.liveSessions[0] : null;
+                  return (
+                    <tr key={b.id} style={b.isDeleted ? { opacity: 0.72, background: '#fef2f2' } : undefined}>
+                      <td>
+                        <strong>{b.title}</strong>
+                        <div style={{ fontSize: '11.5px', color: '#64748b' }}>{b.subject} • {b.classGrade}</div>
+                      </td>
+                      <td>{b.teacherName}</td>
+                      <td>
+                        <strong>{Number(b.monthlyFee || 0) <= 0 ? 'FREE' : `₹${b.monthlyFee}`}</strong>
+                        <div style={{ fontSize: '11.5px', color: '#64748b' }}>{b.scheduleText || 'Flexible'}</div>
+                      </td>
+                      <td>{b.enrolledStudents ?? 0} / {b.maxStudents ?? 0}</td>
+                      <td>{latest ? latest.sessionTitle : <span style={{ color: '#94a3b8' }}>No sessions yet</span>}</td>
+                      <td>
+                        {b.isDeleted ? (
+                          <div>
+                            <span className="badge badge-red">DELETED ({b.deletedByRole || 'Teacher'})</span>
+                            {b.deletedAt && <div style={{ fontSize: '11px', color: '#b91c1c' }}>{new Date(b.deletedAt).toLocaleDateString()}</div>}
+                          </div>
+                        ) : latest?.isLiveNow ? (
+                          <a href={latest.youtubeUnlistedUrl} target="_blank" rel="noreferrer" className="badge badge-red" style={{ textDecoration: 'none' }}>
+                            🔴 LIVE NOW (Unlisted)
+                          </a>
+                        ) : (
+                          <span className={`badge ${b.isActive ? 'badge-green' : 'badge-red'}`}>
+                            {b.isActive ? 'ACTIVE' : 'HIDDEN'}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {batches.length === 0 && (
+                  <tr><td colSpan="6" style={{ textAlign: 'center', color: '#64748b' }}>No batches found yet.</td></tr>
+                )}
               </tbody>
             </table></div>
+          </div>
+        )}
+
+        {/* Notifications, News & Auto-Message Templates */}
+        {tab === 'notifications' && (
+          <div style={{ display: 'grid', gap: '18px' }}>
+            <div className="panel">
+              <div className="panel-header">
+                <h3>📢 Send News, Announcements, Offers & Direct Alerts</h3>
+              </div>
+              <form onSubmit={handleSendNotification} style={{ display: 'grid', gap: '10px', maxWidth: '760px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                  <select className="input-control" value={notifForm.targetRole} onChange={(e) => setNotifForm({ ...notifForm, targetRole: e.target.value })}>
+                    <option value="all">All Users (Students & Teachers)</option>
+                    <option value="student">All Students Only</option>
+                    <option value="teacher">All Teachers Only</option>
+                    <option value="user">Specific User (by User ID)</option>
+                  </select>
+                  {notifForm.targetRole === 'user' && (
+                    <input className="input-control" type="number" required placeholder="User ID #" value={notifForm.userId} onChange={(e) => setNotifForm({ ...notifForm, userId: e.target.value })} style={{ width: '140px' }} />
+                  )}
+                  <select className="input-control" value={notifForm.type} onChange={(e) => setNotifForm({ ...notifForm, type: e.target.value })}>
+                    <option value="news">📰 News / Update</option>
+                    <option value="announcement">📣 Announcement</option>
+                    <option value="offer">🎁 Offer / Discount</option>
+                    <option value="system">⚙️ System Alert</option>
+                  </select>
+                </div>
+                <input className="input-control" required placeholder="Notification Title *" value={notifForm.title} onChange={(e) => setNotifForm({ ...notifForm, title: e.target.value })} />
+                <textarea className="input-control" rows="3" required placeholder="Write notification message in English or Hindi..." value={notifForm.message} onChange={(e) => setNotifForm({ ...notifForm, message: e.target.value })} />
+                <div>
+                  <button type="submit" className="btn btn-orange" disabled={sendingNotif}>
+                    {sendingNotif ? 'Sending...' : '🚀 Send Notification Now'}
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>✉️ Editable Payment & System Auto-Message Templates</h3>
+                <span className="badge badge-blue">Variables: {'{student_name}'}, {'{teacher_name}'}, {'{item_title}'}, {'{amount}'}</span>
+              </div>
+              <div style={{ display: 'grid', gap: '12px' }}>
+                {notifTemplates.map((tpl) => (
+                  <div key={tpl.id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', background: '#f8fafc' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                      <code style={{ fontWeight: 700, color: '#0a1f5c' }}>{tpl.templateKey}</code>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 600 }}>
+                        <input
+                          type="checkbox"
+                          checked={!!tpl.isActive}
+                          onChange={(e) => setNotifTemplates(notifTemplates.map((x) => (x.id === tpl.id ? { ...x, isActive: e.target.checked } : x)))}
+                        />
+                        Auto-Send Active
+                      </label>
+                    </div>
+                    <input
+                      className="input-control"
+                      style={{ width: '100%', marginBottom: '8px' }}
+                      value={tpl.title}
+                      onChange={(e) => setNotifTemplates(notifTemplates.map((x) => (x.id === tpl.id ? { ...x, title: e.target.value } : x)))}
+                    />
+                    <textarea
+                      className="input-control"
+                      rows="2"
+                      style={{ width: '100%', marginBottom: '8px' }}
+                      value={tpl.bodyTemplate}
+                      onChange={(e) => setNotifTemplates(notifTemplates.map((x) => (x.id === tpl.id ? { ...x, bodyTemplate: e.target.value } : x)))}
+                    />
+                    <button type="button" className="btn btn-navy btn-sm" onClick={() => handleSaveTemplate(tpl)}>💾 Save Template</button>
+                  </div>
+                ))}
+                {notifTemplates.length === 0 && <p style={{ color: '#64748b' }}>No templates loaded yet.</p>}
+              </div>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header">
+                <h3>📜 Sent Notifications & Auto-Alerts History</h3>
+                <button type="button" className="btn btn-outline btn-sm" onClick={fetchNotificationsAdmin}>↻ Refresh</button>
+              </div>
+              <div className="table-wrap"><table>
+                <thead><tr><th>ID</th><th>Target</th><th>Type</th><th>Title & Message</th><th>Sent At</th></tr></thead>
+                <tbody>
+                  {notifSentHistory.map((n) => (
+                    <tr key={n.id}>
+                      <td>#{n.id}</td>
+                      <td>
+                        {n.recipientName ? (
+                          <div><strong>{n.recipientName}</strong><div style={{ fontSize: '11px', color: '#64748b' }}>{n.recipientEmail || ''}</div></div>
+                        ) : (
+                          <span className="badge badge-blue">Broadcast: {n.targetRole}</span>
+                        )}
+                      </td>
+                      <td><span className="badge">{n.type}</span></td>
+                      <td><strong>{n.title}</strong><div style={{ fontSize: '12px', color: '#475569' }}>{n.message}</div></td>
+                      <td style={{ fontSize: '12px' }}>{n.createdAt ? new Date(n.createdAt).toLocaleString() : '-'}</td>
+                    </tr>
+                  ))}
+                  {notifSentHistory.length === 0 && (
+                    <tr><td colSpan="5" style={{ textAlign: 'center', color: '#64748b' }}>No notifications sent yet.</td></tr>
+                  )}
+                </tbody>
+              </table></div>
+            </div>
           </div>
         )}
 
@@ -2495,18 +2797,26 @@ export default function App() {
 
             <div className="panel">
               <div className="panel-header">
-                <h3>Create Admin Premium Test Series</h3>
+                <h3>Create Admin Premium Test Series (With Optional PDF-to-200 AI Questions)</h3>
               </div>
               <form onSubmit={handleCreatePremTest} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                 <input className="input-control" placeholder="Test Series Title *" required value={newPremTest.title} onChange={(e) => setNewPremTest({ ...newPremTest, title: e.target.value })} />
                 <input className="input-control" placeholder="Subject" value={newPremTest.subject} onChange={(e) => setNewPremTest({ ...newPremTest, subject: e.target.value })} />
-                <input className="input-control" type="number" placeholder="Price ₹" value={newPremTest.price} onChange={(e) => setNewPremTest({ ...newPremTest, price: Number(e.target.value) })} />
+                <input className="input-control" placeholder="Class / Exam" value={newPremTest.classGrade} onChange={(e) => setNewPremTest({ ...newPremTest, classGrade: e.target.value })} style={{ width: '130px' }} />
+                <input className="input-control" type="number" placeholder="Price ₹ (0=Free)" value={newPremTest.price} onChange={(e) => setNewPremTest({ ...newPremTest, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })} style={{ width: '120px' }} />
+                <input className="input-control" type="number" placeholder="Comm %" value={newPremTest.commissionPercent} onChange={(e) => setNewPremTest({ ...newPremTest, commissionPercent: Number(e.target.value) })} style={{ width: '95px' }} />
                 <select className="input-control" value={newPremTest.targetAudience} onChange={(e) => setNewPremTest({ ...newPremTest, targetAudience: e.target.value })}>
                   <option value="student">Students Only</option>
                   <option value="teacher">Teachers Only</option>
                   <option value="both">Both</option>
                 </select>
-                <button type="submit" className="btn btn-navy">+ Create Test Series</button>
+                <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                  {premTestPdfFile ? `📄 ${premTestPdfFile.name}` : '📄 Attach Question PDF (Up to 200 MCQs)'}
+                  <input type="file" accept=".pdf" hidden onChange={(e) => setPremTestPdfFile(e.target.files?.[0] || null)} />
+                </label>
+                <button type="submit" className="btn btn-navy" disabled={creatingPremTest}>
+                  {creatingPremTest ? 'Creating & Extracting...' : '+ Create Test Series'}
+                </button>
               </form>
             </div>
 
@@ -2559,6 +2869,47 @@ export default function App() {
                         {!b.isPremium && (
                           <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'batch', ...b })}>Transfer to Premium</button>
                         )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table></div>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header"><h3>Active Premium Test Series & Teacher Tests (1-Click Transfer + PDF-to-200 Extract)</h3></div>
+              <div className="table-wrap"><table>
+                <thead><tr><th>Title</th><th>Teacher</th><th>Audience</th><th>Price</th><th>Live Questions</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  {[...(premiumCatalog.premiumTests || []), ...(premiumCatalog.teacherTests || [])].map((t) => (
+                    <tr key={`ptbl-${t.id}`}>
+                      <td><strong>{t.title}</strong><br /><small>{t.subject} • {t.classGrade}</small></td>
+                      <td>{t.teacherName}</td>
+                      <td>{t.targetAudience || 'student'}</td>
+                      <td>{t.isFree || Number(t.price || 0) <= 0 ? 'FREE' : `₹${t.price}`}</td>
+                      <td>
+                        <span className="badge badge-blue">{t.questionCount ?? 0} MCQs</span>
+                        {t.testPdfUrl && <div style={{ fontSize: '11px', color: '#15803d', marginTop: '2px' }}>PDF Attached</div>}
+                      </td>
+                      <td><span className={`badge ${t.isPremium ? 'badge-green' : ''}`}>{t.isPremium ? 'PREMIUM ✓' : 'Standard'}</span></td>
+                      <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        {!t.isPremium && (
+                          <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'mocktest', ...t })}>Transfer to Premium</button>
+                        )}
+                        <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                          {extractingTestId === t.id ? 'Extracting...' : '⚡ Upload PDF -> 200 MCQs'}
+                          <input
+                            type="file"
+                            accept=".pdf"
+                            hidden
+                            disabled={extractingTestId === t.id}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) handleExtractPdfForTest(t.id, f);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
                       </td>
                     </tr>
                   ))}
@@ -2921,6 +3272,156 @@ export default function App() {
                 <a href={modalData.screenshotUrl} target="_blank" rel="noreferrer" className="btn btn-outline">Open Full Image ↗</a>
                 <button className="btn btn-orange" onClick={() => setActiveModal(null)}>Close</button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'teacherHistory' && (
+          <div className="modal-overlay">
+            <div className="modal-box" style={{ maxWidth: '920px', width: '95vw', maxHeight: '88vh', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <h3>📜 Teacher Full History & Deleted Archive</h3>
+                <button className="btn btn-outline btn-sm" onClick={() => setActiveModal(null)}>✕ Close</button>
+              </div>
+              {teacherHistoryLoading && <p>Loading teacher history...</p>}
+              {!teacherHistoryLoading && teacherHistory && (
+                <div style={{ display: 'grid', gap: '14px' }}>
+                  <div style={{ padding: '12px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontWeight: 700, fontSize: '15px', color: '#0a1f5c' }}>
+                      {teacherHistory.user?.fullName} • {teacherHistory.profile?.verificationStatus || 'Pending'}
+                    </div>
+                    <div style={{ fontSize: '12.5px', color: '#475569', marginTop: '4px' }}>
+                      Email: {teacherHistory.user?.email || '-'} • Mobile: {teacherHistory.user?.mobileNumber || '-'} • City: {teacherHistory.user?.city || '-'}
+                    </div>
+                    <div style={{ fontSize: '12.5px', color: '#475569', marginTop: '4px' }}>
+                      UPI ID: <code>{teacherHistory.profile?.paymentUpiId || 'Not set'}</code> • Pay Phone: {teacherHistory.profile?.paymentPhone || '-'}
+                      {teacherHistory.profile?.paymentQrUrl && (
+                        <>
+                          {' • '}
+                          <a href={teacherHistory.profile.paymentQrUrl.startsWith('http') ? teacherHistory.profile.paymentQrUrl : `${ROOT_API.replace(/\/api$/, '')}${teacherHistory.profile.paymentQrUrl}`} target="_blank" rel="noreferrer">View QR ↗</a>
+                        </>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '8px', fontSize: '12.5px', fontWeight: 600 }}>
+                      <span>Gross Sales: ₹{Number(teacherHistory.summary?.totalGrossRevenue || 0).toFixed(2)}</span>
+                      <span>Net Earned: ₹{Number(teacherHistory.summary?.totalNetEarned || 0).toFixed(2)}</span>
+                      <span style={{ color: '#c2410c' }}>Pending Payout: ₹{Number(teacherHistory.summary?.pendingPayoutAmount || 0).toFixed(2)}</span>
+                      <span style={{ color: '#15803d' }}>Paid Out: ₹{Number(teacherHistory.summary?.paidOutAmount || 0).toFixed(2)}</span>
+                      <span>Udhar Khata: ₹{Number(teacherHistory.profile?.udharKhataBalance || 0).toFixed(2)}</span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <strong>Filter Archive:</strong>
+                    {['all', 'active', 'deleted'].map((f) => (
+                      <button key={f} className={`btn btn-sm ${teacherHistoryFilter === f ? 'btn-orange' : 'btn-outline'}`} onClick={() => setTeacherHistoryFilter(f)}>
+                        {f === 'all' ? 'All Items' : f === 'active' ? 'Active Only' : 'Deleted Archive Only'}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div>
+                    <h4 style={{ marginBottom: '6px' }}>Batches, Folders & Lectures ({(teacherHistory.batches || []).length})</h4>
+                    {(teacherHistory.batches || [])
+                      .filter((b) => teacherHistoryFilter === 'all' || (teacherHistoryFilter === 'deleted' ? b.isDeleted : !b.isDeleted))
+                      .map((b) => (
+                        <div key={`hb-${b.id}`} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', marginBottom: '8px', background: b.isDeleted ? '#fef2f2' : '#fff' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                            <strong>{b.title} ({b.subject} • {b.classGrade}) — ₹{b.monthlyFee}</strong>
+                            <span className={`badge ${b.isDeleted ? 'badge-red' : 'badge-green'}`}>
+                              {b.isDeleted ? `DELETED (${b.deletedByRole || 'Teacher'})` : 'ACTIVE'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: '11.5px', color: '#64748b' }}>
+                            Created: {b.createdAt ? new Date(b.createdAt).toLocaleString() : '-'}
+                            {b.deletedAt && ` • Deleted: ${new Date(b.deletedAt).toLocaleString()}`}
+                            {` • Enrolled: ${b.enrolledStudents || 0}`}
+                          </div>
+                          {(b.folders || []).length > 0 && (
+                            <div style={{ marginTop: '6px', paddingLeft: '10px', fontSize: '12px' }}>
+                              {(b.folders || []).map((fld) => (
+                                <div key={`hf-${fld.id}`} style={{ marginBottom: '4px' }}>
+                                  <span>📁 <strong>{fld.folderName}</strong> {fld.isDeleted && <em style={{ color: '#b91c1c' }}>(Deleted)</em>}</span>
+                                  <div style={{ paddingLeft: '14px', color: '#475569' }}>
+                                    {(fld.items || []).map((it) => (
+                                      <div key={`hi-${it.id}`}>• [{it.itemType}] {it.title} {it.isDeleted && <span style={{ color: '#b91c1c' }}>(Deleted)</span>}</div>
+                                    ))}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+
+                  <div>
+                    <h4 style={{ marginBottom: '6px' }}>Notes & Study Materials ({(teacherHistory.materials || []).length})</h4>
+                    <div className="table-wrap"><table>
+                      <thead><tr><th>Title</th><th>Subject</th><th>Price</th><th>Status</th><th>Timestamps</th></tr></thead>
+                      <tbody>
+                        {(teacherHistory.materials || [])
+                          .filter((m) => teacherHistoryFilter === 'all' || (teacherHistoryFilter === 'deleted' ? m.isDeleted : !m.isDeleted))
+                          .map((m) => (
+                            <tr key={`hm-${m.id}`} style={m.isDeleted ? { background: '#fef2f2' } : undefined}>
+                              <td><strong>{m.title}</strong></td>
+                              <td>{m.subject} ({m.classGrade})</td>
+                              <td>{Number(m.price || 0) <= 0 ? 'FREE' : `₹${m.price}`}</td>
+                              <td><span className={`badge ${m.isDeleted ? 'badge-red' : 'badge-green'}`}>{m.isDeleted ? 'DELETED (Archived)' : 'ACTIVE'}</span></td>
+                              <td style={{ fontSize: '11px' }}>
+                                Created: {m.createdAt ? new Date(m.createdAt).toLocaleString() : '-'}
+                                {m.deletedAt && <div>Deleted: {new Date(m.deletedAt).toLocaleString()}</div>}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table></div>
+                  </div>
+
+                  <div>
+                    <h4 style={{ marginBottom: '6px' }}>Test Series ({(teacherHistory.mockTests || []).length})</h4>
+                    <div className="table-wrap"><table>
+                      <thead><tr><th>Title</th><th>Subject</th><th>Price</th><th>MCQs</th><th>Status</th><th>Timestamps</th></tr></thead>
+                      <tbody>
+                        {(teacherHistory.mockTests || [])
+                          .filter((t) => teacherHistoryFilter === 'all' || (teacherHistoryFilter === 'deleted' ? t.isDeleted : !t.isDeleted))
+                          .map((t) => (
+                            <tr key={`ht-${t.id}`} style={t.isDeleted ? { background: '#fef2f2' } : undefined}>
+                              <td><strong>{t.title}</strong></td>
+                              <td>{t.subject} ({t.classGrade})</td>
+                              <td>{t.isFree || Number(t.price || 0) <= 0 ? 'FREE' : `₹${t.price}`}</td>
+                              <td>{t.questionCount ?? 0}</td>
+                              <td><span className={`badge ${t.isDeleted ? 'badge-red' : 'badge-green'}`}>{t.isDeleted ? 'DELETED (Archived)' : 'ACTIVE'}</span></td>
+                              <td style={{ fontSize: '11px' }}>
+                                Created: {t.createdAt ? new Date(t.createdAt).toLocaleString() : '-'}
+                                {t.deletedAt && <div>Deleted: {new Date(t.deletedAt).toLocaleString()}</div>}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table></div>
+                  </div>
+
+                  <div>
+                    <h4 style={{ marginBottom: '6px' }}>Payouts & Payment History ({(teacherHistory.payouts || []).length} Payouts • {(teacherHistory.transactions || []).length} Txns)</h4>
+                    <div className="table-wrap"><table>
+                      <thead><tr><th>Item</th><th>Gross</th><th>Commission</th><th>Net</th><th>Status</th><th>Ref / Date</th></tr></thead>
+                      <tbody>
+                        {(teacherHistory.payouts || []).map((p) => (
+                          <tr key={`hp-${p.id}`}>
+                            <td>{p.itemTitle}</td>
+                            <td>₹{p.grossAmount}</td>
+                            <td>₹{p.commissionAmount}</td>
+                            <td><strong>₹{p.amount}</strong></td>
+                            <td><span className={`badge ${p.status === 'Paid' ? 'badge-green' : 'badge-red'}`}>{p.status}</span></td>
+                            <td style={{ fontSize: '11px' }}>{p.settlementReference || '-'} • {p.requestedAt ? new Date(p.requestedAt).toLocaleDateString() : '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table></div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

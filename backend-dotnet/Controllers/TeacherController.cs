@@ -1295,7 +1295,7 @@ public class TeacherController : ControllerBase
 
     private bool IsAdminRole => User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
 
-    // 24. Owner-Scoped Delete Endpoints for Teacher Content
+    // 24. Owner-Scoped Soft-Delete Endpoints (preserves full archive & timestamps for Admin)
     [HttpDelete("batches/{id}")]
     [HttpPost("batches/{id}/delete")]
     public async Task<IActionResult> DeleteBatch(ulong id)
@@ -1303,43 +1303,38 @@ public class TeacherController : ControllerBase
         var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == id && (b.TeacherId == CurrentUserId || IsAdminRole));
         if (batch == null) return NotFound(new { message = "Batch not found or not owned by you." });
 
+        var roleLabel = IsAdminRole ? "Admin" : "Teacher";
+        var now = DateTime.UtcNow;
         await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = await _db.Database.BeginTransactionAsync();
-            var sessionIds = await _db.BatchLiveSessions.Where(s => s.BatchId == id).Select(s => s.Id).ToListAsync();
-            if (sessionIds.Count > 0)
-            {
-                var att = await _db.SessionAttendances.Where(a => a.BatchSessionId.HasValue && sessionIds.Contains(a.BatchSessionId.Value)).ToListAsync();
-                _db.SessionAttendances.RemoveRange(att);
-                var sessDoubts = await _db.StudentDoubts.Where(d => d.LiveSessionId.HasValue && sessionIds.Contains(d.LiveSessionId.Value)).ToListAsync();
-                _db.StudentDoubts.RemoveRange(sessDoubts);
-                var sessions = await _db.BatchLiveSessions.Where(s => s.BatchId == id).ToListAsync();
-                _db.BatchLiveSessions.RemoveRange(sessions);
-            }
-
-            var folderIds = await _db.BatchSubjectFolders.Where(f => f.BatchId == id).Select(f => f.Id).ToListAsync();
+            var folders = await _db.BatchSubjectFolders.Where(f => f.BatchId == id).ToListAsync();
+            var folderIds = folders.Select(f => f.Id).ToList();
             if (folderIds.Count > 0)
             {
                 var items = await _db.BatchPlaylistItems.Where(i => folderIds.Contains(i.FolderId)).ToListAsync();
-                _db.BatchPlaylistItems.RemoveRange(items);
-                var folders = await _db.BatchSubjectFolders.Where(f => f.BatchId == id).ToListAsync();
-                _db.BatchSubjectFolders.RemoveRange(folders);
+                foreach (var it in items)
+                {
+                    it.IsDeleted = true;
+                    it.DeletedAt = now;
+                    it.DeletedByRole = roleLabel;
+                }
+                foreach (var f in folders)
+                {
+                    f.IsDeleted = true;
+                    f.DeletedAt = now;
+                    f.DeletedByRole = roleLabel;
+                }
             }
 
-            var batchDoubts = await _db.StudentDoubts.Where(d => d.BatchId == id).ToListAsync();
-            _db.StudentDoubts.RemoveRange(batchDoubts);
-            var comments = await _db.ContentComments.Where(c => c.ItemType == "Batch" && c.ItemId == id).ToListAsync();
-            _db.ContentComments.RemoveRange(comments);
-            var subs = await _db.StudentSubscriptions.Where(s => s.ItemType == "Batch" && s.ItemId == id).ToListAsync();
-            _db.StudentSubscriptions.RemoveRange(subs);
-            var enrollments = await _db.BatchEnrollments.Where(e => e.BatchId == id).ToListAsync();
-            _db.BatchEnrollments.RemoveRange(enrollments);
-
-            _db.CourseBatches.Remove(batch);
+            batch.IsActive = false;
+            batch.IsDeleted = true;
+            batch.DeletedAt = now;
+            batch.DeletedByRole = roleLabel;
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
         });
-        return Ok(new { deleted = true, message = "Batch and its playlists/sessions deleted." });
+        return Ok(new { deleted = true, message = "Batch moved to archive (soft-deleted)." });
     }
 
     [HttpDelete("batches/folders/{id}")]
@@ -1352,12 +1347,21 @@ public class TeacherController : ControllerBase
         var ownsBatch = IsAdminRole || await _db.CourseBatches.AnyAsync(b => b.Id == folder.BatchId && b.TeacherId == CurrentUserId);
         if (!ownsBatch) return Forbid();
 
+        var roleLabel = IsAdminRole ? "Admin" : "Teacher";
+        var now = DateTime.UtcNow;
         await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var tx = await _db.Database.BeginTransactionAsync();
             var items = await _db.BatchPlaylistItems.Where(i => i.FolderId == id).ToListAsync();
-            _db.BatchPlaylistItems.RemoveRange(items);
-            _db.BatchSubjectFolders.Remove(folder);
+            foreach (var it in items)
+            {
+                it.IsDeleted = true;
+                it.DeletedAt = now;
+                it.DeletedByRole = roleLabel;
+            }
+            folder.IsDeleted = true;
+            folder.DeletedAt = now;
+            folder.DeletedByRole = roleLabel;
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
         });
@@ -1376,13 +1380,10 @@ public class TeacherController : ControllerBase
         var ownsBatch = IsAdminRole || (folder != null && await _db.CourseBatches.AnyAsync(b => b.Id == folder.BatchId && b.TeacherId == CurrentUserId));
         if (!ownsBatch) return Forbid();
 
-        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var tx = await _db.Database.BeginTransactionAsync();
-            _db.BatchPlaylistItems.Remove(item);
-            await _db.SaveChangesAsync();
-            await tx.CommitAsync();
-        });
+        item.IsDeleted = true;
+        item.DeletedAt = DateTime.UtcNow;
+        item.DeletedByRole = IsAdminRole ? "Admin" : "Teacher";
+        await _db.SaveChangesAsync();
         return Ok(new { deleted = true, message = "Playlist item deleted." });
     }
 
@@ -1417,17 +1418,11 @@ public class TeacherController : ControllerBase
         var mat = await _db.StudyMaterials.FirstOrDefaultAsync(m => m.Id == id && (m.TeacherId == CurrentUserId || IsAdminRole));
         if (mat == null) return NotFound(new { message = "Study material not found or not owned by you." });
 
-        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var tx = await _db.Database.BeginTransactionAsync();
-            var comments = await _db.ContentComments.Where(c => c.ItemType == "Notes" && c.ItemId == id).ToListAsync();
-            _db.ContentComments.RemoveRange(comments);
-            var subs = await _db.StudentSubscriptions.Where(s => s.ItemType == "StudyMaterial" && s.ItemId == id).ToListAsync();
-            _db.StudentSubscriptions.RemoveRange(subs);
-            _db.StudyMaterials.Remove(mat);
-            await _db.SaveChangesAsync();
-            await tx.CommitAsync();
-        });
+        mat.IsActive = false;
+        mat.IsDeleted = true;
+        mat.DeletedAt = DateTime.UtcNow;
+        mat.DeletedByRole = IsAdminRole ? "Admin" : "Teacher";
+        await _db.SaveChangesAsync();
         return Ok(new { deleted = true, message = "Study material deleted." });
     }
 
@@ -1438,21 +1433,11 @@ public class TeacherController : ControllerBase
         var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == id && (t.TeacherId == CurrentUserId || IsAdminRole));
         if (test == null) return NotFound(new { message = "Mock test not found or not owned by you." });
 
-        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var tx = await _db.Database.BeginTransactionAsync();
-            var questions = await _db.TestQuestions.Where(q => q.TestId == id).ToListAsync();
-            _db.TestQuestions.RemoveRange(questions);
-            var attempts = await _db.TestAttempts.Where(a => a.TestId == id).ToListAsync();
-            _db.TestAttempts.RemoveRange(attempts);
-            var comments = await _db.ContentComments.Where(c => c.ItemType == "TestSeries" && c.ItemId == id).ToListAsync();
-            _db.ContentComments.RemoveRange(comments);
-            var subs = await _db.StudentSubscriptions.Where(s => s.ItemType == "MockTest" && s.ItemId == id).ToListAsync();
-            _db.StudentSubscriptions.RemoveRange(subs);
-            _db.WeeklyMockTests.Remove(test);
-            await _db.SaveChangesAsync();
-            await tx.CommitAsync();
-        });
+        test.IsActive = false;
+        test.IsDeleted = true;
+        test.DeletedAt = DateTime.UtcNow;
+        test.DeletedByRole = IsAdminRole ? "Admin" : "Teacher";
+        await _db.SaveChangesAsync();
         return Ok(new { deleted = true, message = "Mock test deleted." });
     }
 

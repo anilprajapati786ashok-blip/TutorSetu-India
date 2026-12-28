@@ -288,6 +288,27 @@ public class PaymentsController : ControllerBase
         };
 
         _db.ManualPaymentProofs.Add(proof);
+
+        var rcvTpl = await _db.AdminMessageTemplates.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.TemplateKey == "payment_received_student" && t.IsActive);
+        if (rcvTpl != null)
+        {
+            var payer = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == CurrentUserId);
+            var body = rcvTpl.BodyTemplate
+                .Replace("{student_name}", payer?.FullName ?? "Student")
+                .Replace("{item_title}", proof.ItemTitle)
+                .Replace("{amount}", proof.Amount.ToString("0.##"));
+            _db.Notifications.Add(new AppNotification
+            {
+                UserId = CurrentUserId,
+                TargetRole = (payer?.Role ?? "student").ToLowerInvariant(),
+                Title = rcvTpl.Title,
+                Message = body,
+                Type = "payment",
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+
         await _db.SaveChangesAsync();
 
         return Ok(new

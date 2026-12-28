@@ -91,6 +91,8 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
   List<dynamic> _tutors = [];
   List<dynamic> _catalogCategories = [];
   List<dynamic> _liveBatches = [];
+  List<dynamic> _notifications = [];
+  int _unreadNotifs = 0;
   Map<String, dynamic> _studentProfile = {};
 
   String _selectedParentCat = 'All';
@@ -127,15 +129,105 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
       ApiService.getCatalogCategories(),
       ApiService.getStudentProfile(),
       ApiService.getActiveBatches(),
+      ApiService.getNotifications(),
     ]);
     if (mounted) {
+      final notifData = results[3] as Map<String, dynamic>;
       setState(() {
         _catalogCategories = results[0] as List<dynamic>;
         _studentProfile = results[1] as Map<String, dynamic>;
         _liveBatches = results[2] as List<dynamic>;
+        _notifications = (notifData['items'] as List?) ?? [];
+        _unreadNotifs = ((notifData['unreadCount'] ?? 0) as num).toInt();
       });
     }
     await _fetchTutors();
+  }
+
+  Future<void> _openNotificationsSheet() async {
+    if (_unreadNotifs > 0) {
+      setState(() => _unreadNotifs = 0);
+      ApiService.markNotificationsRead();
+    }
+    final latest = await ApiService.getNotifications();
+    if (mounted) {
+      setState(() => _notifications = (latest['items'] as List?) ?? _notifications);
+    }
+    if (!mounted) return;
+    final t = AppLanguageController.t;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (_) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.65,
+        maxChildSize: 0.9,
+        builder: (_, ctrl) => Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[400], borderRadius: BorderRadius.circular(2))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.notifications_active_rounded, color: TutorSetuTheme.saffronOrange),
+                  const SizedBox(width: 8),
+                  Text(t('Notifications & Updates', 'सूचनाएं और अपडेट'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: _notifications.isEmpty
+                  ? Center(child: Text(t('No notifications yet.', 'अभी कोई सूचना नहीं है।')))
+                  : ListView.separated(
+                      controller: ctrl,
+                      padding: const EdgeInsets.all(14),
+                      itemCount: _notifications.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (_, i) {
+                        final n = _notifications[i] as Map<String, dynamic>;
+                        final type = (n['type'] ?? 'system').toString().toLowerCase();
+                        IconData icon = Icons.notifications_rounded;
+                        Color col = TutorSetuTheme.navyBlue;
+                        if (type == 'payment') {
+                          icon = Icons.verified_rounded;
+                          col = Colors.green;
+                        } else if (type == 'offer') {
+                          icon = Icons.local_offer_rounded;
+                          col = TutorSetuTheme.saffronOrange;
+                        } else if (type == 'news') {
+                          icon = Icons.newspaper_rounded;
+                          col = const Color(0xFF1652E6);
+                        }
+                        return Card(
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.withValues(alpha: 0.2))),
+                          child: ListTile(
+                            leading: CircleAvatar(backgroundColor: col.withValues(alpha: 0.12), child: Icon(icon, color: col, size: 20)),
+                            title: Text((n['title'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const SizedBox(height: 3),
+                                Text((n['message'] ?? '').toString(), style: const TextStyle(fontSize: 12.5)),
+                                if (n['createdAt'] != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: Text(n['createdAt'].toString().split('T').first, style: TextStyle(fontSize: 10.5, color: Colors.grey[600])),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _fetchTutors() async {
@@ -387,7 +479,17 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _openNotificationsSheet,
+                        icon: Badge(
+                          isLabelVisible: _unreadNotifs > 0,
+                          label: Text('$_unreadNotifs'),
+                          child: const Icon(Icons.notifications_outlined, color: Colors.white, size: 21),
+                        ),
+                        tooltip: 'Notifications',
+                      ),
                       // Dark/Light Mode Toggle
                       IconButton(
                         visualDensity: VisualDensity.compact,

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using UglyToad.PdfPig;
 
 namespace TutorSetu.API.Services;
@@ -198,9 +199,14 @@ public class AiStudioService
         }
 
         var model = (_config["Gemini:Model"] ?? string.Empty).Trim();
+        const int maxTotalQuestions = 200;
 
-        var prompt = $@"Extract ALL multiple-choice questions (MCQs) from this {subject} ({classGrade}) question paper PDF.
-Return ONLY valid JSON with this exact schema:
+        string BuildChunkPrompt(string? chunkText, int chunkIdx, int totalChunks)
+        {
+            var chunkHeader = totalChunks > 1
+                ? $"[Chunk {chunkIdx + 1} of {totalChunks}] "
+                : string.Empty;
+            var basePrompt = $@"{chunkHeader}Extract ALL questions from this {subject} ({classGrade}) question paper / study PDF and output ONLY valid JSON with this exact schema:
 {{
   ""questions"": [
     {{
@@ -210,126 +216,175 @@ Return ONLY valid JSON with this exact schema:
       ""optionC"": ""Option C text without (C) prefix"",
       ""optionD"": ""Option D text without (D) prefix"",
       ""correctOption"": ""A"",
-      ""explanation"": ""Brief step-by-step solution"",
+      ""explanation"": ""Concise step-by-step solution"",
       ""marks"": 1
     }}
   ]
 }}
 Rules:
-- correctOption MUST be strictly one uppercase letter: A, B, C, or D. If an answer key is in the PDF use it; otherwise solve accurately.
-- Preserve all equations, subscripts/superscripts, and bilingual text cleanly.
-- Extract up to 100 questions present in the PDF.";
+1. Extract EVERY MCQ verbatim with its exact options and answer key (or solve accurately if answer key is absent).
+2. AUTOMATICALLY CONVERT any Subjective / Short-Answer / Long-Answer / Numerical question in the PDF into a clean live CBT MCQ by creating 4 realistic, non-trivial options (A, B, C, D) with 1 strictly correct option and a concise explanation — DO NOT skip subjective questions!
+3. correctOption MUST be strictly one uppercase letter: A, B, C, or D.
+4. Preserve all equations, subscripts/superscripts, and bilingual text cleanly.
+5. Extract every distinct question in this section (up to 200 questions total across the document).";
 
-        string? text = null;
-        string? geminiErr = hasGemini ? null : "Gemini:ApiKey not configured";
+            return string.IsNullOrWhiteSpace(chunkText)
+                ? basePrompt
+                : $"{basePrompt}\n\nQUESTION PAPER TEXT:\n{chunkText}";
+        }
 
-        if (hasGemini)
+        var pdfText = ExtractPdfTextWithPdfPig(pdfBytes, 200000);
+        var collected = new List<ExtractedMcqDto>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var chunkErrors = new List<string>();
+
+        void MergeExtractedJson(string rawJson)
         {
-            var parts = new List<object>
+            var clean = StripCodeFences(rawJson).Trim();
+            using var parsed = JsonDocument.Parse(clean);
+            if (!parsed.RootElement.TryGetProperty("questions", out var qs) || qs.ValueKind != JsonValueKind.Array)
+                return;
+
+            foreach (var q in qs.EnumerateArray())
             {
-                new { text = prompt },
-                new
+                if (collected.Count >= maxTotalQuestions) break;
+                var qt = q.TryGetProperty("questionText", out var qtEl) ? qtEl.GetString() ?? "" : "";
+                var oa = q.TryGetProperty("optionA", out var oaEl) ? oaEl.GetString() ?? "" : "";
+                var ob = q.TryGetProperty("optionB", out var obEl) ? obEl.GetString() ?? "" : "";
+                var oc = q.TryGetProperty("optionC", out var ocEl) ? ocEl.GetString() ?? "" : "";
+                var od = q.TryGetProperty("optionD", out var odEl) ? odEl.GetString() ?? "" : "";
+                var corr = (q.TryGetProperty("correctOption", out var cEl) ? cEl.GetString() ?? "A" : "A").Trim().ToUpperInvariant();
+                if (corr is not ("A" or "B" or "C" or "D")) corr = "A";
+                var exp = q.TryGetProperty("explanation", out var eEl) ? eEl.GetString() : null;
+                decimal marks = 1.0m;
+                if (q.TryGetProperty("marks", out var mEl) && mEl.TryGetDecimal(out var mv) && mv > 0) marks = mv;
+
+                var trimmedQt = qt.Trim();
+                if (string.IsNullOrWhiteSpace(trimmedQt)) continue;
+                var normKey = Regex.Replace(trimmedQt.ToLowerInvariant(), @"\s+", " ");
+                if (!seen.Add(normKey)) continue;
+
+                collected.Add(new ExtractedMcqDto(trimmedQt, oa.Trim(), ob.Trim(), oc.Trim(), od.Trim(), corr, exp?.Trim(), marks));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(pdfText) && pdfText.Length >= 80)
+        {
+            var chunks = SplitTextIntoChunks(pdfText, 12000, 800);
+            for (int i = 0; i < chunks.Count && collected.Count < maxTotalQuestions; i++)
+            {
+                var chunkPrompt = BuildChunkPrompt(chunks[i], i, chunks.Count);
+                string? chunkJson = null;
+                string? geminiErr = hasGemini ? null : "Gemini:ApiKey not configured";
+
+                if (hasGemini)
                 {
-                    inline_data = new
+                    var payload = new
                     {
-                        mime_type = "application/pdf",
-                        data = Convert.ToBase64String(pdfBytes)
+                        contents = new[] { new { role = "user", parts = new object[] { new { text = chunkPrompt } } } },
+                        generationConfig = new { temperature = 0.2, responseMimeType = "application/json" }
+                    };
+                    var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, geminiKey, JsonSerializer.Serialize(payload), ct);
+                    if (callOk)
+                    {
+                        try
+                        {
+                            using var outer = JsonDocument.Parse(body);
+                            chunkJson = outer.RootElement
+                                .GetProperty("candidates")[0]
+                                .GetProperty("content")
+                                .GetProperty("parts")[0]
+                                .GetProperty("text")
+                                .GetString() ?? string.Empty;
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "Unexpected Gemini JSON envelope in chunk {Chunk}.", i + 1);
+                            geminiErr = "Gemini -> Unexpected response envelope";
+                        }
+                    }
+                    else
+                    {
+                        geminiErr = callErr ?? "Gemini failed";
                     }
                 }
-            };
 
+                if (string.IsNullOrWhiteSpace(chunkJson) && hasGroq)
+                {
+                    var (groqOk, groqErr, groqText) = await CallGroqAsync(chunkPrompt, 0.2, true, ct, maxTokens: 8192);
+                    if (groqOk) chunkJson = groqText;
+                    else chunkErrors.Add($"Chunk {i + 1}: {geminiErr} | Groq -> {groqErr}");
+                }
+                else if (string.IsNullOrWhiteSpace(chunkJson))
+                {
+                    chunkErrors.Add($"Chunk {i + 1}: {geminiErr}");
+                }
+
+                if (!string.IsNullOrWhiteSpace(chunkJson))
+                {
+                    try { MergeExtractedJson(chunkJson); }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to parse JSON for PDF chunk {Chunk}.", i + 1);
+                        chunkErrors.Add($"Chunk {i + 1}: Invalid JSON returned by AI");
+                    }
+                }
+            }
+        }
+        else
+        {
+            // Scanned/image-only PDF path via Gemini Vision inline_data
+            if (!hasGemini)
+            {
+                return (false, "PDF has no selectable text (scanned PDF) and Gemini:ApiKey is not configured for Vision OCR.", new List<ExtractedMcqDto>());
+            }
+
+            var visionPrompt = BuildChunkPrompt(null, 0, 1);
+            var parts = new List<object>
+            {
+                new { text = visionPrompt },
+                new { inline_data = new { mime_type = "application/pdf", data = Convert.ToBase64String(pdfBytes) } }
+            };
             var payload = new
             {
                 contents = new[] { new { role = "user", parts } },
-                generationConfig = new
-                {
-                    temperature = 0.2,
-                    responseMimeType = "application/json"
-                }
+                generationConfig = new { temperature = 0.2, responseMimeType = "application/json" }
             };
 
             var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, geminiKey, JsonSerializer.Serialize(payload), ct);
-            if (callOk)
+            if (!callOk)
+                return (false, callErr ?? "AI PDF extraction failed.", new List<ExtractedMcqDto>());
+
+            try
             {
-                try
-                {
-                    using var outer = JsonDocument.Parse(body);
-                    text = outer.RootElement
-                        .GetProperty("candidates")[0]
-                        .GetProperty("content")
-                        .GetProperty("parts")[0]
-                        .GetProperty("text")
-                        .GetString() ?? string.Empty;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Unexpected Gemini JSON envelope during PDF MCQ extraction.");
-                    geminiErr = "Gemini -> Unexpected response envelope";
-                }
+                using var outer = JsonDocument.Parse(body);
+                var text = outer.RootElement
+                    .GetProperty("candidates")[0]
+                    .GetProperty("content")
+                    .GetProperty("parts")[0]
+                    .GetProperty("text")
+                    .GetString() ?? string.Empty;
+                MergeExtractedJson(text);
             }
-            else
+            catch (Exception ex)
             {
-                geminiErr = callErr ?? "AI PDF extraction failed.";
+                _logger.LogError(ex, "Failed to parse Gemini Vision PDF extraction output.");
+                return (false, "Could not parse questions from the scanned PDF.", new List<ExtractedMcqDto>());
             }
         }
 
-        if (string.IsNullOrWhiteSpace(text))
+        if (collected.Count == 0)
         {
-            if (!hasGroq)
-                return (false, geminiErr ?? "AI PDF extraction failed.", new List<ExtractedMcqDto>());
-
-            var pdfText = ExtractPdfTextWithPdfPig(pdfBytes);
-            if (string.IsNullOrWhiteSpace(pdfText))
-            {
-                return (false, $"{geminiErr} | Groq -> Could not extract selectable text from PDF (scanned/image-only PDF).", new List<ExtractedMcqDto>());
-            }
-
-            var groqPrompt = $"{prompt}\n\nQUESTION PAPER PDF TEXT:\n{pdfText}";
-            var (groqOk, groqErr, groqText) = await CallGroqAsync(groqPrompt, 0.2, true, ct);
-            if (!groqOk)
-                return (false, $"{geminiErr} | Groq -> {groqErr}", new List<ExtractedMcqDto>());
-
-            text = groqText;
+            var errMsg = chunkErrors.Count > 0
+                ? string.Join(" | ", chunkErrors.Take(3))
+                : "No MCQ or subjective questions could be detected in this PDF.";
+            return (false, errMsg, collected);
         }
 
-        try
-        {
-            text = StripCodeFences(text).Trim();
-            using var parsed = JsonDocument.Parse(text);
-            var list = new List<ExtractedMcqDto>();
-            if (parsed.RootElement.TryGetProperty("questions", out var qs) && qs.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var q in qs.EnumerateArray())
-                {
-                    var qt = q.TryGetProperty("questionText", out var qtEl) ? qtEl.GetString() ?? "" : "";
-                    var oa = q.TryGetProperty("optionA", out var oaEl) ? oaEl.GetString() ?? "" : "";
-                    var ob = q.TryGetProperty("optionB", out var obEl) ? obEl.GetString() ?? "" : "";
-                    var oc = q.TryGetProperty("optionC", out var ocEl) ? ocEl.GetString() ?? "" : "";
-                    var od = q.TryGetProperty("optionD", out var odEl) ? odEl.GetString() ?? "" : "";
-                    var corr = (q.TryGetProperty("correctOption", out var cEl) ? cEl.GetString() ?? "A" : "A").Trim().ToUpperInvariant();
-                    if (corr is not ("A" or "B" or "C" or "D")) corr = "A";
-                    var exp = q.TryGetProperty("explanation", out var eEl) ? eEl.GetString() : null;
-                    decimal marks = 1.0m;
-                    if (q.TryGetProperty("marks", out var mEl) && mEl.TryGetDecimal(out var mv) && mv > 0) marks = mv;
-
-                    if (!string.IsNullOrWhiteSpace(qt))
-                        list.Add(new ExtractedMcqDto(qt.Trim(), oa.Trim(), ob.Trim(), oc.Trim(), od.Trim(), corr, exp?.Trim(), marks));
-                }
-            }
-
-            if (list.Count == 0)
-                return (false, "No MCQ questions could be detected in this PDF.", list);
-
-            return (true, null, list);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to extract MCQs from PDF.");
-            return (false, "Could not parse MCQs from the PDF. Ensure it contains readable multiple-choice questions.", new List<ExtractedMcqDto>());
-        }
+        return (true, null, collected);
     }
 
-    private string ExtractPdfTextWithPdfPig(byte[] pdfBytes)
+    private string ExtractPdfTextWithPdfPig(byte[] pdfBytes, int maxChars = 200000)
     {
         try
         {
@@ -342,10 +397,10 @@ Rules:
                     sb.AppendLine(page.Text);
                     sb.AppendLine();
                 }
-                if (sb.Length >= 24000) break;
+                if (sb.Length >= maxChars) break;
             }
             var res = sb.ToString().Trim();
-            return res.Length > 24000 ? res[..24000] : res;
+            return res.Length > maxChars ? res[..maxChars] : res;
         }
         catch (Exception ex)
         {
@@ -354,11 +409,40 @@ Rules:
         }
     }
 
+    private static List<string> SplitTextIntoChunks(string text, int chunkSize = 12000, int overlap = 800)
+    {
+        var chunks = new List<string>();
+        if (string.IsNullOrWhiteSpace(text)) return chunks;
+        if (text.Length <= chunkSize)
+        {
+            chunks.Add(text);
+            return chunks;
+        }
+
+        int start = 0;
+        while (start < text.Length)
+        {
+            int end = Math.Min(start + chunkSize, text.Length);
+            if (end < text.Length)
+            {
+                int breakAt = text.LastIndexOf('\n', end - 1, Math.Min(1500, end - start));
+                if (breakAt > start + (chunkSize / 2))
+                    end = breakAt + 1;
+            }
+            var slice = text[start..end].Trim();
+            if (!string.IsNullOrEmpty(slice)) chunks.Add(slice);
+            if (end >= text.Length) break;
+            start = Math.Max(start + 1, end - overlap);
+        }
+        return chunks;
+    }
+
     private async Task<(bool Ok, string? ErrorMessage, string TextContent)> CallGroqAsync(
         string userPrompt,
         double temperature,
         bool expectJson,
-        CancellationToken ct)
+        CancellationToken ct,
+        int maxTokens = 8192)
     {
         var groqKey = (_config["Groq:ApiKey"] ?? Environment.GetEnvironmentVariable("GROQ_API_KEY") ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(groqKey))
@@ -373,13 +457,15 @@ Rules:
                 model = groqModel,
                 messages = new[] { new { role = "user", content = userPrompt } },
                 temperature,
+                max_tokens = maxTokens,
                 response_format = new { type = "json_object" }
             }
             : new
             {
                 model = groqModel,
                 messages = new[] { new { role = "user", content = userPrompt } },
-                temperature
+                temperature,
+                max_tokens = maxTokens
             };
 
         using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/chat/completions")

@@ -287,6 +287,68 @@ try
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
     await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE course_batches
+          ADD COLUMN IF NOT EXISTS is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS deleted_at DATETIME NULL,
+          ADD COLUMN IF NOT EXISTS deleted_by_role VARCHAR(20) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE batch_subject_folders
+          ADD COLUMN IF NOT EXISTS is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS deleted_at DATETIME NULL,
+          ADD COLUMN IF NOT EXISTS deleted_by_role VARCHAR(20) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE batch_playlist_items
+          ADD COLUMN IF NOT EXISTS is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS deleted_at DATETIME NULL,
+          ADD COLUMN IF NOT EXISTS deleted_by_role VARCHAR(20) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE study_materials
+          ADD COLUMN IF NOT EXISTS is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS deleted_at DATETIME NULL,
+          ADD COLUMN IF NOT EXISTS deleted_by_role VARCHAR(20) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE weekly_mock_tests
+          ADD COLUMN IF NOT EXISTS is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS deleted_at DATETIME NULL,
+          ADD COLUMN IF NOT EXISTS deleted_by_role VARCHAR(20) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        CREATE TABLE IF NOT EXISTS admin_message_templates (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          template_key VARCHAR(80) NOT NULL UNIQUE,
+          title VARCHAR(200) NOT NULL,
+          body_template TEXT NOT NULL,
+          is_active BOOLEAN NOT NULL DEFAULT TRUE,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        INSERT INTO admin_message_templates (template_key, title, body_template, is_active)
+        SELECT 'payment_verified_student', 'Payment Verified! 🎉', 'Namaste {student_name}, aapka ₹{amount} payment verify ho gaya hai aur ""{item_title}"" ab unlock ho chuka hai. Happy learning on TutorSetu India!', TRUE
+        WHERE NOT EXISTS (SELECT 1 FROM admin_message_templates WHERE template_key = 'payment_verified_student');
+        INSERT INTO admin_message_templates (template_key, title, body_template, is_active)
+        SELECT 'payment_received_student', 'Payment Proof Received', 'Namaste {student_name}, ""{item_title}"" (₹{amount}) ke liye aapka payment screenshot & UTR receive ho gaya hai. Admin verification ke baad turant access chalu ho jayega.', TRUE
+        WHERE NOT EXISTS (SELECT 1 FROM admin_message_templates WHERE template_key = 'payment_received_student');
+        INSERT INTO admin_message_templates (template_key, title, body_template, is_active)
+        SELECT 'batch_enrolled_student', 'Batch Enrolled Successfully', 'Welcome {student_name}! Aap ""{item_title}"" batch mein enroll ho chuke hain. Live classes aur notes ab App mein open kar sakte hain.', TRUE
+        WHERE NOT EXISTS (SELECT 1 FROM admin_message_templates WHERE template_key = 'batch_enrolled_student');
+        INSERT INTO admin_message_templates (template_key, title, body_template, is_active)
+        SELECT 'ai_plan_approved_teacher', 'AI Studio Plan Activated! ⚡', 'Namaste {teacher_name}, aapka ""{item_title}"" AI Studio plan approve ho gaya hai! Ab aap notes aur mock tests generate kar sakte hain.', TRUE
+        WHERE NOT EXISTS (SELECT 1 FROM admin_message_templates WHERE template_key = 'ai_plan_approved_teacher');");
+    await db.Database.ExecuteSqlRawAsync(@"
+        CREATE TABLE IF NOT EXISTS notifications (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          user_id BIGINT UNSIGNED NULL,
+          target_role VARCHAR(20) NOT NULL DEFAULT 'all',
+          title VARCHAR(200) NOT NULL,
+          message TEXT NOT NULL,
+          type VARCHAR(30) NOT NULL DEFAULT 'system',
+          is_read BOOLEAN NOT NULL DEFAULT FALSE,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_notif_user (user_id),
+          INDEX idx_notif_role (target_role),
+          INDEX idx_notif_created (created_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+
+    await db.Database.ExecuteSqlRawAsync(@"
         CREATE TABLE IF NOT EXISTS app_migrations (
           migration_key VARCHAR(120) PRIMARY KEY,
           applied_at DATETIME NOT NULL

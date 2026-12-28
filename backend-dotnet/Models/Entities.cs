@@ -208,6 +208,9 @@ public class CourseBatch
     [Column("promotion_status")] public string PromotionStatus { get; set; } = "none";
     [Column("is_private_home_tuition")] public bool IsPrivateHomeTuition { get; set; }
     [Column("assigned_student_ids_csv")] public string? AssignedStudentIdsCsv { get; set; }
+    [Column("is_deleted")] public bool IsDeleted { get; set; }
+    [Column("deleted_at")] public DateTime? DeletedAt { get; set; }
+    [Column("deleted_by_role")] public string? DeletedByRole { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -406,6 +409,9 @@ public class WeeklyMockTest
     [Column("promotion_status")] public string PromotionStatus { get; set; } = "none";
     [Column("is_private_home_tuition")] public bool IsPrivateHomeTuition { get; set; }
     [Column("assigned_student_ids_csv")] public string? AssignedStudentIdsCsv { get; set; }
+    [Column("is_deleted")] public bool IsDeleted { get; set; }
+    [Column("deleted_at")] public DateTime? DeletedAt { get; set; }
+    [Column("deleted_by_role")] public string? DeletedByRole { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -461,6 +467,9 @@ public class StudyMaterial
     [Column("is_active")] public bool IsActive { get; set; } = true;
     [Column("is_private_home_tuition")] public bool IsPrivateHomeTuition { get; set; }
     [Column("assigned_student_ids_csv")] public string? AssignedStudentIdsCsv { get; set; }
+    [Column("is_deleted")] public bool IsDeleted { get; set; }
+    [Column("deleted_at")] public DateTime? DeletedAt { get; set; }
+    [Column("deleted_by_role")] public string? DeletedByRole { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -610,6 +619,9 @@ public class BatchSubjectFolder
     [Column("sort_order")] public int SortOrder { get; set; }
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("parent_folder_id")] public ulong? ParentFolderId { get; set; }
+    [Column("is_deleted")] public bool IsDeleted { get; set; }
+    [Column("deleted_at")] public DateTime? DeletedAt { get; set; }
+    [Column("deleted_by_role")] public string? DeletedByRole { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -626,6 +638,9 @@ public class BatchPlaylistItem
     [Column("is_free_preview")] public bool IsFreePreview { get; set; }
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("mock_test_id")] public ulong? MockTestId { get; set; }
+    [Column("is_deleted")] public bool IsDeleted { get; set; }
+    [Column("deleted_at")] public DateTime? DeletedAt { get; set; }
+    [Column("deleted_by_role")] public string? DeletedByRole { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -791,5 +806,29 @@ public class AiStudioUsageLog
     [Column("document_id")] public ulong? DocumentId { get; set; }
     [Column("action_type")] public string ActionType { get; set; } = "generate";
     [Column("credits_used")] public int CreditsUsed { get; set; } = 1;
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("admin_message_templates")]
+public class AdminMessageTemplate
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("template_key")] public string TemplateKey { get; set; } = string.Empty;
+    [Column("title")] public string Title { get; set; } = string.Empty;
+    [Column("body_template")] public string BodyTemplate { get; set; } = string.Empty;
+    [Column("is_active")] public bool IsActive { get; set; } = true;
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("notifications")]
+public class AppNotification
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("user_id")] public ulong? UserId { get; set; }
+    [Column("target_role")] public string TargetRole { get; set; } = "all";
+    [Column("title")] public string Title { get; set; } = string.Empty;
+    [Column("message")] public string Message { get; set; } = string.Empty;
+    [Column("type")] public string Type { get; set; } = "system";
+    [Column("is_read")] public bool IsRead { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
