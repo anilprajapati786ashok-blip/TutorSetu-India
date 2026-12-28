@@ -1297,6 +1297,7 @@ public class TeacherController : ControllerBase
 
     // 24. Owner-Scoped Delete Endpoints for Teacher Content
     [HttpDelete("batches/{id}")]
+    [HttpPost("batches/{id}/delete")]
     public async Task<IActionResult> DeleteBatch(ulong id)
     {
         var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == id && (b.TeacherId == CurrentUserId || IsAdminRole));
@@ -1342,6 +1343,7 @@ public class TeacherController : ControllerBase
     }
 
     [HttpDelete("batches/folders/{id}")]
+    [HttpPost("batches/folders/{id}/delete")]
     public async Task<IActionResult> DeleteBatchFolder(ulong id)
     {
         var folder = await _db.BatchSubjectFolders.FirstOrDefaultAsync(f => f.Id == id);
@@ -1363,6 +1365,8 @@ public class TeacherController : ControllerBase
     }
 
     [HttpDelete("batches/items/{id}")]
+    [HttpPost("batches/items/{id}/delete")]
+    [HttpPost("batches/playlist-items/{id}/delete")]
     public async Task<IActionResult> DeleteBatchPlaylistItem(ulong id)
     {
         var item = await _db.BatchPlaylistItems.FirstOrDefaultAsync(i => i.Id == id);
@@ -1383,6 +1387,7 @@ public class TeacherController : ControllerBase
     }
 
     [HttpDelete("live-sessions/{id}")]
+    [HttpPost("live-sessions/{id}/delete")]
     public async Task<IActionResult> DeleteLiveSession(ulong id)
     {
         var session = await _db.BatchLiveSessions.FirstOrDefaultAsync(s => s.Id == id);
@@ -1406,6 +1411,7 @@ public class TeacherController : ControllerBase
     }
 
     [HttpDelete("study-materials/{id}")]
+    [HttpPost("study-materials/{id}/delete")]
     public async Task<IActionResult> DeleteStudyMaterial(ulong id)
     {
         var mat = await _db.StudyMaterials.FirstOrDefaultAsync(m => m.Id == id && (m.TeacherId == CurrentUserId || IsAdminRole));
@@ -1426,6 +1432,7 @@ public class TeacherController : ControllerBase
     }
 
     [HttpDelete("mock-tests/{id}")]
+    [HttpPost("mock-tests/{id}/delete")]
     public async Task<IActionResult> DeleteMockTest(ulong id)
     {
         var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == id && (t.TeacherId == CurrentUserId || IsAdminRole));
@@ -1450,6 +1457,7 @@ public class TeacherController : ControllerBase
     }
 
     [HttpDelete("mock-tests/questions/{id}")]
+    [HttpPost("mock-tests/questions/{id}/delete")]
     public async Task<IActionResult> DeleteMockTestQuestion(ulong id)
     {
         var question = await _db.TestQuestions.FirstOrDefaultAsync(q => q.Id == id);

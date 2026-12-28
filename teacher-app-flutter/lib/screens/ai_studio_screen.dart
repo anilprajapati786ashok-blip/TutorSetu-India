@@ -12,6 +12,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 
@@ -227,6 +228,10 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
     final utrCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     bool submitting = false;
+    bool uploadingShot = false;
+    String? screenshotUrl;
+    String? screenshotName;
+    final freeTrialEligible = _access['freeTrialEligible'] == true;
     final adminPay = await TeacherApiService.getAdminPaymentInfo();
     final adminUpi = (adminPay['paymentUpiId'] ?? '').toString().trim();
     final adminPhone = (adminPay['paymentPhone'] ?? '').toString().trim();
@@ -241,32 +246,59 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
               ? 'upi://pay?pa=$adminUpi&pn=TutorSetu%20India&am=${planPrice.toStringAsFixed(2)}&cu=INR&tn=${Uri.encodeComponent("AI Studio $plan Plan")}'
               : '';
           final qrImg = upiUri.isNotEmpty
-              ? 'https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${Uri.encodeComponent(upiUri)}'
+              ? 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${Uri.encodeComponent(upiUri)}'
               : '';
           return AlertDialog(
             title: const Text('Unlock / Upgrade AI Studio', style: TextStyle(fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (freeTrialEligible) ...[
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: TutorSetuTeacherTheme.successGreen,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: submitting
+                          ? null
+                          : () async {
+                              setDlg(() => submitting = true);
+                              final res = await TeacherApiService.activateAiStudioFreeTrial();
+                              if (!ctx.mounted) return;
+                              Navigator.pop(ctx);
+                              if (!mounted) return;
+                              if (res['error'] != null) {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(res['error'].toString())));
+                              } else {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: TutorSetuTeacherTheme.successGreen, content: Text((res['message'] ?? 'Free Trial activated!').toString())));
+                                _loadInitial();
+                              }
+                            },
+                      icon: const Icon(Icons.bolt_rounded),
+                      label: const Text('Activate Free Trial (5 Credits • No Approval Needed)', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                    ),
+                    const Divider(height: 20),
+                  ],
                   const Text(
-                    'Pay Central Admin via UPI/QR and enter your UTR below. Admin activates your credits & expiry immediately after verification.',
+                    'Or choose a Paid Upgrade Plan, pay exact amount via UPI/QR, and upload your screenshot & 12-digit UTR below.',
                     style: TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
                   ),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     initialValue: plan,
-                    decoration: const InputDecoration(labelText: 'Select AI Studio Plan'),
+                    decoration: const InputDecoration(labelText: 'Select Paid Upgrade Plan'),
                     items: const [
-                      DropdownMenuItem(value: 'Free Trial', child: Text('Free Trial (5 Credits • ₹0)')),
                       DropdownMenuItem(value: 'Starter', child: Text('Starter (25 Credits • ₹199)')),
                       DropdownMenuItem(value: 'Pro', child: Text('Pro (75 Credits • ₹499)')),
                       DropdownMenuItem(value: 'Institute', child: Text('Institute (200 Credits • ₹999)')),
                     ],
                     onChanged: (v) => setDlg(() {
                       plan = v ?? 'Starter';
-                      quota = plan == 'Free Trial' ? 5 : (plan == 'Starter' ? 25 : (plan == 'Pro' ? 75 : 200));
-                      planPrice = plan == 'Free Trial' ? 0 : (plan == 'Starter' ? 199 : (plan == 'Pro' ? 499 : 999));
+                      quota = plan == 'Starter' ? 25 : (plan == 'Pro' ? 75 : 200);
+                      planPrice = plan == 'Starter' ? 199 : (plan == 'Pro' ? 499 : 999);
                     }),
                   ),
                   if (planPrice > 0 && qrImg.isNotEmpty) ...[
@@ -282,7 +314,27 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                         children: [
                           Text('Pay ₹${planPrice.toStringAsFixed(0)} to TutorSetu Admin', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: TutorSetuTeacherTheme.navyBlue)),
                           const SizedBox(height: 6),
-                          Image.network(qrImg, width: 140, height: 140, errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2, size: 90)),
+                          InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => launchUrl(Uri.parse(upiUri), mode: LaunchMode.externalApplication),
+                            child: Column(
+                              children: [
+                                Image.network(qrImg, width: 145, height: 145, errorBuilder: (_, __, ___) => const Icon(Icons.qr_code_2, size: 90)),
+                                const SizedBox(height: 4),
+                                const Text('Tap QR to open UPI app', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.saffronOrange)),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.saffronOrange, foregroundColor: Colors.white),
+                              onPressed: () => launchUrl(Uri.parse(upiUri), mode: LaunchMode.externalApplication),
+                              icon: const Icon(Icons.open_in_new, size: 16),
+                              label: Text('Pay ₹${planPrice.toStringAsFixed(0)} via UPI App'),
+                            ),
+                          ),
                           const SizedBox(height: 6),
                           InkWell(
                             onTap: () {
@@ -305,13 +357,41 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                   const SizedBox(height: 10),
                   TextField(
                     controller: utrCtrl,
-                    decoration: const InputDecoration(labelText: 'Payment UTR / Transaction Ref'),
+                    decoration: const InputDecoration(labelText: '12-Digit UTR / Transaction Ref *'),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: uploadingShot
+                        ? null
+                        : () async {
+                            final picker = ImagePicker();
+                            final xfile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+                            if (xfile == null) return;
+                            setDlg(() => uploadingShot = true);
+                            final bytes = await xfile.readAsBytes();
+                            final up = await TeacherApiService.uploadFile(bytes, xfile.name, 'documents');
+                            setDlg(() {
+                              uploadingShot = false;
+                              screenshotUrl = up['url']?.toString();
+                              screenshotName = xfile.name;
+                            });
+                          },
+                    icon: uploadingShot
+                        ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.upload_file, size: 17),
+                    label: Text(screenshotName != null ? 'Screenshot: $screenshotName ✓' : 'Upload Payment Screenshot Proof'),
+                  ),
+                  const SizedBox(height: 8),
                   TextField(
                     controller: noteCtrl,
                     maxLines: 2,
                     decoration: const InputDecoration(labelText: 'Note for Admin (Optional)'),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Payment verified hone par Admin aapka plan turant active kar dega.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: TutorSetuTeacherTheme.navyBlue),
                   ),
                 ],
               ),
@@ -327,12 +407,18 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                           'requestedPlan': plan,
                           'requestedQuota': quota,
                           'paymentUtr': utrCtrl.text.trim(),
+                          'screenshotUrl': screenshotUrl,
                           'amountPaid': planPrice,
                           'note': noteCtrl.text.trim(),
                         });
                         if (!ctx.mounted) return;
                         Navigator.pop(ctx);
-                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Request sent!').toString())));
+                        if (!mounted) return;
+                        if (res['error'] != null) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(res['error'].toString())));
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: TutorSetuTeacherTheme.successGreen, content: Text((res['message'] ?? 'Request sent!').toString())));
+                        }
                         _loadInitial();
                       },
                 child: Text(submitting ? 'Sending...' : 'Submit Request'),

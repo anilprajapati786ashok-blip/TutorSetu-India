@@ -227,6 +227,9 @@ try
           INDEX idx_ai_req_status (status)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
     await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE ai_studio_requests
+          ADD COLUMN IF NOT EXISTS screenshot_url VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
         CREATE TABLE IF NOT EXISTS ai_studio_documents (
           id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
           teacher_user_id BIGINT UNSIGNED NOT NULL,

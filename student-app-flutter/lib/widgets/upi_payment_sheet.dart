@@ -104,14 +104,24 @@ Future<bool> showUpiPaymentSheet(
                                   ),
                                 ),
                                 const SizedBox(height: 10),
-                                Container(
-                                  padding: const EdgeInsets.all(10),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: Colors.grey.shade200),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () => launchUrl(Uri.parse(upiDeepLink), mode: LaunchMode.externalApplication),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(10),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(color: Colors.grey.shade200),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        QrImageView(data: upiDeepLink, size: 170),
+                                        const SizedBox(height: 4),
+                                        const Text('Tap QR to pay exact amount', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: TutorSetuTheme.saffronOrange)),
+                                      ],
+                                    ),
                                   ),
-                                  child: QrImageView(data: upiDeepLink, size: 170),
                                 ),
                                 if (qrUrl.isNotEmpty) ...[
                                   const SizedBox(height: 6),

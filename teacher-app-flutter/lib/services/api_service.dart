@@ -943,7 +943,11 @@ class TeacherApiService {
   static Future<bool> _deleteEndpoint(String path) async {
     lastDeleteError = null;
     try {
-      final res = await http.delete(Uri.parse('$baseUrl/$path'), headers: await _headers());
+      final hdrs = await _headers();
+      var res = await http.post(Uri.parse('$baseUrl/$path/delete'), headers: hdrs);
+      if (res.statusCode == 404 || res.statusCode == 405) {
+        res = await http.delete(Uri.parse('$baseUrl/$path'), headers: hdrs);
+      }
       await _checkAuth(res.statusCode);
       if (res.statusCode == 200) return true;
       try {
@@ -985,6 +989,21 @@ class TeacherApiService {
     return {'isEnabled': false, 'planName': 'Not Activated', 'totalQuota': 0, 'usedQuota': 0, 'remainingQuota': 0};
   }
 
+  static Future<Map<String, dynamic>> activateAiStudioFreeTrial() async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/ai-studio/activate-free-trial'),
+        headers: await _headers(),
+      );
+      await _checkAuth(res.statusCode);
+      final d = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200) return d;
+      return {'error': d['message'] ?? 'Could not activate Free Trial.'};
+    } catch (e) {
+      return {'error': 'Could not activate Free Trial: $e'};
+    }
+  }
+
   static Future<Map<String, dynamic>> requestAiStudioAccess(Map<String, dynamic> payload) async {
     try {
       final res = await http.post(
@@ -993,9 +1012,11 @@ class TeacherApiService {
         body: jsonEncode(payload),
       );
       await _checkAuth(res.statusCode);
-      return jsonDecode(res.body) as Map<String, dynamic>;
+      final d = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200) return d;
+      return {'error': d['message'] ?? 'Could not submit request.'};
     } catch (_) {
-      return {'message': 'Could not submit request.'};
+      return {'error': 'Could not submit request.'};
     }
   }
 

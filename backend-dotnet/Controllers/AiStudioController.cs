@@ -43,6 +43,7 @@ public class AiStudioController : ControllerBase
             return Ok(new
             {
                 isEnabled = false,
+                freeTrialEligible = true,
                 planName = "Not Activated",
                 totalQuota = 0,
                 usedQuota = 0,
@@ -63,6 +64,7 @@ public class AiStudioController : ControllerBase
         return Ok(new
         {
             isEnabled = sub.IsEnabled && !isExpired,
+            freeTrialEligible = false,
             rawEnabled = sub.IsEnabled,
             isExpired,
             planName = sub.PlanName,
@@ -78,18 +80,59 @@ public class AiStudioController : ControllerBase
         });
     }
 
-    public record RequestAiAccessDto(string RequestedPlan, int RequestedQuota, string? PaymentUtr, decimal AmountPaid, string? Note);
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("api/ai-studio/activate-free-trial")]
+    public async Task<IActionResult> ActivateFreeTrial()
+    {
+        var uid = CurrentUserId;
+        var existing = await _db.AiStudioSubscriptions.FirstOrDefaultAsync(s => s.TeacherUserId == uid);
+        if (existing != null)
+        {
+            return BadRequest(new { message = "Free Trial has already been used for this account. Please select a paid upgrade plan." });
+        }
+
+        var sub = new AiStudioSubscription
+        {
+            TeacherUserId = uid,
+            IsEnabled = true,
+            PlanName = "Free Trial",
+            TotalQuota = 5,
+            UsedQuota = 0,
+            MaxItemsPerJob = 30,
+            ExpiresAt = DateTime.UtcNow.AddDays(7),
+            CanExportPdf = true,
+            CanExportImages = true,
+            CanPublishApp = true,
+            UpdatedAt = DateTime.UtcNow
+        };
+        _db.AiStudioSubscriptions.Add(sub);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Free Trial activated! You now have 5 AI Studio credits valid for 7 days.", subscription = sub });
+    }
+
+    public record RequestAiAccessDto(string RequestedPlan, int RequestedQuota, string? PaymentUtr, decimal AmountPaid, string? Note, string? ScreenshotUrl = null);
 
     [Authorize(Roles = "Teacher,Admin")]
     [HttpPost("api/ai-studio/request-access")]
     public async Task<IActionResult> RequestAccess([FromBody] RequestAiAccessDto dto)
     {
+        var planName = string.IsNullOrWhiteSpace(dto.RequestedPlan) ? "Starter" : dto.RequestedPlan.Trim();
+        var duplicate = await _db.AiStudioRequests.AnyAsync(r =>
+            r.TeacherUserId == CurrentUserId &&
+            r.Status == "Pending" &&
+            r.RequestedPlan == planName);
+        if (duplicate)
+        {
+            return BadRequest(new { message = $"You already have a pending request for {planName}. Please wait for Admin verification." });
+        }
+
         var req = new AiStudioRequest
         {
             TeacherUserId = CurrentUserId,
-            RequestedPlan = string.IsNullOrWhiteSpace(dto.RequestedPlan) ? "Starter" : dto.RequestedPlan.Trim(),
+            RequestedPlan = planName,
             RequestedQuota = dto.RequestedQuota <= 0 ? 25 : dto.RequestedQuota,
             PaymentUtr = dto.PaymentUtr?.Trim(),
+            ScreenshotUrl = dto.ScreenshotUrl?.Trim(),
             AmountPaid = dto.AmountPaid < 0 ? 0 : dto.AmountPaid,
             Note = dto.Note?.Trim(),
             Status = "Pending",
@@ -97,7 +140,7 @@ public class AiStudioController : ControllerBase
         };
         _db.AiStudioRequests.Add(req);
         await _db.SaveChangesAsync();
-        return Ok(new { message = "AI Studio access request submitted to Admin!", request = req });
+        return Ok(new { message = "Payment verified hone par Admin aapka plan turant active kar dega.", request = req });
     }
 
     [Authorize(Roles = "Teacher,Admin")]
@@ -506,6 +549,7 @@ public class AiStudioController : ControllerBase
                 r.RequestedPlan,
                 r.RequestedQuota,
                 r.PaymentUtr,
+                r.ScreenshotUrl,
                 r.AmountPaid,
                 r.Note,
                 r.Status,

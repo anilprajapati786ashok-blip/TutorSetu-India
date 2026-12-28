@@ -510,8 +510,13 @@ export default function App() {
         showNotification(`AI Request #${id} ${decision}.`);
         setActiveModal(null);
         fetchAiStudio();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        showNotification(errData.message || `Failed to ${decision} request #${id}`);
       }
-    } catch (_) {}
+    } catch (err) {
+      showNotification(`Error updating AI request: ${err.message}`);
+    }
   };
 
   const fetchAdminPaySettings = async () => {
@@ -2190,17 +2195,24 @@ export default function App() {
               <h3>Pending AI Studio Upgrade Requests</h3>
               <div className="table-wrap"><table>
                 <thead>
-                  <tr><th>Teacher</th><th>Plan</th><th>Quota</th><th>UTR / Note</th><th>Status</th><th>Action</th></tr>
+                  <tr><th>Teacher</th><th>Plan &amp; Amount</th><th>Quota</th><th>UTR / Screenshot / Note</th><th>Status</th><th>Action</th></tr>
                 </thead>
                 <tbody>
                   {(aiStudioData.requests || []).length === 0 ? (
                     <tr><td colSpan="6" style={{ textAlign: 'center', color: '#64748b' }}>No AI Studio requests yet.</td></tr>
                   ) : (aiStudioData.requests || []).map((r) => (
                     <tr key={r.id}>
-                      <td><strong>{r.teacherName}</strong><br /><small>{r.teacherEmail}</small></td>
-                      <td>{r.requestedPlan}</td>
+                      <td><strong>{r.teacherName}</strong><br /><small>{r.teacherEmail || '-'}</small></td>
+                      <td><strong>{r.requestedPlan}</strong><br /><small>₹{r.amountPaid || 0}</small></td>
                       <td>{r.requestedQuota} credits</td>
-                      <td><small>{r.paymentUtr || '-'} {r.note ? `• ${r.note}` : ''}</small></td>
+                      <td>
+                        <small>UTR: {r.paymentUtr || '-'}{r.note ? ` • ${r.note}` : ''}</small>
+                        {r.screenshotUrl && (
+                          <div style={{ marginTop: '4px' }}>
+                            <a href={resolveUploadUrl(r.screenshotUrl)} target="_blank" rel="noreferrer" className="btn btn-outline btn-sm">View Screenshot</a>
+                          </div>
+                        )}
+                      </td>
                       <td><span className={`badge ${r.status === 'Approved' ? 'badge-green' : r.status === 'Rejected' ? 'badge-red' : 'badge-orange'}`}>{r.status}</span></td>
                       <td>
                         {r.status === 'Pending' ? (
@@ -2463,6 +2475,14 @@ export default function App() {
           <div className="modal-overlay">
             <div className="modal-box">
               <h3>Approve AI Studio Request: {modalData.teacherName}</h3>
+              <p style={{ fontSize: '12.5px', color: '#475569', marginTop: '4px' }}>
+                Plan: <strong>{modalData.requestedPlan}</strong> • Amount: <strong>₹{modalData.amountPaid || 0}</strong> • UTR: <strong>{modalData.paymentUtr || '-'}</strong>
+              </p>
+              {modalData.screenshotUrl && (
+                <div style={{ marginBottom: '8px' }}>
+                  <a href={resolveUploadUrl(modalData.screenshotUrl)} target="_blank" rel="noreferrer" className="btn btn-outline btn-sm">Open Payment Screenshot ↗</a>
+                </div>
+              )}
               <div style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
                 <input id="aiReqPlan" className="input-control" placeholder="Plan Name" defaultValue={modalData.requestedPlan || 'Starter'} />
                 <input id="aiReqQuota" className="input-control" type="number" placeholder="Credits to Add" defaultValue={modalData.requestedQuota || 25} />

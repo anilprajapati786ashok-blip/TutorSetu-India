@@ -741,6 +741,7 @@ public class AiStudioRequest
     [Column("requested_plan")] public string RequestedPlan { get; set; } = "Starter";
     [Column("requested_quota")] public int RequestedQuota { get; set; } = 25;
     [Column("payment_utr")] public string? PaymentUtr { get; set; }
+    [Column("screenshot_url")] public string? ScreenshotUrl { get; set; }
     [Column("amount_paid")] public decimal AmountPaid { get; set; }
     [Column("note")] public string? Note { get; set; }
     [Column("status")] public string Status { get; set; } = "Pending";

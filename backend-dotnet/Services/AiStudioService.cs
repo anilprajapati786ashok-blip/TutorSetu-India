@@ -47,13 +47,13 @@ public class AiStudioService
         AiStudioGenerationInput input,
         CancellationToken ct = default)
     {
-        var apiKey = _config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        var apiKey = (_config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Contains("YOUR_GEMINI", StringComparison.OrdinalIgnoreCase))
         {
             return (false, "Gemini API key is not configured on the server. Please ask the administrator to configure Gemini:ApiKey.", null, 0, string.Empty);
         }
 
-        var model = _config["Gemini:Model"];
+        var model = (_config["Gemini:Model"] ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(model)) model = "gemini-2.5-flash";
 
         var systemPrompt = BuildPrompt(input);
@@ -84,29 +84,10 @@ public class AiStudioService
             }
         };
 
-        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
-        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+        var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, apiKey, JsonSerializer.Serialize(payload), ct);
+        if (!callOk)
         {
-            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
-        };
-
-        HttpResponseMessage res;
-        string body;
-        try
-        {
-            res = await _http.SendAsync(req, ct);
-            body = await res.Content.ReadAsStringAsync(ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Gemini HTTP call failed.");
-            return (false, "Could not reach AI generation service. Please try again in a moment.", null, 0, string.Empty);
-        }
-
-        if (!res.IsSuccessStatusCode)
-        {
-            _logger.LogWarning("Gemini API returned {Status}: {Body}", res.StatusCode, body);
-            return (false, $"AI service returned status {(int)res.StatusCode}. Please verify Gemini API key & quota.", null, 0, string.Empty);
+            return (false, callErr ?? "AI generation failed.", null, 0, string.Empty);
         }
 
         try
@@ -166,13 +147,13 @@ public class AiStudioService
         string classGrade,
         CancellationToken ct = default)
     {
-        var apiKey = _config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        var apiKey = (_config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Contains("YOUR_GEMINI", StringComparison.OrdinalIgnoreCase))
         {
             return (false, "Gemini API key is not configured on the server. Please configure Gemini:ApiKey.", new List<ExtractedMcqDto>());
         }
 
-        var model = _config["Gemini:Model"];
+        var model = (_config["Gemini:Model"] ?? string.Empty).Trim();
         if (string.IsNullOrWhiteSpace(model)) model = "gemini-2.5-flash";
 
         var prompt = $@"Extract ALL multiple-choice questions (MCQs) from this {subject} ({classGrade}) question paper PDF.
@@ -219,20 +200,12 @@ Rules:
             }
         };
 
-        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
-        using var req = new HttpRequestMessage(HttpMethod.Post, url)
-        {
-            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
-        };
-
         try
         {
-            var res = await _http.SendAsync(req, ct);
-            var body = await res.Content.ReadAsStringAsync(ct);
-            if (!res.IsSuccessStatusCode)
+            var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, apiKey, JsonSerializer.Serialize(payload), ct);
+            if (!callOk)
             {
-                _logger.LogWarning("Gemini PDF MCQ extract returned {Status}: {Body}", res.StatusCode, body);
-                return (false, $"AI service returned status {(int)res.StatusCode}.", new List<ExtractedMcqDto>());
+                return (false, callErr ?? "AI PDF extraction failed.", new List<ExtractedMcqDto>());
             }
 
             using var outer = JsonDocument.Parse(body);
@@ -276,6 +249,65 @@ Rules:
             _logger.LogError(ex, "Failed to extract MCQs from PDF.");
             return (false, "Could not parse MCQs from the PDF. Ensure it contains readable multiple-choice questions.", new List<ExtractedMcqDto>());
         }
+    }
+
+    private async Task<(bool Ok, string? ErrorMessage, string Body)> CallGeminiWithFallbackAsync(
+        string primaryModel,
+        string apiKey,
+        string payloadJson,
+        CancellationToken ct)
+    {
+        var candidates = new[] { primaryModel, "gemini-2.0-flash", "gemini-1.5-flash" }
+            .Where(m => !string.IsNullOrWhiteSpace(m))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        string lastErr = "Could not reach AI service.";
+        foreach (var m in candidates)
+        {
+            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={apiKey}";
+            using var req = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(payloadJson, Encoding.UTF8, "application/json")
+            };
+
+            HttpResponseMessage res;
+            string body;
+            try
+            {
+                res = await _http.SendAsync(req, ct);
+                body = await res.Content.ReadAsStringAsync(ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Gemini HTTP call failed for model {Model}.", m);
+                lastErr = "Could not reach AI generation service. Please try again in a moment.";
+                continue;
+            }
+
+            if (res.IsSuccessStatusCode)
+                return (true, null, body);
+
+            string reason = string.Empty;
+            try
+            {
+                using var errDoc = JsonDocument.Parse(body);
+                if (errDoc.RootElement.TryGetProperty("error", out var errObj) && errObj.TryGetProperty("message", out var msgEl))
+                    reason = msgEl.GetString() ?? string.Empty;
+            }
+            catch { }
+            if (string.IsNullOrWhiteSpace(reason))
+                reason = body.Length > 180 ? body[..180] : body;
+
+            _logger.LogWarning("Gemini model {Model} returned {Status}: {Reason}", m, (int)res.StatusCode, reason);
+            lastErr = $"AI service returned HTTP {(int)res.StatusCode} ({m}): {reason}";
+
+            if ((int)res.StatusCode == 404)
+                continue; // try next fallback model
+
+            return (false, lastErr, string.Empty);
+        }
+        return (false, lastErr, string.Empty);
     }
 
     private static string StripCodeFences(string raw)
