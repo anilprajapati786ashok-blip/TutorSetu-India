@@ -16,31 +16,59 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect Changed Folders
+        id: changes
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ -z "${{ github.event.before }}" ] || [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "admin=true" >> "$GITHUB_OUTPUT"
+            echo "student=true" >> "$GITHUB_OUTPUT"
+            echo "teacher=true" >> "$GITHUB_OUTPUT"
+            echo "legal=true" >> "$GITHUB_OUTPUT"
+          else
+            CHANGED=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" 2>/dev/null || git diff --name-only HEAD~1 HEAD 2>/dev/null || true)
+            echo "Changed files:"
+            echo "$CHANGED"
+            echo "backend=$(echo "$CHANGED" | grep -q '^backend-dotnet/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "admin=$(echo "$CHANGED" | grep -q '^admin-panel-web/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "student=$(echo "$CHANGED" | grep -q '^student-app-flutter/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "teacher=$(echo "$CHANGED" | grep -q '^teacher-app-flutter/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "legal=$(echo "$CHANGED" | grep -q '^legal-pages/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/setup-dotnet@v4
+        if: steps.changes.outputs.backend == 'true'
         with:
           dotnet-version: '8.0.x'
 
       - uses: actions/setup-node@v4
+        if: steps.changes.outputs.admin == 'true'
         with:
           node-version: '20'
 
       - uses: subosito/flutter-action@v2
+        if: steps.changes.outputs.student == 'true' || steps.changes.outputs.teacher == 'true'
         with:
           channel: 'stable'
           cache: true
 
       - name: Publish .NET 8 Backend
+        if: steps.changes.outputs.backend == 'true'
         working-directory: backend-dotnet
         run: dotnet publish -c Release -o ../publish-api
 
       - name: Build React Admin Panel
+        if: steps.changes.outputs.admin == 'true'
         working-directory: admin-panel-web
         run: |
           npm ci
           npm run build
 
       - name: Build Student Flutter Web
+        if: steps.changes.outputs.student == 'true'
         working-directory: student-app-flutter
         run: |
           flutter pub get
@@ -48,21 +76,44 @@ jobs:
           sed -i 's|<base href="[^"]*">|<base href="./">|g' build/web/index.html
 
       - name: Build Teacher Flutter Web
+        if: steps.changes.outputs.teacher == 'true'
         working-directory: teacher-app-flutter
         run: |
           flutter pub get
           flutter build web --release --base-href "/plesk-site-preview/DiziGrow.com/tutorsetu/teacher/"
           sed -i 's|<base href="[^"]*">|<base href="./">|g' build/web/index.html
 
-      - name: Auto-Deploy All 4 Apps to Plesk via FTPS
+      - name: Auto-Deploy Changed Apps to Plesk via FTPS
+        if: steps.changes.outputs.backend == 'true' || steps.changes.outputs.admin == 'true' || steps.changes.outputs.student == 'true' || steps.changes.outputs.teacher == 'true' || steps.changes.outputs.legal == 'true'
         env:
           FTP_HOST: ${{ secrets.PLESK_FTP_HOST }}
           FTP_USER: ${{ secrets.PLESK_FTP_USER }}
           FTP_PASS: ${{ secrets.PLESK_FTP_PASS }}
+          DEPLOY_BACKEND: ${{ steps.changes.outputs.backend }}
+          DEPLOY_ADMIN: ${{ steps.changes.outputs.admin }}
+          DEPLOY_STUDENT: ${{ steps.changes.outputs.student }}
+          DEPLOY_TEACHER: ${{ steps.changes.outputs.teacher }}
+          DEPLOY_LEGAL: ${{ steps.changes.outputs.legal }}
         run: |
           sudo apt-get update && sudo apt-get install -y lftp
-          echo "Updating..." > app_offline.htm
-          cat << 'HTML' > root_index.html
+          cat << 'LFTP_HEAD' > lftp_commands.txt
+          set ssl:verify-certificate no
+          set ftp:ssl-allow true
+          LFTP_HEAD
+
+          if [ "$DEPLOY_BACKEND" = "true" ]; then
+            echo "Updating..." > app_offline.htm
+            cat << 'LFTP_API' >> lftp_commands.txt
+          mkdir -p /api.tutorsetuindia.online
+          cd /api.tutorsetuindia.online
+          put app_offline.htm
+          mirror -R --exclude appsettings.Production.json --exclude logs/ --exclude wwwroot/uploads/ ./publish-api/ /api.tutorsetuindia.online/
+          rm -f /api.tutorsetuindia.online/app_offline.htm
+          LFTP_API
+          fi
+
+          if [ "$DEPLOY_LEGAL" = "true" ] || [ "$DEPLOY_STUDENT" = "true" ]; then
+            cat << 'HTML' > root_index.html
           <!DOCTYPE html>
           <html lang="en">
           <head>
@@ -76,29 +127,40 @@ jobs:
           </body>
           </html>
           HTML
-          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" << 'EOF'
-          set ssl:verify-certificate no
-          set ftp:ssl-allow true
-          mkdir -p /api.tutorsetuindia.online
-          cd /api.tutorsetuindia.online
-          put app_offline.htm
-          mirror -R --exclude appsettings.Production.json --exclude logs/ --exclude wwwroot/uploads/ ./publish-api/ /api.tutorsetuindia.online/
-          rm -f /api.tutorsetuindia.online/app_offline.htm
+            cat << 'LFTP_LEGAL' >> lftp_commands.txt
           mkdir -p /tutorsetuindia.online
           put -O /tutorsetuindia.online root_index.html -o index.html
           put -O /tutorsetuindia.online ./legal-pages/privacy-policy.html
           put -O /tutorsetuindia.online ./legal-pages/delete-account.html
+          LFTP_LEGAL
+          fi
+
+          if [ "$DEPLOY_ADMIN" = "true" ]; then
+            cat << 'LFTP_ADMIN' >> lftp_commands.txt
           mkdir -p /tutorsetuindia.online/admin
           mirror -R ./admin-panel-web/dist/ /tutorsetuindia.online/admin/
-          mkdir -p /tutorsetuindia.online/student
-          mirror -R ./student-app-flutter/build/web/ /tutorsetuindia.online/student/
-          mkdir -p /tutorsetuindia.online/teacher
-          mirror -R ./teacher-app-flutter/build/web/ /tutorsetuindia.online/teacher/
           mkdir -p /DiziGrow.com/tutorsetu/admin
           mirror -R ./admin-panel-web/dist/ /DiziGrow.com/tutorsetu/admin/
+          LFTP_ADMIN
+          fi
+
+          if [ "$DEPLOY_STUDENT" = "true" ]; then
+            cat << 'LFTP_STUDENT' >> lftp_commands.txt
+          mkdir -p /tutorsetuindia.online/student
+          mirror -R ./student-app-flutter/build/web/ /tutorsetuindia.online/student/
           mkdir -p /DiziGrow.com/tutorsetu/student
           mirror -R ./student-app-flutter/build/web/ /DiziGrow.com/tutorsetu/student/
+          LFTP_STUDENT
+          fi
+
+          if [ "$DEPLOY_TEACHER" = "true" ]; then
+            cat << 'LFTP_TEACHER' >> lftp_commands.txt
+          mkdir -p /tutorsetuindia.online/teacher
+          mirror -R ./teacher-app-flutter/build/web/ /tutorsetuindia.online/teacher/
           mkdir -p /DiziGrow.com/tutorsetu/teacher
           mirror -R ./teacher-app-flutter/build/web/ /DiziGrow.com/tutorsetu/teacher/
-          bye
-          EOF
+          LFTP_TEACHER
+          fi
+
+          echo "bye" >> lftp_commands.txt
+          lftp -u "$FTP_USER","$FTP_PASS" "$FTP_HOST" < lftp_commands.txt
