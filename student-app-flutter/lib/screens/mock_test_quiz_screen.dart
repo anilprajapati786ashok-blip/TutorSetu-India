@@ -415,8 +415,8 @@ class _MockTestQuizScreenState extends State<MockTestQuizScreen> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: SizedBox(
-                      height: 420,
-                      child: WebIframeBox(embedUrl: resolvedPdf, aspectRatio: 4 / 3),
+                      height: 440,
+                      child: WebPdfCanvasBox(pdfUrl: resolvedPdf),
                     ),
                   ),
                 ],

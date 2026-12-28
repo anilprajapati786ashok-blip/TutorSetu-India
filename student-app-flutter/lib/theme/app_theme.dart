@@ -271,7 +271,10 @@ class TutorAvatar extends StatelessWidget {
                 width: radius * 2,
                 height: radius * 2,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => initialsWidget,
+                errorBuilder: (_, err, ___) {
+                  debugPrint('TutorAvatar load failed ($resolved): $err');
+                  return initialsWidget;
+                },
               ),
             ),
     );

@@ -253,7 +253,10 @@ class TeacherAvatar extends StatelessWidget {
                 width: radius * 2,
                 height: radius * 2,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Center(child: initialsWidget),
+                errorBuilder: (_, err, ___) {
+                  debugPrint('TeacherAvatar load failed ($resolved): $err');
+                  return Center(child: initialsWidget);
+                },
               ),
             ),
     );

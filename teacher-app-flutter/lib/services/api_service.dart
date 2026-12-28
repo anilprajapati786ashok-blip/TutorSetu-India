@@ -781,6 +781,21 @@ class TeacherApiService {
     return {'message': 'Question added!'};
   }
 
+  static Future<Map<String, dynamic>> extractMockTestQuestionsFromPdf(int testId) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/teacher/mock-tests/$testId/extract-questions-from-pdf'),
+        headers: await _headers(),
+      );
+      await _checkAuth(res.statusCode);
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200) return data;
+      return {'error': data['message'] ?? 'PDF extraction failed (HTTP ${res.statusCode})'};
+    } catch (e) {
+      return {'error': 'Failed to extract MCQs from PDF: $e'};
+    }
+  }
+
   // Student Comments & Replies
   static Future<List<dynamic>> getStudentComments() async {
     try {
@@ -923,12 +938,23 @@ class TeacherApiService {
   }
 
   // Owner-Scoped Delete APIs
+  static String? lastDeleteError;
+
   static Future<bool> _deleteEndpoint(String path) async {
+    lastDeleteError = null;
     try {
       final res = await http.delete(Uri.parse('$baseUrl/$path'), headers: await _headers());
       await _checkAuth(res.statusCode);
-      return res.statusCode == 200;
-    } catch (_) {
+      if (res.statusCode == 200) return true;
+      try {
+        final d = jsonDecode(res.body);
+        lastDeleteError = (d['message'] ?? d['error'] ?? 'Delete failed (HTTP ${res.statusCode})').toString();
+      } catch (_) {
+        lastDeleteError = 'Delete failed (HTTP ${res.statusCode})';
+      }
+      return false;
+    } catch (e) {
+      lastDeleteError = 'Delete failed: $e';
       return false;
     }
   }

@@ -598,7 +598,11 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                                       onPressed: () async {
                                         if (!await _confirmDelete((b['title'] ?? 'Batch').toString())) return;
                                         final ok = await TeacherApiService.deleteBatch(bid);
-                                        if (ok) _loadBatches();
+                                        if (ok) {
+                                          _loadBatches();
+                                        } else if (mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(TeacherApiService.lastDeleteError ?? 'Could not delete batch.')));
+                                        }
                                       },
                                     ),
                                   ),
@@ -671,7 +675,11 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                                 onPressed: () async {
                                   if (!await _confirmDelete((f['folderName'] ?? 'Folder').toString())) return;
                                   final ok = await TeacherApiService.deleteBatchFolder(fid);
-                                  if (ok) _loadBatches();
+                                  if (ok) {
+                                    _loadBatches();
+                                  } else if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(TeacherApiService.lastDeleteError ?? 'Could not delete folder.')));
+                                  }
                                 },
                               ),
                             ],
@@ -690,7 +698,11 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                                       onPressed: () async {
                                         if (!await _confirmDelete((it['title'] ?? 'Item').toString())) return;
                                         final ok = await TeacherApiService.deleteBatchItem(iid);
-                                        if (ok) _loadBatches();
+                                        if (ok) {
+                                          _loadBatches();
+                                        } else if (mounted) {
+                                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(TeacherApiService.lastDeleteError ?? 'Could not delete item.')));
+                                        }
                                       },
                                     ),
                                   ),
@@ -731,7 +743,11 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                                     onPressed: () async {
                                       if (!await _confirmDelete((s['sessionTitle'] ?? 'Session').toString())) return;
                                       final ok = await TeacherApiService.deleteLiveSession(sid);
-                                      if (ok) _loadBatches();
+                                      if (ok) {
+                                        _loadBatches();
+                                      } else if (mounted) {
+                                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(TeacherApiService.lastDeleteError ?? 'Could not delete session.')));
+                                      }
                                     },
                                   ),
                                 ],

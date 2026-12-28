@@ -20,6 +20,28 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
   List<dynamic> _tests = [];
   List<dynamic> _comments = [];
   List<dynamic> _photoDoubts = [];
+  final Set<int> _convertingTestIds = {};
+
+  Future<void> _convertPdfToMcqs(int testId) async {
+    setState(() => _convertingTestIds.add(testId));
+    final res = await TeacherApiService.extractMockTestQuestionsFromPdf(testId);
+    if (!mounted) return;
+    setState(() => _convertingTestIds.remove(testId));
+    if (res['error'] != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: Colors.red, content: Text(res['error'].toString())),
+      );
+      return;
+    }
+    final count = res['extractedCount'] ?? 0;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: TutorSetuTeacherTheme.successGreen,
+        content: Text('⚡ Extracted $count live CBT questions from PDF!'),
+      ),
+    );
+    _loadAll();
+  }
 
   @override
   void initState() {
@@ -62,6 +84,7 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
     bool isFree = true;
     String? pdfUrl;
     String? pdfName;
+    bool autoExtractPdf = true;
     String? thumbUrl;
     String? thumbName;
     bool uploading = false;
@@ -225,6 +248,7 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
     String? thumbName;
     String? pdfUrl;
     String? pdfName;
+    bool autoExtractPdf = true;
 
     showModalBottomSheet(
       context: context,
@@ -313,12 +337,24 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                   icon: const Icon(Icons.picture_as_pdf_outlined),
                   label: Text(pdfName ?? 'Upload Test Paper PDF (Optional)'),
                 ),
+                if (pdfUrl != null && pdfUrl!.isNotEmpty)
+                  Material(
+                    color: Colors.transparent,
+                    child: CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: autoExtractPdf,
+                      activeColor: TutorSetuTeacherTheme.saffronOrange,
+                      title: const Text('⚡ Auto-create live clickable MCQ test from PDF', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                      subtitle: const Text('Uses AI to extract all MCQs & answers into live CBT quiz', style: TextStyle(fontSize: 11)),
+                      onChanged: (v) => setModalState(() => autoExtractPdf = v ?? true),
+                    ),
+                  ),
                 const SizedBox(height: 14),
                 ElevatedButton(
                   onPressed: () async {
                     if (titleCtrl.text.trim().isEmpty) return;
                     Navigator.pop(ctx);
-                    await TeacherApiService.createMockTest({
+                    final createdRes = await TeacherApiService.createMockTest({
                       'title': titleCtrl.text.trim(),
                       'subject': subjectCtrl.text.trim(),
                       'classGrade': classCtrl.text.trim(),
@@ -332,7 +368,12 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                       'isFree': isFree,
                     });
                     _loadAll();
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mock Test created! Tap "+ Add MCQ" to add questions.')));
+                    final newId = ((createdRes['test']?['id'] ?? 0) as num).toInt();
+                    if (autoExtractPdf && pdfUrl != null && pdfUrl!.isNotEmpty && newId > 0) {
+                      await _convertPdfToMcqs(newId);
+                    } else if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mock Test created! Tap "+ Add MCQ" to add questions.')));
+                    }
                   },
                   child: const Text('Create Mock Test'),
                 ),
@@ -673,7 +714,11 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                             onPressed: () async {
                               if (!await _confirmDelete((m['title'] ?? 'Note').toString())) return;
                               final ok = await TeacherApiService.deleteStudyMaterial(mid);
-                              if (ok) _loadAll();
+                              if (ok) {
+                                _loadAll();
+                              } else if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(TeacherApiService.lastDeleteError ?? 'Could not delete study material.')));
+                              }
                             },
                           ),
                         ),
@@ -769,7 +814,11 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                                   onPressed: () async {
                                     if (!await _confirmDelete((t['title'] ?? 'Mock Test').toString())) return;
                                     final ok = await TeacherApiService.deleteMockTest(tid);
-                                    if (ok) _loadAll();
+                                    if (ok) {
+                                      _loadAll();
+                                    } else if (mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(TeacherApiService.lastDeleteError ?? 'Could not delete mock test.')));
+                                    }
                                   },
                                 ),
                               ],
@@ -779,6 +828,18 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                               spacing: 8,
                               runSpacing: 6,
                               children: [
+                                if (hasPdf)
+                                  ElevatedButton.icon(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor: TutorSetuTeacherTheme.saffronOrange,
+                                      foregroundColor: Colors.white,
+                                    ),
+                                    onPressed: _convertingTestIds.contains(tid) ? null : () => _convertPdfToMcqs(tid),
+                                    icon: _convertingTestIds.contains(tid)
+                                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                                        : const Icon(Icons.bolt_rounded, size: 17),
+                                    label: Text(_convertingTestIds.contains(tid) ? 'Extracting MCQs...' : '⚡ Convert PDF to Live MCQs'),
+                                  ),
                                 OutlinedButton.icon(
                                   onPressed: () => _showAddQuestionModal(tid, (t['title'] ?? 'Test').toString()),
                                   icon: const Icon(Icons.add, size: 16),

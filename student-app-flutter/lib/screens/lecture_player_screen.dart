@@ -201,19 +201,19 @@ class _LecturePlayerScreenState extends State<LecturePlayerScreen> {
       ),
       body: Column(
         children: [
-          // Full-Width 16:9 Embedded Player
+          // Full-Width 16:9 Embedded Player + Custom Controls
           Container(
             color: Colors.black,
             width: double.infinity,
-            constraints: BoxConstraints(maxHeight: _isTheaterMode ? 480 : 280),
             child: Center(
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: _isTheaterMode ? 960 : 680),
+                constraints: BoxConstraints(maxWidth: _isTheaterMode ? 960 : 540),
                 child: _activeVideo.trim().isNotEmpty
                     ? SafeYoutubePlayerBox(
                         key: ValueKey(_activeVideo),
                         videoUrlOrId: _activeVideo,
                         title: _activeTitle,
+                        onToggleExpand: () => setState(() => _isTheaterMode = !_isTheaterMode),
                       )
                     : const AspectRatio(
                         aspectRatio: 16 / 9,

@@ -5,6 +5,17 @@ namespace TutorSetu.API.Services;
 
 public record AiStudioAttachment(string MimeType, byte[] Bytes, string FileName);
 
+public record ExtractedMcqDto(
+    string QuestionText,
+    string OptionA,
+    string OptionB,
+    string OptionC,
+    string OptionD,
+    string CorrectOption,
+    string? Explanation,
+    decimal Marks = 1.0m
+);
+
 public record AiStudioGenerationInput(
     string DocType,
     string LanguageMode,
@@ -146,6 +157,124 @@ public class AiStudioService
         {
             _logger.LogError(ex, "Failed to parse Gemini JSON output.");
             return (false, "AI generated an unexpected format. Please try again with a clearer prompt or image.", null, 0, string.Empty);
+        }
+    }
+
+    public async Task<(bool Success, string? ErrorMessage, List<ExtractedMcqDto> Questions)> ExtractMcqsFromPdfAsync(
+        byte[] pdfBytes,
+        string subject,
+        string classGrade,
+        CancellationToken ct = default)
+    {
+        var apiKey = _config["Gemini:ApiKey"] ?? Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+        if (string.IsNullOrWhiteSpace(apiKey) || apiKey.Contains("YOUR_GEMINI", StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, "Gemini API key is not configured on the server. Please configure Gemini:ApiKey.", new List<ExtractedMcqDto>());
+        }
+
+        var model = _config["Gemini:Model"];
+        if (string.IsNullOrWhiteSpace(model)) model = "gemini-2.5-flash";
+
+        var prompt = $@"Extract ALL multiple-choice questions (MCQs) from this {subject} ({classGrade}) question paper PDF.
+Return ONLY valid JSON with this exact schema:
+{{
+  ""questions"": [
+    {{
+      ""questionText"": ""Full question text preserving math/science symbols"",
+      ""optionA"": ""Option A text without (A) prefix"",
+      ""optionB"": ""Option B text without (B) prefix"",
+      ""optionC"": ""Option C text without (C) prefix"",
+      ""optionD"": ""Option D text without (D) prefix"",
+      ""correctOption"": ""A"",
+      ""explanation"": ""Brief step-by-step solution"",
+      ""marks"": 1
+    }}
+  ]
+}}
+Rules:
+- correctOption MUST be strictly one uppercase letter: A, B, C, or D. If an answer key is in the PDF use it; otherwise solve accurately.
+- Preserve all equations, subscripts/superscripts, and bilingual text cleanly.
+- Extract up to 100 questions present in the PDF.";
+
+        var parts = new List<object>
+        {
+            new { text = prompt },
+            new
+            {
+                inline_data = new
+                {
+                    mime_type = "application/pdf",
+                    data = Convert.ToBase64String(pdfBytes)
+                }
+            }
+        };
+
+        var payload = new
+        {
+            contents = new[] { new { role = "user", parts } },
+            generationConfig = new
+            {
+                temperature = 0.2,
+                responseMimeType = "application/json"
+            }
+        };
+
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
+        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+        };
+
+        try
+        {
+            var res = await _http.SendAsync(req, ct);
+            var body = await res.Content.ReadAsStringAsync(ct);
+            if (!res.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Gemini PDF MCQ extract returned {Status}: {Body}", res.StatusCode, body);
+                return (false, $"AI service returned status {(int)res.StatusCode}.", new List<ExtractedMcqDto>());
+            }
+
+            using var outer = JsonDocument.Parse(body);
+            var text = outer.RootElement
+                .GetProperty("candidates")[0]
+                .GetProperty("content")
+                .GetProperty("parts")[0]
+                .GetProperty("text")
+                .GetString() ?? string.Empty;
+
+            text = StripCodeFences(text).Trim();
+            using var parsed = JsonDocument.Parse(text);
+            var list = new List<ExtractedMcqDto>();
+            if (parsed.RootElement.TryGetProperty("questions", out var qs) && qs.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var q in qs.EnumerateArray())
+                {
+                    var qt = q.TryGetProperty("questionText", out var qtEl) ? qtEl.GetString() ?? "" : "";
+                    var oa = q.TryGetProperty("optionA", out var oaEl) ? oaEl.GetString() ?? "" : "";
+                    var ob = q.TryGetProperty("optionB", out var obEl) ? obEl.GetString() ?? "" : "";
+                    var oc = q.TryGetProperty("optionC", out var ocEl) ? ocEl.GetString() ?? "" : "";
+                    var od = q.TryGetProperty("optionD", out var odEl) ? odEl.GetString() ?? "" : "";
+                    var corr = (q.TryGetProperty("correctOption", out var cEl) ? cEl.GetString() ?? "A" : "A").Trim().ToUpperInvariant();
+                    if (corr is not ("A" or "B" or "C" or "D")) corr = "A";
+                    var exp = q.TryGetProperty("explanation", out var eEl) ? eEl.GetString() : null;
+                    decimal marks = 1.0m;
+                    if (q.TryGetProperty("marks", out var mEl) && mEl.TryGetDecimal(out var mv) && mv > 0) marks = mv;
+
+                    if (!string.IsNullOrWhiteSpace(qt))
+                        list.Add(new ExtractedMcqDto(qt.Trim(), oa.Trim(), ob.Trim(), oc.Trim(), od.Trim(), corr, exp?.Trim(), marks));
+                }
+            }
+
+            if (list.Count == 0)
+                return (false, "No MCQ questions could be detected in this PDF.", list);
+
+            return (true, null, list);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to extract MCQs from PDF.");
+            return (false, "Could not parse MCQs from the PDF. Ensure it contains readable multiple-choice questions.", new List<ExtractedMcqDto>());
         }
     }
 

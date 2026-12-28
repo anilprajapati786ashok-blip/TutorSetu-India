@@ -89,8 +89,8 @@ Future<void> showInAppPdfDialog(
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: SizedBox(
-                    height: 420,
-                    child: WebIframeBox(embedUrl: url, aspectRatio: 4 / 3),
+                    height: 440,
+                    child: WebPdfCanvasBox(pdfUrl: url),
                   ),
                 )
               else
@@ -119,11 +119,13 @@ Future<void> showInAppPdfDialog(
 class SafeYoutubePlayerBox extends StatefulWidget {
   final String videoUrlOrId;
   final String title;
+  final VoidCallback? onToggleExpand;
 
   const SafeYoutubePlayerBox({
     super.key,
     required this.videoUrlOrId,
     required this.title,
+    this.onToggleExpand,
   });
 
   @override
@@ -132,16 +134,19 @@ class SafeYoutubePlayerBox extends StatefulWidget {
 
 class _SafeYoutubePlayerBoxState extends State<SafeYoutubePlayerBox> {
   YoutubePlayerController? _controller;
+  late final WebYoutubeApiController _webCtrl;
   late final String _videoId;
+  double _mobileRate = 1.0;
 
   @override
   void initState() {
     super.initState();
     _videoId = extractYoutubeVideoId(widget.videoUrlOrId);
+    _webCtrl = WebYoutubeApiController();
     if (!kIsWeb && _videoId.isNotEmpty) {
       _controller = YoutubePlayerController(
         initialVideoId: _videoId,
-        flags: const YoutubePlayerFlags(autoPlay: false, mute: false),
+        flags: const YoutubePlayerFlags(autoPlay: false, mute: false, hideControls: true),
       );
     }
   }
@@ -149,26 +154,185 @@ class _SafeYoutubePlayerBoxState extends State<SafeYoutubePlayerBox> {
   @override
   void dispose() {
     _controller?.dispose();
+    _webCtrl.dispose();
     super.dispose();
+  }
+
+  String _fmtSec(double secs) {
+    final s = secs.isFinite && secs > 0 ? secs.round() : 0;
+    final m = (s ~/ 60).toString().padLeft(2, '0');
+    final rem = (s % 60).toString().padLeft(2, '0');
+    return '$m:$rem';
   }
 
   @override
   Widget build(BuildContext context) {
     if (kIsWeb || _controller == null) {
-      final embedUrl = 'https://www.youtube-nocookie.com/embed/$_videoId?rel=0&modestbranding=1&iv_load_policy=3';
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: WebIframeBox(embedUrl: embedUrl, aspectRatio: 16 / 9),
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+            child: WebYoutubeApiPlayer(videoId: _videoId, controller: _webCtrl),
+          ),
+          AnimatedBuilder(
+            animation: _webCtrl,
+            builder: (_, __) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: const BoxDecoration(
+                color: Color(0xFF0A1F5C),
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: _webCtrl.isPlaying ? 'Pause' : 'Play',
+                    icon: Icon(_webCtrl.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white),
+                    onPressed: _webCtrl.togglePlayPause,
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Rewind 10s',
+                    icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 20),
+                    onPressed: () => _webCtrl.seekRelative(-10),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Forward 10s',
+                    icon: const Icon(Icons.forward_10_rounded, color: Colors.white, size: 20),
+                    onPressed: () => _webCtrl.seekRelative(10),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${_fmtSec(_webCtrl.currentTime)} / ${_fmtSec(_webCtrl.duration)}',
+                      style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  PopupMenuButton<double>(
+                    tooltip: 'Playback Speed',
+                    onSelected: _webCtrl.setRate,
+                    itemBuilder: (_) => const [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+                        .map((r) => PopupMenuItem(value: r, child: Text('${r}x')))
+                        .toList(),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      child: Text(
+                        '${_webCtrl.playbackRate}x',
+                        style: const TextStyle(color: TutorSetuTheme.saffronOrange, fontSize: 11.5, fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Video Quality',
+                    onSelected: _webCtrl.setQuality,
+                    itemBuilder: (_) => const [
+                      ('default', 'Auto'),
+                      ('medium', '360p'),
+                      ('large', '480p'),
+                      ('hd720', '720p'),
+                      ('hd1080', '1080p'),
+                    ].map((q) => PopupMenuItem(value: q.$1, child: Text(q.$2))).toList(),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      child: Icon(Icons.hd_outlined, color: Colors.white, size: 19),
+                    ),
+                  ),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: 'Fullscreen',
+                    icon: const Icon(Icons.fullscreen_rounded, color: Colors.white),
+                    onPressed: () {
+                      _webCtrl.enterFullscreen();
+                      widget.onToggleExpand?.call();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       );
     }
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: YoutubePlayer(
-        controller: _controller!,
-        showVideoProgressIndicator: true,
-        progressIndicatorColor: TutorSetuTheme.saffronOrange,
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+          child: YoutubePlayer(
+            controller: _controller!,
+            showVideoProgressIndicator: true,
+            progressIndicatorColor: TutorSetuTheme.saffronOrange,
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: const BoxDecoration(
+            color: Color(0xFF0A1F5C),
+            borderRadius: BorderRadius.vertical(bottom: Radius.circular(12)),
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(_controller!.value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, color: Colors.white),
+                onPressed: () {
+                  if (_controller!.value.isPlaying) {
+                    _controller!.pause();
+                  } else {
+                    _controller!.play();
+                  }
+                  setState(() {});
+                },
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.replay_10_rounded, color: Colors.white, size: 20),
+                onPressed: () {
+                  final pos = _controller!.value.position - const Duration(seconds: 10);
+                  _controller!.seekTo(pos < Duration.zero ? Duration.zero : pos);
+                },
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.forward_10_rounded, color: Colors.white, size: 20),
+                onPressed: () {
+                  final pos = _controller!.value.position + const Duration(seconds: 10);
+                  _controller!.seekTo(pos);
+                },
+              ),
+              const Spacer(),
+              PopupMenuButton<double>(
+                tooltip: 'Playback Speed',
+                onSelected: (r) {
+                  _controller!.setPlaybackRate(r);
+                  setState(() => _mobileRate = r);
+                },
+                itemBuilder: (_) => const [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+                    .map((r) => PopupMenuItem(value: r, child: Text('${r}x')))
+                    .toList(),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Text(
+                    '${_mobileRate}x',
+                    style: const TextStyle(color: TutorSetuTheme.saffronOrange, fontSize: 11.5, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.fullscreen_rounded, color: Colors.white),
+                onPressed: () {
+                  _controller!.toggleFullScreenMode();
+                  widget.onToggleExpand?.call();
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

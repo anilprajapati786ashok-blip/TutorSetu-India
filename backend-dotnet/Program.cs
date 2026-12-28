@@ -376,7 +376,17 @@ Directory.CreateDirectory(Path.Combine(webRoot, "uploads"));
 app.UseSwagger();
 app.UseSwaggerUI();
 
-app.UseStaticFiles();
+app.UseCors("TutorSetuCors");
+
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers["Access-Control-Allow-Origin"] = "*";
+        ctx.Context.Response.Headers["Access-Control-Allow-Methods"] = "GET, HEAD, OPTIONS";
+        ctx.Context.Response.Headers["Cross-Origin-Resource-Policy"] = "cross-origin";
+    }
+});
 
 // Production Security Headers & Auth Rate Limiting
 var authRateLimiter = new ConcurrentDictionary<string, (int Count, DateTime WindowStart)>();

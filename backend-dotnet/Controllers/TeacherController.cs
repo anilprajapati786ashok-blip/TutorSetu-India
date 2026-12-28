@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using TutorSetu.API.Data;
 using TutorSetu.API.DTOs;
 using TutorSetu.API.Models;
+using TutorSetu.API.Services;
 
 namespace TutorSetu.API.Controllers;
 
@@ -13,8 +14,15 @@ namespace TutorSetu.API.Controllers;
 public class TeacherController : ControllerBase
 {
     private readonly TutorSetuDbContext _db;
+    private readonly AiStudioService _ai;
+    private readonly IWebHostEnvironment _env;
 
-    public TeacherController(TutorSetuDbContext db) => _db = db;
+    public TeacherController(TutorSetuDbContext db, AiStudioService ai, IWebHostEnvironment env)
+    {
+        _db = db;
+        _ai = ai;
+        _env = env;
+    }
 
     private ulong CurrentUserId => ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 2;
 
@@ -946,6 +954,84 @@ public class TeacherController : ControllerBase
         return Ok(new { message = "Question added to Mock Test!", question = q });
     }
 
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPost("mock-tests/{testId}/extract-questions-from-pdf")]
+    public async Task<IActionResult> ExtractQuestionsFromPdf(ulong testId, CancellationToken ct)
+    {
+        var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == testId && (t.TeacherId == CurrentUserId || IsAdminRole), ct);
+        if (test == null) return NotFound(new { message = "Mock test not found or not owned by you." });
+        if (string.IsNullOrWhiteSpace(test.TestPdfUrl))
+            return BadRequest(new { message = "No Question Paper PDF is attached to this mock test." });
+
+        byte[]? pdfBytes = null;
+        var rawUrl = test.TestPdfUrl.Trim();
+        var uploadsIdx = rawUrl.IndexOf("/uploads/", StringComparison.OrdinalIgnoreCase);
+        if (uploadsIdx >= 0)
+        {
+            var rel = rawUrl[(uploadsIdx + 1)..].Split('?')[0].Replace('/', Path.DirectorySeparatorChar);
+            var webRoot = string.IsNullOrWhiteSpace(_env.WebRootPath)
+                ? Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")
+                : _env.WebRootPath;
+            var fullPath = Path.Combine(webRoot, rel);
+            if (System.IO.File.Exists(fullPath))
+                pdfBytes = await System.IO.File.ReadAllBytesAsync(fullPath, ct);
+        }
+
+        if (pdfBytes == null && (rawUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || rawUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+                pdfBytes = await http.GetByteArrayAsync(rawUrl, ct);
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(new { message = $"Could not download PDF for extraction: {ex.Message}" });
+            }
+        }
+
+        if (pdfBytes == null || pdfBytes.Length == 0)
+            return NotFound(new { message = "Uploaded PDF file could not be found on server." });
+
+        var (ok, err, extracted) = await _ai.ExtractMcqsFromPdfAsync(pdfBytes, test.Subject, test.ClassGrade, ct);
+        if (!ok) return BadRequest(new { message = err ?? "Failed to extract MCQs from PDF." });
+
+        var added = new List<TestQuestion>();
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            foreach (var item in extracted)
+            {
+                var q = new TestQuestion
+                {
+                    TestId = testId,
+                    QuestionText = item.QuestionText,
+                    OptionA = item.OptionA,
+                    OptionB = item.OptionB,
+                    OptionC = item.OptionC,
+                    OptionD = item.OptionD,
+                    CorrectOption = item.CorrectOption,
+                    Explanation = item.Explanation,
+                    Marks = item.Marks
+                };
+                _db.TestQuestions.Add(q);
+                added.Add(q);
+            }
+            if (test.TotalMarks <= 0)
+                test.TotalMarks = added.Sum(x => x.Marks);
+
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        });
+
+        return Ok(new
+        {
+            extractedCount = added.Count,
+            message = $"Extracted {added.Count} live CBT questions from PDF!",
+            questions = added
+        });
+    }
+
     // 22. Student Comments & Feedback across Teacher's Offerings
     [HttpGet("comments")]
     public async Task<IActionResult> GetStudentComments()
@@ -1207,36 +1293,52 @@ public class TeacherController : ControllerBase
         return Ok(new { presentCount = records.Count(r => r.Status == "Present"), records });
     }
 
+    private bool IsAdminRole => User.IsInRole("Admin") || User.IsInRole("SuperAdmin");
+
     // 24. Owner-Scoped Delete Endpoints for Teacher Content
     [HttpDelete("batches/{id}")]
     public async Task<IActionResult> DeleteBatch(ulong id)
     {
-        var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == id && b.TeacherId == CurrentUserId);
+        var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == id && (b.TeacherId == CurrentUserId || IsAdminRole));
         if (batch == null) return NotFound(new { message = "Batch not found or not owned by you." });
 
-        var sessionIds = await _db.BatchLiveSessions.Where(s => s.BatchId == id).Select(s => s.Id).ToListAsync();
-        if (sessionIds.Count > 0)
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
-            var att = await _db.SessionAttendances.Where(a => a.BatchSessionId.HasValue && sessionIds.Contains(a.BatchSessionId.Value)).ToListAsync();
-            _db.SessionAttendances.RemoveRange(att);
-            var sessions = await _db.BatchLiveSessions.Where(s => s.BatchId == id).ToListAsync();
-            _db.BatchLiveSessions.RemoveRange(sessions);
-        }
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            var sessionIds = await _db.BatchLiveSessions.Where(s => s.BatchId == id).Select(s => s.Id).ToListAsync();
+            if (sessionIds.Count > 0)
+            {
+                var att = await _db.SessionAttendances.Where(a => a.BatchSessionId.HasValue && sessionIds.Contains(a.BatchSessionId.Value)).ToListAsync();
+                _db.SessionAttendances.RemoveRange(att);
+                var sessDoubts = await _db.StudentDoubts.Where(d => d.LiveSessionId.HasValue && sessionIds.Contains(d.LiveSessionId.Value)).ToListAsync();
+                _db.StudentDoubts.RemoveRange(sessDoubts);
+                var sessions = await _db.BatchLiveSessions.Where(s => s.BatchId == id).ToListAsync();
+                _db.BatchLiveSessions.RemoveRange(sessions);
+            }
 
-        var folderIds = await _db.BatchSubjectFolders.Where(f => f.BatchId == id).Select(f => f.Id).ToListAsync();
-        if (folderIds.Count > 0)
-        {
-            var items = await _db.BatchPlaylistItems.Where(i => folderIds.Contains(i.FolderId)).ToListAsync();
-            _db.BatchPlaylistItems.RemoveRange(items);
-            var folders = await _db.BatchSubjectFolders.Where(f => f.BatchId == id).ToListAsync();
-            _db.BatchSubjectFolders.RemoveRange(folders);
-        }
+            var folderIds = await _db.BatchSubjectFolders.Where(f => f.BatchId == id).Select(f => f.Id).ToListAsync();
+            if (folderIds.Count > 0)
+            {
+                var items = await _db.BatchPlaylistItems.Where(i => folderIds.Contains(i.FolderId)).ToListAsync();
+                _db.BatchPlaylistItems.RemoveRange(items);
+                var folders = await _db.BatchSubjectFolders.Where(f => f.BatchId == id).ToListAsync();
+                _db.BatchSubjectFolders.RemoveRange(folders);
+            }
 
-        var enrollments = await _db.BatchEnrollments.Where(e => e.BatchId == id).ToListAsync();
-        _db.BatchEnrollments.RemoveRange(enrollments);
-        _db.CourseBatches.Remove(batch);
-        await _db.SaveChangesAsync();
-        return Ok(new { message = "Batch and its playlists/sessions deleted." });
+            var batchDoubts = await _db.StudentDoubts.Where(d => d.BatchId == id).ToListAsync();
+            _db.StudentDoubts.RemoveRange(batchDoubts);
+            var comments = await _db.ContentComments.Where(c => c.ItemType == "Batch" && c.ItemId == id).ToListAsync();
+            _db.ContentComments.RemoveRange(comments);
+            var subs = await _db.StudentSubscriptions.Where(s => s.ItemType == "Batch" && s.ItemId == id).ToListAsync();
+            _db.StudentSubscriptions.RemoveRange(subs);
+            var enrollments = await _db.BatchEnrollments.Where(e => e.BatchId == id).ToListAsync();
+            _db.BatchEnrollments.RemoveRange(enrollments);
+
+            _db.CourseBatches.Remove(batch);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
+        return Ok(new { deleted = true, message = "Batch and its playlists/sessions deleted." });
     }
 
     [HttpDelete("batches/folders/{id}")]
@@ -1245,14 +1347,19 @@ public class TeacherController : ControllerBase
         var folder = await _db.BatchSubjectFolders.FirstOrDefaultAsync(f => f.Id == id);
         if (folder == null) return NotFound(new { message = "Folder not found." });
 
-        var ownsBatch = await _db.CourseBatches.AnyAsync(b => b.Id == folder.BatchId && b.TeacherId == CurrentUserId);
+        var ownsBatch = IsAdminRole || await _db.CourseBatches.AnyAsync(b => b.Id == folder.BatchId && b.TeacherId == CurrentUserId);
         if (!ownsBatch) return Forbid();
 
-        var items = await _db.BatchPlaylistItems.Where(i => i.FolderId == id).ToListAsync();
-        _db.BatchPlaylistItems.RemoveRange(items);
-        _db.BatchSubjectFolders.Remove(folder);
-        await _db.SaveChangesAsync();
-        return Ok(new { message = "Folder deleted." });
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            var items = await _db.BatchPlaylistItems.Where(i => i.FolderId == id).ToListAsync();
+            _db.BatchPlaylistItems.RemoveRange(items);
+            _db.BatchSubjectFolders.Remove(folder);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
+        return Ok(new { deleted = true, message = "Folder deleted." });
     }
 
     [HttpDelete("batches/items/{id}")]
@@ -1262,12 +1369,17 @@ public class TeacherController : ControllerBase
         if (item == null) return NotFound(new { message = "Playlist item not found." });
 
         var folder = await _db.BatchSubjectFolders.FirstOrDefaultAsync(f => f.Id == item.FolderId);
-        var ownsBatch = folder != null && await _db.CourseBatches.AnyAsync(b => b.Id == folder.BatchId && b.TeacherId == CurrentUserId);
+        var ownsBatch = IsAdminRole || (folder != null && await _db.CourseBatches.AnyAsync(b => b.Id == folder.BatchId && b.TeacherId == CurrentUserId));
         if (!ownsBatch) return Forbid();
 
-        _db.BatchPlaylistItems.Remove(item);
-        await _db.SaveChangesAsync();
-        return Ok(new { message = "Playlist item deleted." });
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            _db.BatchPlaylistItems.Remove(item);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
+        return Ok(new { deleted = true, message = "Playlist item deleted." });
     }
 
     [HttpDelete("live-sessions/{id}")]
@@ -1276,40 +1388,65 @@ public class TeacherController : ControllerBase
         var session = await _db.BatchLiveSessions.FirstOrDefaultAsync(s => s.Id == id);
         if (session == null) return NotFound(new { message = "Live session not found." });
 
-        var ownsBatch = await _db.CourseBatches.AnyAsync(b => b.Id == session.BatchId && b.TeacherId == CurrentUserId);
+        var ownsBatch = IsAdminRole || await _db.CourseBatches.AnyAsync(b => b.Id == session.BatchId && b.TeacherId == CurrentUserId);
         if (!ownsBatch) return Forbid();
 
-        var att = await _db.SessionAttendances.Where(a => a.BatchSessionId == id).ToListAsync();
-        _db.SessionAttendances.RemoveRange(att);
-        _db.BatchLiveSessions.Remove(session);
-        await _db.SaveChangesAsync();
-        return Ok(new { message = "Live session deleted." });
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            var att = await _db.SessionAttendances.Where(a => a.BatchSessionId == id).ToListAsync();
+            _db.SessionAttendances.RemoveRange(att);
+            var doubts = await _db.StudentDoubts.Where(d => d.LiveSessionId == id).ToListAsync();
+            _db.StudentDoubts.RemoveRange(doubts);
+            _db.BatchLiveSessions.Remove(session);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
+        return Ok(new { deleted = true, message = "Live session deleted." });
     }
 
     [HttpDelete("study-materials/{id}")]
     public async Task<IActionResult> DeleteStudyMaterial(ulong id)
     {
-        var mat = await _db.StudyMaterials.FirstOrDefaultAsync(m => m.Id == id && m.TeacherId == CurrentUserId);
+        var mat = await _db.StudyMaterials.FirstOrDefaultAsync(m => m.Id == id && (m.TeacherId == CurrentUserId || IsAdminRole));
         if (mat == null) return NotFound(new { message = "Study material not found or not owned by you." });
 
-        _db.StudyMaterials.Remove(mat);
-        await _db.SaveChangesAsync();
-        return Ok(new { message = "Study material deleted." });
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            var comments = await _db.ContentComments.Where(c => c.ItemType == "Notes" && c.ItemId == id).ToListAsync();
+            _db.ContentComments.RemoveRange(comments);
+            var subs = await _db.StudentSubscriptions.Where(s => s.ItemType == "StudyMaterial" && s.ItemId == id).ToListAsync();
+            _db.StudentSubscriptions.RemoveRange(subs);
+            _db.StudyMaterials.Remove(mat);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
+        return Ok(new { deleted = true, message = "Study material deleted." });
     }
 
     [HttpDelete("mock-tests/{id}")]
     public async Task<IActionResult> DeleteMockTest(ulong id)
     {
-        var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == id && t.TeacherId == CurrentUserId);
+        var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == id && (t.TeacherId == CurrentUserId || IsAdminRole));
         if (test == null) return NotFound(new { message = "Mock test not found or not owned by you." });
 
-        var questions = await _db.TestQuestions.Where(q => q.TestId == id).ToListAsync();
-        _db.TestQuestions.RemoveRange(questions);
-        var attempts = await _db.TestAttempts.Where(a => a.TestId == id).ToListAsync();
-        _db.TestAttempts.RemoveRange(attempts);
-        _db.WeeklyMockTests.Remove(test);
-        await _db.SaveChangesAsync();
-        return Ok(new { message = "Mock test deleted." });
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            var questions = await _db.TestQuestions.Where(q => q.TestId == id).ToListAsync();
+            _db.TestQuestions.RemoveRange(questions);
+            var attempts = await _db.TestAttempts.Where(a => a.TestId == id).ToListAsync();
+            _db.TestAttempts.RemoveRange(attempts);
+            var comments = await _db.ContentComments.Where(c => c.ItemType == "TestSeries" && c.ItemId == id).ToListAsync();
+            _db.ContentComments.RemoveRange(comments);
+            var subs = await _db.StudentSubscriptions.Where(s => s.ItemType == "MockTest" && s.ItemId == id).ToListAsync();
+            _db.StudentSubscriptions.RemoveRange(subs);
+            _db.WeeklyMockTests.Remove(test);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
+        return Ok(new { deleted = true, message = "Mock test deleted." });
     }
 
     [HttpDelete("mock-tests/questions/{id}")]
@@ -1318,12 +1455,17 @@ public class TeacherController : ControllerBase
         var question = await _db.TestQuestions.FirstOrDefaultAsync(q => q.Id == id);
         if (question == null) return NotFound(new { message = "Question not found." });
 
-        var ownsTest = await _db.WeeklyMockTests.AnyAsync(t => t.Id == question.TestId && t.TeacherId == CurrentUserId);
+        var ownsTest = IsAdminRole || await _db.WeeklyMockTests.AnyAsync(t => t.Id == question.TestId && t.TeacherId == CurrentUserId);
         if (!ownsTest) return Forbid();
 
-        _db.TestQuestions.Remove(question);
-        await _db.SaveChangesAsync();
-        return Ok(new { message = "Question deleted." });
+        await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            _db.TestQuestions.Remove(question);
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+        });
+        return Ok(new { deleted = true, message = "Question deleted." });
     }
 
     // 25. Teacher Request Premium Listing for Batch or Mock Test
