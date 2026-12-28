@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using UglyToad.PdfPig;
 
@@ -60,126 +61,249 @@ public class AiStudioService
         }
 
         var model = (_config["Gemini:Model"] ?? string.Empty).Trim();
-        var systemPrompt = BuildPrompt(input);
-        string? text = null;
-        string? geminiErr = hasGemini ? null : "Gemini:ApiKey not configured";
+        var targetTotal = Math.Clamp(input.RequestedItems, 1, 150);
+        var isNotes = input.DocType is "chapter_notes" or "formula_sheet";
 
-        if (hasGemini)
+        async Task<(bool Ok, string? Err, JsonObject? Obj)> GenerateChunkAsync(int batchCount, string? continuationInstruction)
         {
-            var parts = new List<object> { new { text = systemPrompt } };
-            foreach (var att in input.Attachments)
+            var chunkInput = input with { RequestedItems = batchCount };
+            var systemPrompt = BuildPrompt(chunkInput, continuationInstruction);
+            string? text = null;
+            string? geminiErr = hasGemini ? null : "Gemini:ApiKey not configured";
+
+            if (hasGemini)
             {
-                parts.Add(new
+                var parts = new List<object> { new { text = systemPrompt } };
+                foreach (var att in input.Attachments)
                 {
-                    inline_data = new
+                    parts.Add(new
                     {
-                        mime_type = att.MimeType,
-                        data = Convert.ToBase64String(att.Bytes)
+                        inline_data = new
+                        {
+                            mime_type = att.MimeType,
+                            data = Convert.ToBase64String(att.Bytes)
+                        }
+                    });
+                }
+
+                var payload = new
+                {
+                    contents = new[]
+                    {
+                        new { role = "user", parts }
+                    },
+                    generationConfig = new
+                    {
+                        temperature = 0.35,
+                        responseMimeType = "application/json"
                     }
-                });
+                };
+
+                var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, geminiKey, JsonSerializer.Serialize(payload), ct);
+                if (callOk)
+                {
+                    try
+                    {
+                        using var outer = JsonDocument.Parse(body);
+                        text = outer.RootElement
+                            .GetProperty("candidates")[0]
+                            .GetProperty("content")
+                            .GetProperty("parts")[0]
+                            .GetProperty("text")
+                            .GetString() ?? string.Empty;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Unexpected Gemini JSON envelope; falling back if possible.");
+                        geminiErr = "Gemini -> Unexpected response envelope";
+                    }
+                }
+                else
+                {
+                    geminiErr = callErr ?? "Gemini generation failed.";
+                }
             }
 
-            var payload = new
+            if (string.IsNullOrWhiteSpace(text))
             {
-                contents = new[]
-                {
-                    new { role = "user", parts }
-                },
-                generationConfig = new
-                {
-                    temperature = 0.35,
-                    responseMimeType = "application/json"
-                }
-            };
+                if (!hasGroq)
+                    return (false, geminiErr ?? "AI generation failed.", null);
 
-            var (callOk, callErr, body) = await CallGeminiWithFallbackAsync(model, geminiKey, JsonSerializer.Serialize(payload), ct);
-            if (callOk)
-            {
-                try
+                var groqPrompt = new StringBuilder(systemPrompt);
+                foreach (var att in input.Attachments.Where(a => a.MimeType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)))
                 {
-                    using var outer = JsonDocument.Parse(body);
-                    text = outer.RootElement
-                        .GetProperty("candidates")[0]
-                        .GetProperty("content")
-                        .GetProperty("parts")[0]
-                        .GetProperty("text")
-                        .GetString() ?? string.Empty;
+                    var pdfTxt = ExtractPdfTextWithPdfPig(att.Bytes);
+                    if (!string.IsNullOrWhiteSpace(pdfTxt))
+                    {
+                        groqPrompt.AppendLine($"\n\n--- EXTRACTED PDF ({att.FileName}) ---\n{pdfTxt}");
+                    }
                 }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Unexpected Gemini JSON envelope; falling back if possible.");
-                    geminiErr = "Gemini -> Unexpected response envelope";
-                }
+
+                var (groqOk, groqErr, groqText) = await CallGroqAsync(groqPrompt.ToString(), 0.35, true, ct, maxTokens: 8192);
+                if (!groqOk)
+                    return (false, $"{geminiErr} | Groq -> {groqErr}", null);
+
+                text = groqText;
             }
-            else
+
+            try
             {
-                geminiErr = callErr ?? "Gemini generation failed.";
+                text = StripCodeFences(text).Trim();
+                var node = JsonNode.Parse(text) as JsonObject;
+                if (node == null)
+                    return (false, "AI generated an unexpected JSON root format.", null);
+
+                CleanJsonNodeLatex(node);
+                return (true, null, node);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to parse AI JSON output.");
+                return (false, "AI generated an unexpected format. Please try again with a clearer prompt or image.", null);
             }
         }
 
-        if (string.IsNullOrWhiteSpace(text))
+        // Single call path for <= 20 items
+        if (targetTotal <= 20)
         {
-            if (!hasGroq)
-                return (false, geminiErr ?? "AI generation failed.", null, 0, string.Empty);
+            var (ok, err, singleObj) = await GenerateChunkAsync(targetTotal, null);
+            if (!ok || singleObj == null)
+                return (false, err ?? "AI generation failed.", null, 0, string.Empty);
 
-            var groqPrompt = new StringBuilder(systemPrompt);
-            foreach (var att in input.Attachments.Where(a => a.MimeType.Equals("application/pdf", StringComparison.OrdinalIgnoreCase)))
-            {
-                var pdfTxt = ExtractPdfTextWithPdfPig(att.Bytes);
-                if (!string.IsNullOrWhiteSpace(pdfTxt))
-                {
-                    groqPrompt.AppendLine($"\n\n--- EXTRACTED PDF ({att.FileName}) ---\n{pdfTxt}");
-                }
-            }
-
-            var (groqOk, groqErr, groqText) = await CallGroqAsync(groqPrompt.ToString(), 0.35, true, ct);
-            if (!groqOk)
-                return (false, $"{geminiErr} | Groq -> {groqErr}", null, 0, string.Empty);
-
-            text = groqText;
-        }
-
-        try
-        {
-            text = StripCodeFences(text).Trim();
-            using var parsed = JsonDocument.Parse(text);
-            var root = parsed.RootElement;
-
-            var isNotes = input.DocType is "chapter_notes" or "formula_sheet";
             int count = 0;
             string title = input.Prompt.Length > 60 ? input.Prompt[..60] : input.Prompt;
 
             if (isNotes)
             {
-                if (root.TryGetProperty("sections", out var secs) && secs.ValueKind == JsonValueKind.Array)
-                    count = secs.GetArrayLength();
-                if (root.TryGetProperty("cover", out var cov) && cov.TryGetProperty("title_primary", out var tp))
-                {
-                    var t = tp.GetString();
-                    if (!string.IsNullOrWhiteSpace(t)) title = t;
-                }
+                if (singleObj["sections"] is JsonArray secs) count = secs.Count;
+                var tp = singleObj["cover"]?["title_primary"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(tp)) title = tp;
             }
             else
             {
-                if (root.TryGetProperty("questions", out var qs) && qs.ValueKind == JsonValueKind.Array)
-                    count = qs.GetArrayLength();
-                if (root.TryGetProperty("title", out var tEl))
-                {
-                    var t = tEl.GetString();
-                    if (!string.IsNullOrWhiteSpace(t)) title = t;
-                }
+                if (singleObj["questions"] is JsonArray qs) count = qs.Count;
+                var tVal = singleObj["title"]?.GetValue<string>();
+                if (!string.IsNullOrWhiteSpace(tVal)) title = tVal;
             }
 
             if (string.IsNullOrWhiteSpace(title))
                 title = $"{input.Subject ?? "TutorSetu"} {input.DocType}";
 
-            return (true, null, text, Math.Max(1, count), title.Trim());
+            return (true, null, singleObj.ToJsonString(), Math.Max(1, count), title.Trim());
         }
-        catch (Exception ex)
+
+        // Sequential chunked generation for > 20 items (chunks of up to 18 items, max 150)
+        const int chunkSize = 18;
+        JsonObject? mergedRoot = null;
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var recentSummaries = new List<string>();
+        var mergedItems = new JsonArray();
+        var mergedToc = new JsonArray();
+        string resolvedTitle = input.Prompt.Length > 60 ? input.Prompt[..60] : input.Prompt;
+
+        int maxRounds = (int)Math.Ceiling(targetTotal / (double)chunkSize) + 2;
+        for (int round = 0; round < maxRounds && mergedItems.Count < targetTotal; round++)
         {
-            _logger.LogError(ex, "Failed to parse AI JSON output.");
-            return (false, "AI generated an unexpected format. Please try again with a clearer prompt or image.", null, 0, string.Empty);
+            int need = Math.Min(chunkSize, targetTotal - mergedItems.Count);
+            string? contNote = null;
+            if (round > 0 && recentSummaries.Count > 0)
+            {
+                var sampleRecent = recentSummaries.TakeLast(35);
+                contNote = $"CONTINUATION PART {round + 1}: Generate the NEXT {need} BRAND-NEW, distinct items starting numbering at {mergedItems.Count + 1}. Do NOT repeat any of these previously generated items:\n- {string.Join("\n- ", sampleRecent)}";
+            }
+
+            var (ok, err, chunkObj) = await GenerateChunkAsync(need, contNote);
+            if (!ok || chunkObj == null)
+            {
+                if (mergedItems.Count > 0) break;
+                return (false, err ?? "AI chunked generation failed.", null, 0, string.Empty);
+            }
+
+            if (mergedRoot == null)
+            {
+                mergedRoot = JsonNode.Parse(chunkObj.ToJsonString()) as JsonObject;
+                if (isNotes)
+                {
+                    var tp = mergedRoot?["cover"]?["title_primary"]?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(tp)) resolvedTitle = tp;
+                }
+                else
+                {
+                    var tVal = mergedRoot?["title"]?.GetValue<string>();
+                    if (!string.IsNullOrWhiteSpace(tVal)) resolvedTitle = tVal;
+                }
+            }
+
+            int addedThisRound = 0;
+            if (isNotes)
+            {
+                if (chunkObj["toc"] is JsonArray tocArr)
+                {
+                    foreach (var tNode in tocArr)
+                    {
+                        var ts = tNode?.GetValue<string>()?.Trim();
+                        if (!string.IsNullOrWhiteSpace(ts)) mergedToc.Add(JsonValue.Create(ts));
+                    }
+                }
+                if (chunkObj["sections"] is JsonArray secsArr)
+                {
+                    foreach (var sec in secsArr)
+                    {
+                        if (mergedItems.Count >= targetTotal) break;
+                        if (sec is not JsonObject secObj) continue;
+                        var heading = secObj["heading"]?.GetValue<string>()?.Trim() ?? "";
+                        var key = Regex.Replace(heading.ToLowerInvariant(), @"\s+", " ");
+                        if (string.IsNullOrWhiteSpace(key)) key = $"sec_{mergedItems.Count + 1}_{secObj.ToJsonString().GetHashCode()}";
+                        if (!seenKeys.Add(key)) continue;
+
+                        mergedItems.Add(JsonNode.Parse(secObj.ToJsonString()));
+                        if (!string.IsNullOrWhiteSpace(heading)) recentSummaries.Add(heading);
+                        addedThisRound++;
+                    }
+                }
+            }
+            else
+            {
+                if (chunkObj["questions"] is JsonArray qsArr)
+                {
+                    foreach (var q in qsArr)
+                    {
+                        if (mergedItems.Count >= targetTotal) break;
+                        if (q is not JsonObject qObj) continue;
+                        var pq = qObj["primary_question"]?.GetValue<string>()?.Trim() ?? "";
+                        if (string.IsNullOrWhiteSpace(pq)) continue;
+                        var key = Regex.Replace(pq.ToLowerInvariant(), @"\s+", " ");
+                        if (!seenKeys.Add(key)) continue;
+
+                        var cloned = JsonNode.Parse(qObj.ToJsonString())!.AsObject();
+                        cloned["number"] = mergedItems.Count + 1;
+                        mergedItems.Add(cloned);
+                        recentSummaries.Add(pq.Length > 100 ? pq[..100] : pq);
+                        addedThisRound++;
+                    }
+                }
+            }
+
+            if (addedThisRound == 0) break;
         }
+
+        if (mergedRoot == null || mergedItems.Count == 0)
+            return (false, "AI generated an empty result. Please try again.", null, 0, string.Empty);
+
+        if (isNotes)
+        {
+            mergedRoot["toc"] = mergedToc;
+            mergedRoot["sections"] = mergedItems;
+        }
+        else
+        {
+            mergedRoot["questions"] = mergedItems;
+        }
+
+        if (string.IsNullOrWhiteSpace(resolvedTitle))
+            resolvedTitle = $"{input.Subject ?? "TutorSetu"} {input.DocType}";
+
+        return (true, null, mergedRoot.ToJsonString(), mergedItems.Count, resolvedTitle.Trim());
     }
 
     public async Task<(bool Success, string? ErrorMessage, List<ExtractedMcqDto> Questions)> ExtractMcqsFromPdfAsync(
@@ -225,7 +349,7 @@ Rules:
 1. Extract EVERY MCQ verbatim with its exact options and answer key (or solve accurately if answer key is absent).
 2. AUTOMATICALLY CONVERT any Subjective / Short-Answer / Long-Answer / Numerical question in the PDF into a clean live CBT MCQ by creating 4 realistic, non-trivial options (A, B, C, D) with 1 strictly correct option and a concise explanation — DO NOT skip subjective questions!
 3. correctOption MUST be strictly one uppercase letter: A, B, C, or D.
-4. Preserve all equations, subscripts/superscripts, and bilingual text cleanly.
+4. NEVER output raw LaTeX syntax or dollar delimiters like $\pi/3$ or $\sin^{-1}$. Always write clean Unicode math symbols (π, θ, α, β, √, ∫, ∑, ×, ÷, ≤, ≥, ≠, ±, °, ², ³, ⁻¹, ⁰–⁹).
 5. Extract every distinct question in this section (up to 200 questions total across the document).";
 
             return string.IsNullOrWhiteSpace(chunkText)
@@ -248,14 +372,14 @@ Rules:
             foreach (var q in qs.EnumerateArray())
             {
                 if (collected.Count >= maxTotalQuestions) break;
-                var qt = q.TryGetProperty("questionText", out var qtEl) ? qtEl.GetString() ?? "" : "";
-                var oa = q.TryGetProperty("optionA", out var oaEl) ? oaEl.GetString() ?? "" : "";
-                var ob = q.TryGetProperty("optionB", out var obEl) ? obEl.GetString() ?? "" : "";
-                var oc = q.TryGetProperty("optionC", out var ocEl) ? ocEl.GetString() ?? "" : "";
-                var od = q.TryGetProperty("optionD", out var odEl) ? odEl.GetString() ?? "" : "";
+                var qt = CleanLatexToUnicode(q.TryGetProperty("questionText", out var qtEl) ? qtEl.GetString() : "");
+                var oa = CleanLatexToUnicode(q.TryGetProperty("optionA", out var oaEl) ? oaEl.GetString() : "");
+                var ob = CleanLatexToUnicode(q.TryGetProperty("optionB", out var obEl) ? obEl.GetString() : "");
+                var oc = CleanLatexToUnicode(q.TryGetProperty("optionC", out var ocEl) ? ocEl.GetString() : "");
+                var od = CleanLatexToUnicode(q.TryGetProperty("optionD", out var odEl) ? odEl.GetString() : "");
                 var corr = (q.TryGetProperty("correctOption", out var cEl) ? cEl.GetString() ?? "A" : "A").Trim().ToUpperInvariant();
                 if (corr is not ("A" or "B" or "C" or "D")) corr = "A";
-                var exp = q.TryGetProperty("explanation", out var eEl) ? eEl.GetString() : null;
+                var exp = q.TryGetProperty("explanation", out var eEl) ? CleanLatexToUnicode(eEl.GetString()) : null;
                 decimal marks = 1.0m;
                 if (q.TryGetProperty("marks", out var mEl) && mEl.TryGetDecimal(out var mv) && mv > 0) marks = mv;
 
@@ -744,7 +868,120 @@ Rules:
         return s.Trim();
     }
 
-    private static string BuildPrompt(AiStudioGenerationInput input)
+    private static string CleanLatexToUnicode(string? input)
+    {
+        if (string.IsNullOrEmpty(input)) return string.Empty;
+        var s = input;
+
+        // Strip inline/block LaTeX delimiters while keeping inner math
+        s = Regex.Replace(s, @"\$\$(.+?)\$\$|\$([^$]+?)\$|\\\((.+?)\\\)|\\\[(.+?)\\\]", m =>
+        {
+            for (int g = 1; g < m.Groups.Count; g++)
+                if (m.Groups[g].Success) return m.Groups[g].Value;
+            return m.Value;
+        }, RegexOptions.Singleline);
+
+        // Fractions & roots
+        s = Regex.Replace(s, @"\\(?:d|t)?frac\{([^{}]+)\}\{([^{}]+)\}", "$1/$2");
+        s = Regex.Replace(s, @"\\sqrt\{([^{}]+)\}", "√($1)");
+        s = Regex.Replace(s, @"\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]*)\}", "$1");
+
+        // Common LaTeX inverse trig & powers before generic replacements
+        s = s.Replace(@"\sin^{-1}", "sin⁻¹")
+             .Replace(@"\cos^{-1}", "cos⁻¹")
+             .Replace(@"\tan^{-1}", "tan⁻¹")
+             .Replace(@"\cot^{-1}", "cot⁻¹")
+             .Replace(@"\sec^{-1}", "sec⁻¹")
+             .Replace(@"\csc^{-1}", "csc⁻¹")
+             .Replace(@"\cosec^{-1}", "cosec⁻¹");
+
+        var replacements = new (string Token, string Unicode)[]
+        {
+            (@"\sin", "sin"), (@"\cos", "cos"), (@"\tan", "tan"), (@"\cot", "cot"), (@"\sec", "sec"), (@"\csc", "csc"),
+            (@"\log", "log"), (@"\ln", "ln"), (@"\lim", "lim"),
+            (@"\pi", "π"), (@"\theta", "θ"), (@"\alpha", "α"), (@"\beta", "β"), (@"\gamma", "γ"),
+            (@"\delta", "δ"), (@"\Delta", "Δ"), (@"\lambda", "λ"), (@"\mu", "μ"), (@"\sigma", "σ"),
+            (@"\Sigma", "∑"), (@"\omega", "ω"), (@"\Omega", "Ω"), (@"\phi", "φ"), (@"\Phi", "Φ"),
+            (@"\psi", "ψ"), (@"\rho", "ρ"), (@"\epsilon", "ε"), (@"\varepsilon", "ε"),
+            (@"\sqrt", "√"), (@"\int", "∫"), (@"\sum", "∑"), (@"\prod", "∏"), (@"\infty", "∞"),
+            (@"\times", "×"), (@"\cdot", "·"), (@"\div", "÷"), (@"\pm", "±"), (@"\mp", "∓"),
+            (@"\leq", "≤"), (@"\le", "≤"), (@"\geq", "≥"), (@"\ge", "≥"), (@"\neq", "≠"), (@"\ne", "≠"),
+            (@"\approx", "≈"), (@"\equiv", "≡"), (@"\propto", "∝"),
+            (@"\circ", "°"), (@"\degree", "°"), (@"\rightarrow", "→"), (@"\to", "→"),
+            (@"\leftarrow", "←"), (@"\Rightarrow", "⇒"), (@"\Leftarrow", "⇐"), (@"\leftrightarrow", "↔"),
+            (@"\in", "∈"), (@"\notin", "∉"), (@"\subset", "⊂"), (@"\subseteq", "⊆"),
+            (@"\cup", "∪"), (@"\cap", "∩"), (@"\forall", "∀"), (@"\exists", "∃"),
+            (@"\partial", "∂"), (@"\nabla", "∇"), (@"\angle", "∠"), (@"\triangle", "△"),
+            (@"\perp", "⊥"), (@"\parallel", "∥"), (@"\therefore", "∴"), (@"\because", "∵"),
+            (@"\%", "%"), (@"\,", " "), (@"\;", " "), (@"\quad", " "), (@"\!", "")
+        };
+        foreach (var (token, uni) in replacements)
+            s = s.Replace(token, uni, StringComparison.Ordinal);
+
+        // Superscripts ^{...} / ^x and Subscripts _{...} / _x
+        static string ToSup(string val)
+        {
+            const string mapKeys = "0123456789+-=()n";
+            const string mapVals = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ";
+            var sb = new StringBuilder(val.Length);
+            foreach (var ch in val)
+            {
+                var idx = mapKeys.IndexOf(ch);
+                if (idx < 0) return "^" + val;
+                sb.Append(mapVals[idx]);
+            }
+            return sb.ToString();
+        }
+        static string ToSub(string val)
+        {
+            const string mapKeys = "0123456789+-=()";
+            const string mapVals = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎";
+            var sb = new StringBuilder(val.Length);
+            foreach (var ch in val)
+            {
+                var idx = mapKeys.IndexOf(ch);
+                if (idx < 0) return "_" + val;
+                sb.Append(mapVals[idx]);
+            }
+            return sb.ToString();
+        }
+
+        s = Regex.Replace(s, @"\^\{([^{}]+)\}|\^([0-9n])", m => ToSup(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));
+        s = Regex.Replace(s, @"_\{([^{}]+)\}|_([0-9])", m => ToSub(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value));
+        s = s.Replace(@"\left", "").Replace(@"\right", "");
+        s = Regex.Replace(s, @"\{([^{}]*)\}", "$1");
+        return s.Replace("$", "");
+    }
+
+    private static void CleanJsonNodeLatex(JsonNode? node)
+    {
+        if (node is JsonObject obj)
+        {
+            var keys = obj.Select(kv => kv.Key).ToList();
+            foreach (var k in keys)
+            {
+                if (string.Equals(k, "svg_diagram", StringComparison.OrdinalIgnoreCase)) continue;
+                var child = obj[k];
+                if (child is JsonValue jv && jv.TryGetValue<string>(out var str))
+                    obj[k] = CleanLatexToUnicode(str);
+                else
+                    CleanJsonNodeLatex(child);
+            }
+        }
+        else if (node is JsonArray arr)
+        {
+            for (int i = 0; i < arr.Count; i++)
+            {
+                var item = arr[i];
+                if (item is JsonValue jv && jv.TryGetValue<string>(out var str))
+                    arr[i] = CleanLatexToUnicode(str);
+                else
+                    CleanJsonNodeLatex(item);
+            }
+        }
+    }
+
+    private static string BuildPrompt(AiStudioGenerationInput input, string? continuationInstruction = null)
     {
         var langRule = input.LanguageMode switch
         {
@@ -828,7 +1065,13 @@ Return STRICT JSON matching:
         if (!string.IsNullOrWhiteSpace(input.ClassGrade)) sourceContext.AppendLine($"Class / Exam: {input.ClassGrade}");
         sourceContext.AppendLine($"Target Item Count: {input.RequestedItems} (if OCR from attached photo/PDF, extract all visible questions/content accurately up to {input.RequestedItems} items, preserving exact math/chemistry subscripts & superscripts like C₄, CO₂, ΔH, H₂SO₄, x², √, →, and exam tags).");
         sourceContext.AppendLine($"Language Rule: {langRule}");
+        sourceContext.AppendLine("Math Formatting Rule: NEVER output raw LaTeX syntax or dollar delimiters like $\\pi/3$ or $\\sin^{-1}$. Always write clean Unicode math symbols (π, θ, α, β, √, ∫, ∑, ×, ÷, ≤, ≥, ≠, ±, °, ², ³, ⁻¹, ⁰–⁹).");
         sourceContext.AppendLine($"Diagrams Rule: {diagramRule}");
+        if (!string.IsNullOrWhiteSpace(continuationInstruction))
+        {
+            sourceContext.AppendLine();
+            sourceContext.AppendLine(continuationInstruction);
+        }
         sourceContext.AppendLine();
         sourceContext.AppendLine(schema);
         sourceContext.AppendLine();

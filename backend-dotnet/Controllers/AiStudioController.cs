@@ -48,7 +48,7 @@ public class AiStudioController : ControllerBase
                 totalQuota = 0,
                 usedQuota = 0,
                 remainingQuota = 0,
-                maxItemsPerJob = 100,
+                maxItemsPerJob = 150,
                 expiresAt = (DateTime?)null,
                 isExpired = false,
                 canExportPdf = false,
@@ -71,7 +71,7 @@ public class AiStudioController : ControllerBase
             totalQuota = sub.TotalQuota,
             usedQuota = sub.UsedQuota,
             remainingQuota = remaining,
-            maxItemsPerJob = sub.MaxItemsPerJob,
+            maxItemsPerJob = sub.MaxItemsPerJob <= 0 || sub.MaxItemsPerJob == 30 || sub.MaxItemsPerJob == 100 ? 150 : Math.Clamp(sub.MaxItemsPerJob, 1, 150),
             expiresAt = sub.ExpiresAt,
             canExportPdf = sub.CanExportPdf,
             canExportImages = sub.CanExportImages,
@@ -121,7 +121,7 @@ public class AiStudioController : ControllerBase
             PlanName = planName,
             TotalQuota = credits,
             UsedQuota = 0,
-            MaxItemsPerJob = 100,
+            MaxItemsPerJob = 150,
             ExpiresAt = DateTime.UtcNow.AddDays(days),
             CanExportPdf = true,
             CanExportImages = true,
@@ -255,7 +255,10 @@ public class AiStudioController : ControllerBase
         if (preSub.UsedQuota >= preSub.TotalQuota)
             return StatusCode(403, new { code = "AI_STUDIO_QUOTA_EXCEEDED", message = "Your AI Studio quota is exhausted. Please request an upgrade from Admin." });
 
-        requestedItems = Math.Clamp(requestedItems, 1, preSub.MaxItemsPerJob > 0 ? preSub.MaxItemsPerJob : 100);
+        var maxAllowed = preSub.MaxItemsPerJob <= 0 || preSub.MaxItemsPerJob == 30 || preSub.MaxItemsPerJob == 100
+            ? 150
+            : Math.Clamp(preSub.MaxItemsPerJob, 1, 150);
+        requestedItems = Math.Clamp(requestedItems, 1, maxAllowed);
 
         var genResult = await _ai.GenerateAsync(new AiStudioGenerationInput(
             docType, languageMode, sourceType, prompt, rawText, subject, classGrade, requestedItems, includeDiagrams, attachments
@@ -549,7 +552,7 @@ public class AiStudioController : ControllerBase
                 totalQuota = sub != null ? sub.TotalQuota : 0,
                 usedQuota = sub != null ? sub.UsedQuota : 0,
                 remainingQuota = sub != null ? Math.Max(0, sub.TotalQuota - sub.UsedQuota) : 0,
-                maxItemsPerJob = sub != null ? sub.MaxItemsPerJob : 30,
+                maxItemsPerJob = sub != null ? (sub.MaxItemsPerJob <= 0 || sub.MaxItemsPerJob == 30 || sub.MaxItemsPerJob == 100 ? 150 : Math.Clamp(sub.MaxItemsPerJob, 1, 150)) : 150,
                 expiresAt = sub != null ? sub.ExpiresAt : null,
                 canExportPdf = sub == null || sub.CanExportPdf,
                 canExportImages = sub == null || sub.CanExportImages,
@@ -656,7 +659,7 @@ public class AiStudioController : ControllerBase
         sub.PlanName = string.IsNullOrWhiteSpace(dto.PlanName) ? "Starter" : dto.PlanName.Trim();
         sub.TotalQuota = Math.Max(0, dto.TotalQuota);
         if (dto.ResetUsedQuota) sub.UsedQuota = 0;
-        sub.MaxItemsPerJob = dto.MaxItemsPerJob > 0 ? dto.MaxItemsPerJob : 30;
+        sub.MaxItemsPerJob = dto.MaxItemsPerJob > 0 ? Math.Clamp(dto.MaxItemsPerJob, 1, 150) : 150;
         sub.ExpiresAt = dto.ExpiresAt;
         sub.CanExportPdf = dto.CanExportPdf;
         sub.CanExportImages = dto.CanExportImages;

@@ -741,7 +741,7 @@ public class AiStudioSubscription
     [Column("plan_name")] public string PlanName { get; set; } = "Free Trial";
     [Column("total_quota")] public int TotalQuota { get; set; }
     [Column("used_quota")] public int UsedQuota { get; set; }
-    [Column("max_items_per_job")] public int MaxItemsPerJob { get; set; } = 30;
+    [Column("max_items_per_job")] public int MaxItemsPerJob { get; set; } = 150;
     [Column("expires_at")] public DateTime? ExpiresAt { get; set; }
     [Column("can_export_pdf")] public bool CanExportPdf { get; set; } = true;
     [Column("can_export_images")] public bool CanExportImages { get; set; } = true;

@@ -1276,7 +1276,7 @@ class _AiStudioScreenState extends State<AiStudioScreen> with SingleTickerProvid
                   Expanded(
                     child: Builder(
                       builder: (_) {
-                        final maxItems = ((_access['maxItemsPerJob'] ?? 100) as num).toDouble().clamp(5.0, 100.0);
+                        final maxItems = ((_access['maxItemsPerJob'] ?? 150) as num).toDouble().clamp(5.0, 150.0);
                         final safeVal = _itemCount.toDouble().clamp(1.0, maxItems);
                         return Slider(
                           value: safeVal,
