@@ -1180,6 +1180,7 @@ public class AdminController : ControllerBase
             b.ScheduleText,
             b.ThumbnailUrl,
             b.CategoryName,
+            b.SubCategoryName,
             b.IsPremium,
             b.TargetAudience,
             b.CommissionPercent,
@@ -1191,6 +1192,7 @@ public class AdminController : ControllerBase
                 f.FolderName,
                 f.Description,
                 f.SortOrder,
+                f.ThumbnailUrl,
                 f.ParentFolderId,
                 items = items.Where(i => i.FolderId == f.Id)
             })
@@ -1204,6 +1206,8 @@ public class AdminController : ControllerBase
             t.Title,
             t.Subject,
             t.ClassGrade,
+            t.CategoryName,
+            t.SubCategoryName,
             t.DurationMinutes,
             t.TotalMarks,
             t.Price,
@@ -1238,7 +1242,8 @@ public class AdminController : ControllerBase
         string? ThumbnailUrl,
         string? CategoryName,
         string TargetAudience = "student",
-        decimal? CommissionPercent = null
+        decimal? CommissionPercent = null,
+        string? SubCategoryName = null
     );
 
     [Authorize(Roles = "Admin")]
@@ -1254,7 +1259,8 @@ public class AdminController : ControllerBase
             MonthlyFee = Math.Max(0m, dto.MonthlyFee),
             ScheduleText = string.IsNullOrWhiteSpace(dto.ScheduleText) ? "Recorded + Live" : dto.ScheduleText.Trim(),
             ThumbnailUrl = dto.ThumbnailUrl,
-            CategoryName = dto.CategoryName ?? "Class 1-12",
+            CategoryName = dto.CategoryName ?? "School Classes",
+            SubCategoryName = dto.SubCategoryName,
             IsPremium = true,
             TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? "student" : dto.TargetAudience.ToLowerInvariant(),
             CommissionPercent = dto.CommissionPercent,
@@ -1266,7 +1272,28 @@ public class AdminController : ControllerBase
         return Ok(new { message = "Premium Batch created!", batch });
     }
 
-    public record AdminFolderDto(string FolderName, string? Description, int SortOrder = 0, ulong? ParentFolderId = null);
+    [Authorize(Roles = "Admin")]
+    [HttpPut("premium-catalog/batches/{batchId}")]
+    [HttpPost("premium-catalog/batches/{batchId}/update")]
+    public async Task<IActionResult> UpdatePremiumBatch(ulong batchId, [FromBody] AdminCreatePremiumBatchDto dto)
+    {
+        var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == batchId);
+        if (batch == null) return NotFound();
+        batch.Title = dto.Title.Trim();
+        batch.Subject = dto.Subject.Trim();
+        batch.ClassGrade = dto.ClassGrade.Trim();
+        batch.MonthlyFee = Math.Max(0m, dto.MonthlyFee);
+        batch.ScheduleText = string.IsNullOrWhiteSpace(dto.ScheduleText) ? batch.ScheduleText : dto.ScheduleText.Trim();
+        if (dto.ThumbnailUrl != null) batch.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+        batch.CategoryName = dto.CategoryName;
+        batch.SubCategoryName = dto.SubCategoryName;
+        batch.TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? batch.TargetAudience : dto.TargetAudience.ToLowerInvariant();
+        batch.CommissionPercent = dto.CommissionPercent;
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Premium Batch updated!", batch });
+    }
+
+    public record AdminFolderDto(string FolderName, string? Description, int SortOrder = 0, ulong? ParentFolderId = null, string? ThumbnailUrl = null);
 
     [Authorize(Roles = "Admin")]
     [HttpPost("premium-catalog/batches/{batchId}/folders")]
@@ -1278,6 +1305,7 @@ public class AdminController : ControllerBase
             FolderName = dto.FolderName.Trim(),
             Description = dto.Description?.Trim(),
             SortOrder = dto.SortOrder,
+            ThumbnailUrl = dto.ThumbnailUrl?.Trim(),
             ParentFolderId = dto.ParentFolderId
         };
         _db.BatchSubjectFolders.Add(folder);
@@ -1285,7 +1313,7 @@ public class AdminController : ControllerBase
         return Ok(new { message = "Folder created!", folder });
     }
 
-    public record AdminPlaylistItemDto(string Title, string ItemType, string? YoutubeUrl, string? FileUrl, ulong? MockTestId, int DurationMinutes = 45, bool IsFreePreview = false);
+    public record AdminPlaylistItemDto(string Title, string ItemType, string? YoutubeUrl, string? FileUrl, ulong? MockTestId, int DurationMinutes = 45, bool IsFreePreview = false, string? ThumbnailUrl = null);
 
     [Authorize(Roles = "Admin")]
     [HttpPost("premium-catalog/folders/{folderId}/items")]
@@ -1300,7 +1328,8 @@ public class AdminController : ControllerBase
             FileUrl = dto.FileUrl?.Trim(),
             MockTestId = dto.MockTestId,
             DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : 45,
-            IsFreePreview = dto.IsFreePreview
+            IsFreePreview = dto.IsFreePreview,
+            ThumbnailUrl = dto.ThumbnailUrl?.Trim()
         };
         _db.BatchPlaylistItems.Add(item);
         await _db.SaveChangesAsync();
@@ -1318,7 +1347,9 @@ public class AdminController : ControllerBase
         string TargetAudience = "student",
         decimal? CommissionPercent = null,
         string? TestPdfUrl = null,
-        string? ThumbnailUrl = null
+        string? ThumbnailUrl = null,
+        string? CategoryName = null,
+        string? SubCategoryName = null
     );
 
     [Authorize(Roles = "Admin")]
@@ -1331,6 +1362,9 @@ public class AdminController : ControllerBase
             Title = dto.Title.Trim(),
             Subject = dto.Subject.Trim(),
             ClassGrade = dto.ClassGrade.Trim(),
+            CategoryName = dto.CategoryName ?? "School Classes",
+            SubCategoryName = dto.SubCategoryName,
+            ExamCategory = dto.CategoryName ?? "K12",
             DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : 30,
             TotalMarks = dto.TotalMarks > 0 ? dto.TotalMarks : 50m,
             Price = dto.IsFree ? 0m : Math.Max(0m, dto.Price),
@@ -1346,6 +1380,31 @@ public class AdminController : ControllerBase
         _db.WeeklyMockTests.Add(test);
         await _db.SaveChangesAsync();
         return Ok(new { message = "Premium Test Series created!", test });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("premium-catalog/mock-tests/{testId}")]
+    [HttpPost("premium-catalog/mock-tests/{testId}/update")]
+    public async Task<IActionResult> UpdatePremiumMockTest(ulong testId, [FromBody] AdminCreatePremiumTestDto dto)
+    {
+        var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == testId);
+        if (test == null) return NotFound();
+        test.Title = dto.Title.Trim();
+        test.Subject = dto.Subject.Trim();
+        test.ClassGrade = dto.ClassGrade.Trim();
+        test.CategoryName = dto.CategoryName;
+        test.SubCategoryName = dto.SubCategoryName;
+        if (!string.IsNullOrWhiteSpace(dto.CategoryName)) test.ExamCategory = dto.CategoryName;
+        test.DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : test.DurationMinutes;
+        test.TotalMarks = dto.TotalMarks > 0 ? dto.TotalMarks : test.TotalMarks;
+        test.Price = dto.IsFree ? 0m : Math.Max(0m, dto.Price);
+        test.IsFree = dto.IsFree;
+        if (dto.ThumbnailUrl != null) test.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+        if (dto.TestPdfUrl != null) test.TestPdfUrl = string.IsNullOrWhiteSpace(dto.TestPdfUrl) ? null : dto.TestPdfUrl.Trim();
+        test.TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? test.TargetAudience : dto.TargetAudience.ToLowerInvariant();
+        test.CommissionPercent = dto.CommissionPercent;
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Premium Test Series updated!", test });
     }
 
     public record PromoteContentDto(string Decision = "Approve", string TargetAudience = "student", decimal? CommissionPercent = null);

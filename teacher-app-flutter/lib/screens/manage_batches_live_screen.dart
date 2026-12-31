@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/pincode_service.dart';
 import 'availability_and_docs_screen.dart';
 import 'digital_classroom_screen.dart';
 
@@ -133,22 +134,44 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     );
   }
 
-  void _showCreateBatchModal() {
+  static const Map<String, List<String>> _examCatMap = {
+    'School Classes': ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'Class 1-5'],
+    'JEE': ['JEE Main', 'JEE Advanced'],
+    'NEET': ['NEET'],
+    'UPSC': ['UPSC'],
+    'One Day Exams': ['SSC CGL', 'SSC CHSL', 'SSC MTS', 'UP Police', 'Delhi Police', 'Railway NTPC', 'Banking', 'UPSSSC PET'],
+  };
+
+  void _showCreateBatchModal({Map<String, dynamic>? existingBatch}) {
     if (_verificationStatus != 'Verified') {
       _showVerificationRequiredDialog();
       return;
     }
-    final bTitleCtrl = TextEditingController();
-    final bSubjectCtrl = TextEditingController(text: 'Mathematics');
-    final bClassCtrl = TextEditingController(text: 'Class 10');
-    final bFeeCtrl = TextEditingController(text: '0');
-    final bSchedCtrl = TextEditingController(text: 'Mon-Wed-Fri 6:30 PM IST');
-    String catName = 'Class 1-12';
-    bool isFreeBatch = false;
-    bool isPrivateHomeTuition = false;
+    final isEdit = existingBatch != null;
+    final bTitleCtrl = TextEditingController(text: (existingBatch?['title'] ?? '').toString());
+    final bSubjectCtrl = TextEditingController(text: (existingBatch?['subject'] ?? 'Mathematics').toString());
+    final bFeeCtrl = TextEditingController(text: ((existingBatch?['monthlyFee'] ?? 0)).toString());
+    final bSchedCtrl = TextEditingController(text: (existingBatch?['scheduleText'] ?? 'Mon-Wed-Fri 6:30 PM IST').toString());
+    final bOfflinePinCtrl = TextEditingController();
+    final bOfflineAddrCtrl = TextEditingController();
+    final bThumbUrlCtrl = TextEditingController(text: (existingBatch?['thumbnailUrl'] ?? '').toString());
+
+    String rawCat = (existingBatch?['categoryName'] ?? 'School Classes').toString();
+    if (rawCat == 'Class 1-12') rawCat = 'School Classes';
+    if (rawCat == 'One-Day Exams') rawCat = 'One Day Exams';
+    String catName = _examCatMap.containsKey(rawCat) ? rawCat : 'School Classes';
+
+    String rawSub = (existingBatch?['subCategoryName'] ?? existingBatch?['classGrade'] ?? 'Class 10').toString();
+    final validSubs = _examCatMap[catName] ?? [catName];
+    String subCatName = validSubs.contains(rawSub) ? rawSub : validSubs.first;
+
+    bool isFreeBatch = isEdit ? ((existingBatch['monthlyFee'] ?? 0) as num) <= 0 : false;
+    bool isPrivateHomeTuition = existingBatch?['isPrivateHomeTuition'] == true;
     final Set<int> selectedStudentIds = {};
-    String? thumbUrl;
+    String? thumbUrl = existingBatch?['thumbnailUrl']?.toString();
     String? thumbName;
+    bool pinLoading = false;
+    List<String> offlinePinAreas = [];
 
     showModalBottomSheet(
       context: context,
@@ -163,30 +186,45 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Create New Course Batch', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                Text(isEdit ? 'Edit Course Batch' : 'Create New Course Batch', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
                 const SizedBox(height: 12),
                 TextField(controller: bTitleCtrl, decoration: const InputDecoration(labelText: 'Batch Title')),
                 const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: catName,
-                  decoration: const InputDecoration(labelText: 'Category'),
-                  items: const [
-                    DropdownMenuItem(value: 'Class 1-12', child: Text('Class 1-12')),
-                    DropdownMenuItem(value: 'JEE', child: Text('JEE')),
-                    DropdownMenuItem(value: 'NEET', child: Text('NEET')),
-                    DropdownMenuItem(value: 'UPSC', child: Text('UPSC')),
-                    DropdownMenuItem(value: 'One-Day Exams', child: Text('One-Day Exams')),
-                  ],
-                  onChanged: (v) => setModalState(() => catName = v ?? 'Class 1-12'),
-                ),
-                const SizedBox(height: 10),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: bSubjectCtrl, decoration: const InputDecoration(labelText: 'Subject'))),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: catName,
+                        decoration: const InputDecoration(labelText: 'Category'),
+                        items: _examCatMap.keys.map((k) => DropdownMenuItem(value: k, child: Text(k, overflow: TextOverflow.ellipsis))).toList(),
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setModalState(() {
+                            catName = v;
+                            subCatName = (_examCatMap[v] ?? [v]).first;
+                          });
+                        },
+                      ),
+                    ),
                     const SizedBox(width: 10),
-                    Expanded(child: TextField(controller: bClassCtrl, decoration: const InputDecoration(labelText: 'Class / Exam'))),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: (_examCatMap[catName] ?? [catName]).contains(subCatName)
+                            ? subCatName
+                            : (_examCatMap[catName] ?? [catName]).first,
+                        decoration: const InputDecoration(labelText: 'Sub-Category'),
+                        items: (_examCatMap[catName] ?? [catName])
+                            .map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setModalState(() => subCatName = v);
+                        },
+                      ),
+                    ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                TextField(controller: bSubjectCtrl, decoration: const InputDecoration(labelText: 'Subject')),
                 const SizedBox(height: 10),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -248,6 +286,63 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: bOfflinePinCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        onChanged: (v) async {
+                          final pin = v.trim();
+                          if (pin.length != 6 || !RegExp(r'^\d{6}$').hasMatch(pin)) return;
+                          setModalState(() => pinLoading = true);
+                          final res = await PincodeService.lookup(pin);
+                          setModalState(() {
+                            pinLoading = false;
+                            if (res != null) {
+                              offlinePinAreas = res.areas;
+                              final areaTxt = offlinePinAreas.isNotEmpty ? '${offlinePinAreas.first}, ' : '';
+                              bOfflineAddrCtrl.text = '$areaTxt${res.district}, ${res.state} - $pin';
+                            }
+                          });
+                        },
+                        decoration: InputDecoration(
+                          labelText: 'Offline Pincode (Optional)',
+                          counterText: '',
+                          suffixIcon: pinLoading
+                              ? const Padding(
+                                  padding: EdgeInsets.all(10),
+                                  child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(flex: 2, child: TextField(controller: bOfflineAddrCtrl, decoration: const InputDecoration(labelText: 'Offline Center / Address (Optional)'))),
+                  ],
+                ),
+                if (offlinePinAreas.length > 1) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: offlinePinAreas.first,
+                    decoration: const InputDecoration(labelText: 'Select Offline Locality / Post Office'),
+                    items: offlinePinAreas.map((a) => DropdownMenuItem(value: a, child: Text(a, overflow: TextOverflow.ellipsis))).toList(),
+                    onChanged: (a) {
+                      if (a != null) {
+                        setModalState(() => bOfflineAddrCtrl.text = '$a (${bOfflinePinCtrl.text.trim()})');
+                      }
+                    },
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: bThumbUrlCtrl,
+                  decoration: const InputDecoration(labelText: 'Custom Thumbnail Image URL (optional)'),
+                  onChanged: (v) => setModalState(() => thumbUrl = v.trim()),
+                ),
+                const SizedBox(height: 6),
                 OutlinedButton.icon(
                   onPressed: () async {
                     final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
@@ -256,6 +351,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                     final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
                     setModalState(() {
                       thumbUrl = res['url']?.toString();
+                      bThumbUrlCtrl.text = thumbUrl ?? '';
                       thumbName = f.name;
                     });
                   },
@@ -266,7 +362,10 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                   const SizedBox(height: 8),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Image.network(TeacherApiService.resolveFileUrl(thumbUrl), height: 110, width: double.infinity, fit: BoxFit.cover),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Image.network(TeacherApiService.resolveFileUrl(thumbUrl), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+                    ),
                   ),
                 ],
                 const SizedBox(height: 14),
@@ -275,26 +374,34 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                     if (bTitleCtrl.text.trim().isEmpty) return;
                     Navigator.pop(ctx);
                     final parsedFee = isFreeBatch ? 0.0 : (double.tryParse(bFeeCtrl.text.trim()) ?? 0.0);
-                    await TeacherApiService.createBatch({
+                    final sched = bOfflineAddrCtrl.text.trim().isNotEmpty && !bSchedCtrl.text.contains(bOfflineAddrCtrl.text.trim())
+                        ? '${bSchedCtrl.text.trim()} • Venue: ${bOfflineAddrCtrl.text.trim()}'
+                        : bSchedCtrl.text.trim();
+                    final payload = {
                       'title': bTitleCtrl.text.trim(),
                       'subject': bSubjectCtrl.text.trim(),
-                      'classGrade': bClassCtrl.text.trim(),
+                      'classGrade': subCatName,
                       'monthlyFee': parsedFee < 0 ? 0.0 : parsedFee,
                       'isFree': isFreeBatch || parsedFee <= 0,
-                      'scheduleText': bSchedCtrl.text.trim(),
+                      'scheduleText': sched,
                       'maxStudents': 50,
-                      'thumbnailUrl': thumbUrl,
+                      'thumbnailUrl': (thumbUrl ?? '').isNotEmpty ? thumbUrl : null,
                       'categoryName': catName,
-                      'subCategoryName': bClassCtrl.text.trim(),
+                      'subCategoryName': subCatName,
                       'isPrivateHomeTuition': isPrivateHomeTuition,
                       'assignedStudentIdsCsv': isPrivateHomeTuition && selectedStudentIds.isNotEmpty
                           ? selectedStudentIds.join(',')
                           : null,
-                    });
+                    };
+                    if (isEdit) {
+                      await TeacherApiService.updateBatch((existingBatch['id'] as num).toInt(), payload);
+                    } else {
+                      await TeacherApiService.createBatch(payload);
+                    }
                     _loadBatches();
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Course Batch created!')));
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(isEdit ? 'Course Batch updated!' : 'Course Batch created!')));
                   },
-                  child: const Text('Create Batch'),
+                  child: Text(isEdit ? 'Save Batch Changes' : 'Create Batch'),
                 ),
               ],
             ),
@@ -305,16 +412,18 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     );
   }
 
-  void _showAddFolderDialog(int batchId) {
-    final nameCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    String? folderThumbUrl;
+  void _showAddFolderDialog(int batchId, {Map<String, dynamic>? existingFolder}) {
+    final isEdit = existingFolder != null;
+    final nameCtrl = TextEditingController(text: (existingFolder?['folderName'] ?? '').toString());
+    final descCtrl = TextEditingController(text: (existingFolder?['description'] ?? '').toString());
+    final thumbCtrl = TextEditingController(text: (existingFolder?['thumbnailUrl'] ?? '').toString());
+    String? folderThumbUrl = existingFolder?['thumbnailUrl']?.toString();
     String? folderThumbName;
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Create Subject / Module Folder'),
+          title: Text(isEdit ? 'Edit Subject Folder' : 'Create Subject / Module Folder'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -323,6 +432,12 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                 const SizedBox(height: 10),
                 TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Description')),
                 const SizedBox(height: 10),
+                TextField(
+                  controller: thumbCtrl,
+                  decoration: const InputDecoration(labelText: 'Folder Thumbnail URL (optional)'),
+                  onChanged: (v) => setDlg(() => folderThumbUrl = v.trim()),
+                ),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () async {
                     final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
@@ -331,12 +446,23 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                     final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
                     setDlg(() {
                       folderThumbUrl = res['url']?.toString();
+                      thumbCtrl.text = folderThumbUrl ?? '';
                       folderThumbName = f.name;
                     });
                   },
                   icon: const Icon(Icons.image_outlined, size: 17),
                   label: Text(folderThumbName ?? 'Upload Folder Thumbnail (Optional)'),
                 ),
+                if (folderThumbUrl != null && folderThumbUrl!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Image.network(TeacherApiService.resolveFileUrl(folderThumbUrl), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -346,10 +472,23 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
               onPressed: () async {
                 if (nameCtrl.text.trim().isEmpty) return;
                 Navigator.pop(ctx);
-                await TeacherApiService.createBatchFolder(batchId, nameCtrl.text.trim(), descCtrl.text.trim(), thumbnailUrl: folderThumbUrl);
+                if (isEdit) {
+                  await TeacherApiService.updateBatchFolder((existingFolder['id'] as num).toInt(), {
+                    'folderName': nameCtrl.text.trim(),
+                    'description': descCtrl.text.trim(),
+                    'thumbnailUrl': (folderThumbUrl ?? '').isNotEmpty ? folderThumbUrl : null,
+                  });
+                } else {
+                  await TeacherApiService.createBatchFolder(
+                    batchId,
+                    nameCtrl.text.trim(),
+                    descCtrl.text.trim(),
+                    thumbnailUrl: (folderThumbUrl ?? '').isNotEmpty ? folderThumbUrl : null,
+                  );
+                }
                 _loadBatches();
               },
-              child: const Text('Create Folder'),
+              child: Text(isEdit ? 'Save Folder' : 'Create Folder'),
             ),
           ],
         ),
@@ -357,21 +496,23 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     );
   }
 
-  void _showAddPlaylistItemDialog(int folderId) {
-    final titleCtrl = TextEditingController();
-    final ytCtrl = TextEditingController();
-    final durCtrl = TextEditingController(text: '45');
-    String itemType = 'Video';
-    String? fileUrl;
+  void _showAddPlaylistItemDialog(int folderId, {Map<String, dynamic>? existingItem}) {
+    final isEdit = existingItem != null;
+    final titleCtrl = TextEditingController(text: (existingItem?['title'] ?? '').toString());
+    final ytCtrl = TextEditingController(text: (existingItem?['youtubeUrl'] ?? '').toString());
+    final durCtrl = TextEditingController(text: (existingItem?['durationMinutes'] ?? 45).toString());
+    final thumbCtrl = TextEditingController(text: (existingItem?['thumbnailUrl'] ?? '').toString());
+    String itemType = (existingItem?['itemType'] ?? 'Video').toString() == 'Note' ? 'Note' : 'Video';
+    String? fileUrl = existingItem?['fileUrl']?.toString();
     String? fileName;
-    String? thumbUrl;
+    String? thumbUrl = existingItem?['thumbnailUrl']?.toString();
     String? thumbName;
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlgState) => AlertDialog(
-          title: const Text('Add Lecture / Note to Playlist'),
+          title: Text(isEdit ? 'Edit Lecture / Note' : 'Add Lecture / Note to Playlist'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -408,6 +549,12 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                     label: Text(fileName ?? 'Upload PDF Note'),
                   ),
                 const SizedBox(height: 10),
+                TextField(
+                  controller: thumbCtrl,
+                  decoration: const InputDecoration(labelText: 'Thumbnail Image URL (optional)'),
+                  onChanged: (v) => setDlgState(() => thumbUrl = v.trim()),
+                ),
+                const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () async {
                     final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
@@ -416,12 +563,23 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                     final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
                     setDlgState(() {
                       thumbUrl = res['url']?.toString();
+                      thumbCtrl.text = thumbUrl ?? '';
                       thumbName = f.name;
                     });
                   },
                   icon: const Icon(Icons.image_outlined, size: 17),
                   label: Text(thumbName ?? 'Upload Thumbnail (Optional)'),
                 ),
+                if (thumbUrl != null && thumbUrl!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Image.network(TeacherApiService.resolveFileUrl(thumbUrl), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -431,18 +589,23 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
               onPressed: () async {
                 if (titleCtrl.text.trim().isEmpty) return;
                 Navigator.pop(ctx);
-                await TeacherApiService.addPlaylistItem(folderId, {
+                final payload = {
                   'title': titleCtrl.text.trim(),
                   'itemType': itemType,
                   'youtubeUrl': itemType == 'Video' ? ytCtrl.text.trim() : null,
                   'fileUrl': itemType == 'Note' ? fileUrl : null,
                   'durationMinutes': int.tryParse(durCtrl.text) ?? 45,
                   'isFreePreview': true,
-                  'thumbnailUrl': thumbUrl,
-                });
+                  'thumbnailUrl': (thumbUrl ?? '').isNotEmpty ? thumbUrl : null,
+                };
+                if (isEdit) {
+                  await TeacherApiService.updatePlaylistItem((existingItem['id'] as num).toInt(), payload);
+                } else {
+                  await TeacherApiService.addPlaylistItem(folderId, payload);
+                }
                 _loadBatches();
               },
-              child: const Text('Add to Playlist'),
+              child: Text(isEdit ? 'Save Changes' : 'Add to Playlist'),
             ),
           ],
         ),
@@ -586,12 +749,11 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Full-width Banner / Branded Gradient Thumbnail
+                    // Full-width 16:9 Banner / Branded Gradient Thumbnail
                     InkWell(
                       onTap: () => setState(() => _selectedBatchId = bid),
-                      child: SizedBox(
-                        height: 126,
-                        width: double.infinity,
+                      child: AspectRatio(
+                        aspectRatio: 16 / 9,
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
@@ -621,6 +783,17 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                               right: 6,
                               child: Row(
                                 children: [
+                                  CircleAvatar(
+                                    radius: 16,
+                                    backgroundColor: Colors.black54,
+                                    child: IconButton(
+                                      padding: EdgeInsets.zero,
+                                      icon: const Icon(Icons.edit_outlined, color: Colors.white, size: 17),
+                                      tooltip: 'Edit Batch / Thumbnail',
+                                      onPressed: () => _showCreateBatchModal(existingBatch: Map<String, dynamic>.from(b as Map)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
                                   CircleAvatar(
                                     radius: 16,
                                     backgroundColor: Colors.black54,
@@ -717,8 +890,8 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                           leading: TutorSetuThumbBox(
                             customThumb: f['thumbnailUrl']?.toString(),
                             videoUrl: firstItemYt,
-                            width: 58,
-                            height: 40,
+                            width: 72,
+                            height: 41,
                             fallbackIcon: Icons.folder_rounded,
                             showPlayOverlay: false,
                             badgeText: '${items.length}',
@@ -727,6 +900,11 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
+                              IconButton(
+                                icon: const Icon(Icons.edit_outlined, color: TutorSetuTeacherTheme.navyBlue, size: 18),
+                                tooltip: 'Edit Folder / Thumbnail',
+                                onPressed: () => _showAddFolderDialog(bid, existingFolder: Map<String, dynamic>.from(f as Map)),
+                              ),
                               IconButton(
                                 icon: const Icon(Icons.playlist_add, color: TutorSetuTeacherTheme.saffronOrange),
                                 tooltip: 'Add Video / Note',
@@ -758,24 +936,34 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                                     leading: TutorSetuThumbBox(
                                       customThumb: it['thumbnailUrl']?.toString(),
                                       videoUrl: isVid ? it['youtubeUrl']?.toString() : null,
-                                      width: 68,
-                                      height: 42,
+                                      width: 76,
+                                      height: 43,
                                       fallbackIcon: isVid ? Icons.play_circle_fill_rounded : Icons.picture_as_pdf,
                                       showPlayOverlay: isVid,
                                       badgeText: isVid ? '${it['durationMinutes'] ?? 45}m' : 'PDF',
                                     ),
                                     title: Text((it['title'] ?? '').toString(), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                                    trailing: IconButton(
-                                      icon: const Icon(Icons.delete_outline, color: Colors.red, size: 17),
-                                      onPressed: () async {
-                                        if (!await _confirmDelete((it['title'] ?? 'Item').toString())) return;
-                                        final ok = await TeacherApiService.deleteBatchItem(iid);
-                                        if (ok) {
-                                          _loadBatches();
-                                        } else if (mounted) {
-                                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(TeacherApiService.lastDeleteError ?? 'Could not delete item.')));
-                                        }
-                                      },
+                                    trailing: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        IconButton(
+                                          icon: const Icon(Icons.edit_outlined, color: TutorSetuTeacherTheme.navyBlue, size: 17),
+                                          tooltip: 'Edit Lecture / Thumbnail',
+                                          onPressed: () => _showAddPlaylistItemDialog(fid, existingItem: Map<String, dynamic>.from(it as Map)),
+                                        ),
+                                        IconButton(
+                                          icon: const Icon(Icons.delete_outline, color: Colors.red, size: 17),
+                                          onPressed: () async {
+                                            if (!await _confirmDelete((it['title'] ?? 'Item').toString())) return;
+                                            final ok = await TeacherApiService.deleteBatchItem(iid);
+                                            if (ok) {
+                                              _loadBatches();
+                                            } else if (mounted) {
+                                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: Colors.red, content: Text(TeacherApiService.lastDeleteError ?? 'Could not delete item.')));
+                                            }
+                                          },
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 );

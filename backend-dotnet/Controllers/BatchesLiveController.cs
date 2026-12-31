@@ -29,8 +29,38 @@ public class BatchesLiveController : ControllerBase
         return match.Success ? match.Groups[1].Value : url.Trim();
     }
 
+    private static bool MatchesCategoryFilter(string? catFilter, string? subFilter, string? itemCat, string? itemSubCat, string? classGrade, string? title, string? subject)
+    {
+        var hay = $"{itemCat} {itemSubCat} {classGrade} {subject} {title}".ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(catFilter))
+        {
+            var c = catFilter.Trim().ToLowerInvariant();
+            if (c is "school classes" or "class 1-12" or "class 6-12")
+            {
+                if (!(hay.Contains("school") || hay.Contains("class"))) return false;
+            }
+            else if (c is "one day exams" or "one-day exams")
+            {
+                if (!(hay.Contains("one day") || hay.Contains("one-day") || hay.Contains("ssc") || hay.Contains("police") || hay.Contains("railway") || hay.Contains("banking") || hay.Contains("pet"))) return false;
+            }
+            else
+            {
+                if (!hay.Contains(c)) return false;
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(subFilter))
+        {
+            var sc = subFilter.Trim().ToLowerInvariant();
+            if (!((itemSubCat ?? "").Equals(subFilter.Trim(), StringComparison.OrdinalIgnoreCase)
+                  || (classGrade ?? "").Equals(subFilter.Trim(), StringComparison.OrdinalIgnoreCase)
+                  || hay.Contains(sc)))
+                return false;
+        }
+        return true;
+    }
+
     [HttpGet("batches")]
-    public async Task<IActionResult> ListActiveBatches([FromQuery] string? subject, [FromQuery] string? classGrade)
+    public async Task<IActionResult> ListActiveBatches([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] string? subCategory)
     {
         var batches = await (
             from b in _db.CourseBatches
@@ -52,6 +82,8 @@ public class BatchesLiveController : ControllerBase
                 teacherLocality = t.Locality,
                 teacherPhotoUrl = t.ProfilePhotoUrl,
                 b.ThumbnailUrl,
+                b.CategoryName,
+                b.SubCategoryName,
                 b.IsPrivateHomeTuition,
                 b.AssignedStudentIdsCsv,
                 enrolledCount = _db.BatchEnrollments.Count(e => e.BatchId == b.Id)
@@ -62,7 +94,8 @@ public class BatchesLiveController : ControllerBase
         var filtered = batches.Where(b =>
             (!b.IsPrivateHomeTuition || (hasAuth && (b.teacherId == uid || (!string.IsNullOrWhiteSpace(b.AssignedStudentIdsCsv) && b.AssignedStudentIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(uid.ToString()))))) &&
             (string.IsNullOrWhiteSpace(subject) || b.Subject.Contains(subject, StringComparison.OrdinalIgnoreCase)) &&
-            (string.IsNullOrWhiteSpace(classGrade) || b.ClassGrade.Equals(classGrade, StringComparison.OrdinalIgnoreCase))
+            (string.IsNullOrWhiteSpace(classGrade) || b.ClassGrade.Equals(classGrade, StringComparison.OrdinalIgnoreCase) || (b.SubCategoryName ?? "").Equals(classGrade, StringComparison.OrdinalIgnoreCase)) &&
+            MatchesCategoryFilter(category, subCategory, b.CategoryName, b.SubCategoryName, b.ClassGrade, b.Title, b.Subject)
         );
 
         return Ok(filtered);
@@ -167,6 +200,77 @@ public class BatchesLiveController : ControllerBase
             ThumbnailUrl = dto.ThumbnailUrl
         };
         _db.BatchPlaylistItems.Add(item);
+        await _db.SaveChangesAsync();
+        return Ok(item);
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPut("batches/{batchId}")]
+    [HttpPost("batches/{batchId}/update")]
+    public async Task<IActionResult> UpdateBatch(ulong batchId, [FromBody] CreateBatchRequest dto)
+    {
+        var isAdmin = User.IsInRole("Admin");
+        var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == batchId && (isAdmin || b.TeacherId == CurrentUserId));
+        if (batch == null) return NotFound(new { message = "Batch not found." });
+
+        batch.Title = dto.Title.Trim();
+        batch.Subject = dto.Subject.Trim();
+        batch.ClassGrade = dto.ClassGrade.Trim();
+        batch.Description = dto.Description;
+        batch.MonthlyFee = dto.MonthlyFee < 0 ? 0m : dto.MonthlyFee;
+        batch.ScheduleText = dto.ScheduleText;
+        batch.MaxStudents = dto.MaxStudents > 0 ? dto.MaxStudents : batch.MaxStudents;
+        if (dto.ThumbnailUrl != null) batch.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+        batch.CategoryName = dto.CategoryName;
+        batch.SubCategoryName = dto.SubCategoryName;
+        batch.IsPrivateHomeTuition = dto.IsPrivateHomeTuition;
+        batch.AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv;
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Batch updated!", batch });
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPut("folders/{folderId}")]
+    [HttpPost("folders/{folderId}/update")]
+    public async Task<IActionResult> UpdateBatchFolder(ulong folderId, [FromBody] CreateBatchFolderRequest dto)
+    {
+        var isAdmin = User.IsInRole("Admin");
+        var folder = await _db.BatchSubjectFolders.FirstOrDefaultAsync(f => f.Id == folderId);
+        if (folder == null) return NotFound(new { message = "Folder not found." });
+        var batch = await _db.CourseBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == folder.BatchId && (isAdmin || b.TeacherId == CurrentUserId));
+        if (batch == null) return Forbid();
+
+        folder.FolderName = dto.FolderName.Trim();
+        folder.Description = dto.Description;
+        folder.SortOrder = dto.SortOrder;
+        if (dto.ThumbnailUrl != null) folder.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+
+        await _db.SaveChangesAsync();
+        return Ok(folder);
+    }
+
+    [Authorize(Roles = "Teacher,Admin")]
+    [HttpPut("items/{itemId}")]
+    [HttpPost("items/{itemId}/update")]
+    public async Task<IActionResult> UpdatePlaylistItem(ulong itemId, [FromBody] CreatePlaylistItemRequest dto)
+    {
+        var isAdmin = User.IsInRole("Admin");
+        var item = await _db.BatchPlaylistItems.FirstOrDefaultAsync(i => i.Id == itemId);
+        if (item == null) return NotFound(new { message = "Lecture item not found." });
+        var folder = await _db.BatchSubjectFolders.AsNoTracking().FirstOrDefaultAsync(f => f.Id == item.FolderId);
+        if (folder == null) return NotFound();
+        var batch = await _db.CourseBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == folder.BatchId && (isAdmin || b.TeacherId == CurrentUserId));
+        if (batch == null) return Forbid();
+
+        item.Title = dto.Title.Trim();
+        item.ItemType = dto.ItemType;
+        item.YoutubeUrl = dto.YoutubeUrl;
+        item.FileUrl = dto.FileUrl;
+        item.DurationMinutes = dto.DurationMinutes;
+        item.IsFreePreview = dto.IsFreePreview;
+        if (dto.ThumbnailUrl != null) item.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+
         await _db.SaveChangesAsync();
         return Ok(item);
     }
@@ -323,13 +427,16 @@ public class BatchesLiveController : ControllerBase
 
     [AllowAnonymous]
     [HttpGet("premium")]
-    public async Task<IActionResult> GetPremiumBatches([FromQuery] string audience = "student")
+    public async Task<IActionResult> GetPremiumBatches([FromQuery] string audience = "student", [FromQuery] string? category = null, [FromQuery] string? subCategory = null)
     {
         var aud = string.IsNullOrWhiteSpace(audience) ? "student" : audience.Trim().ToLowerInvariant();
-        var batches = await _db.CourseBatches.AsNoTracking()
+        var allBatches = await _db.CourseBatches.AsNoTracking()
             .Where(b => b.IsActive && b.IsPremium && (b.TargetAudience == "both" || b.TargetAudience == aud))
             .OrderByDescending(b => b.CreatedAt)
             .ToListAsync();
+        var batches = allBatches
+            .Where(b => MatchesCategoryFilter(category, subCategory, b.CategoryName, b.SubCategoryName, b.ClassGrade, b.Title, b.Subject))
+            .ToList();
 
         var batchIds = batches.Select(b => b.Id).ToList();
         var folders = await _db.BatchSubjectFolders.AsNoTracking()
@@ -361,6 +468,7 @@ public class BatchesLiveController : ControllerBase
             b.ScheduleText,
             b.ThumbnailUrl,
             b.CategoryName,
+            b.SubCategoryName,
             b.IsPremium,
             b.TargetAudience,
             sessions = sessions.Where(s => s.BatchId == b.Id),
@@ -370,6 +478,7 @@ public class BatchesLiveController : ControllerBase
                 f.FolderName,
                 f.Description,
                 f.SortOrder,
+                f.ThumbnailUrl,
                 f.ParentFolderId,
                 items = items.Where(i => i.FolderId == f.Id)
             })

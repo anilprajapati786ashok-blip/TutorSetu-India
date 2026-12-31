@@ -235,14 +235,23 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
     );
   }
 
+  static const Map<String, List<String>> _examCatMap = {
+    'School Classes': ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'Class 1-5'],
+    'JEE': ['JEE Main', 'JEE Advanced'],
+    'NEET': ['NEET'],
+    'UPSC': ['UPSC'],
+    'One Day Exams': ['SSC CGL', 'SSC CHSL', 'SSC MTS', 'UP Police', 'Delhi Police', 'Railway NTPC', 'Banking', 'UPSSSC PET'],
+  };
+
   void _showCreateTestModal() {
     final titleCtrl = TextEditingController();
     final subjectCtrl = TextEditingController(text: 'Mathematics');
-    final classCtrl = TextEditingController(text: 'Class 10');
     final durCtrl = TextEditingController(text: '30');
     final marksCtrl = TextEditingController(text: '50');
     final priceCtrl = TextEditingController(text: '99');
-    String categoryName = 'Class 1-12';
+    final thumbUrlCtrl = TextEditingController();
+    String categoryName = 'School Classes';
+    String subCategoryName = 'Class 10';
     bool isFree = true;
     String? thumbUrl;
     String? thumbName;
@@ -265,28 +274,43 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
               children: [
                 const Text('Create Digital Mock Test / Test Series', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
                 const SizedBox(height: 12),
-                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Test Title (e.g., JEE Mains Physics Mock #1)')),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  initialValue: categoryName,
-                  decoration: const InputDecoration(labelText: 'Exam Category'),
-                  items: const [
-                    DropdownMenuItem(value: 'Class 1-12', child: Text('Class 1-12')),
-                    DropdownMenuItem(value: 'JEE', child: Text('JEE')),
-                    DropdownMenuItem(value: 'NEET', child: Text('NEET')),
-                    DropdownMenuItem(value: 'UPSC', child: Text('UPSC')),
-                    DropdownMenuItem(value: 'One-Day Exams', child: Text('One-Day Exams')),
-                  ],
-                  onChanged: (v) => setModalState(() => categoryName = v ?? 'Class 1-12'),
-                ),
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Test Title (e.g., SSC CGL Tier-1 Mock #1)')),
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: subjectCtrl, decoration: const InputDecoration(labelText: 'Subject'))),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: categoryName,
+                        decoration: const InputDecoration(labelText: 'Category'),
+                        items: _examCatMap.keys.map((k) => DropdownMenuItem(value: k, child: Text(k, overflow: TextOverflow.ellipsis))).toList(),
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setModalState(() {
+                            categoryName = v;
+                            subCategoryName = (_examCatMap[v] ?? [v]).first;
+                          });
+                        },
+                      ),
+                    ),
                     const SizedBox(width: 10),
-                    Expanded(child: TextField(controller: classCtrl, decoration: const InputDecoration(labelText: 'Class / Track'))),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: (_examCatMap[categoryName] ?? [categoryName]).contains(subCategoryName)
+                            ? subCategoryName
+                            : (_examCatMap[categoryName] ?? [categoryName]).first,
+                        decoration: const InputDecoration(labelText: 'Sub-Category'),
+                        items: (_examCatMap[categoryName] ?? [categoryName])
+                            .map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setModalState(() => subCategoryName = v);
+                        },
+                      ),
+                    ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                TextField(controller: subjectCtrl, decoration: const InputDecoration(labelText: 'Subject')),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -308,6 +332,12 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                     padding: const EdgeInsets.only(bottom: 10),
                     child: TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Test Series Price (₹)')),
                   ),
+                TextField(
+                  controller: thumbUrlCtrl,
+                  decoration: const InputDecoration(labelText: 'Thumbnail Image URL (optional)'),
+                  onChanged: (v) => setModalState(() => thumbUrl = v.trim()),
+                ),
+                const SizedBox(height: 6),
                 OutlinedButton.icon(
                   onPressed: () async {
                     final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
@@ -316,6 +346,7 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                     final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
                     setModalState(() {
                       thumbUrl = res['url']?.toString();
+                      thumbUrlCtrl.text = thumbUrl ?? '';
                       thumbName = f.name;
                     });
                   },
@@ -357,12 +388,12 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                     final createdRes = await TeacherApiService.createMockTest({
                       'title': titleCtrl.text.trim(),
                       'subject': subjectCtrl.text.trim(),
-                      'classGrade': classCtrl.text.trim(),
+                      'classGrade': subCategoryName,
                       'categoryName': categoryName,
-                      'subCategoryName': classCtrl.text.trim(),
+                      'subCategoryName': subCategoryName,
                       'durationMinutes': int.tryParse(durCtrl.text) ?? 30,
                       'totalMarks': double.tryParse(marksCtrl.text) ?? 50,
-                      'thumbnailUrl': thumbUrl,
+                      'thumbnailUrl': (thumbUrl ?? '').isNotEmpty ? thumbUrl : null,
                       'testPdfUrl': pdfUrl,
                       'price': isFree ? 0 : (double.tryParse(priceCtrl.text) ?? 99),
                       'isFree': isFree,

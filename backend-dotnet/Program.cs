@@ -158,6 +158,9 @@ try
 
     await db.Database.ExecuteSqlRawAsync(@"
         ALTER TABLE course_batches
+          ADD COLUMN IF NOT EXISTS category_name VARCHAR(100) NULL,
+          ADD COLUMN IF NOT EXISTS sub_category_name VARCHAR(100) NULL,
+          ADD COLUMN IF NOT EXISTS thumbnail_url VARCHAR(500) NULL,
           ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE,
           ADD COLUMN IF NOT EXISTS target_audience VARCHAR(20) NOT NULL DEFAULT 'student',
           ADD COLUMN IF NOT EXISTS commission_percent DECIMAL(5,2) NULL,
@@ -171,8 +174,50 @@ try
           ADD COLUMN IF NOT EXISTS assigned_student_ids_csv VARCHAR(500) NULL;");
     await db.Database.ExecuteSqlRawAsync(@"
         ALTER TABLE weekly_mock_tests
+          ADD COLUMN IF NOT EXISTS category_name VARCHAR(100) NULL,
+          ADD COLUMN IF NOT EXISTS sub_category_name VARCHAR(100) NULL,
+          ADD COLUMN IF NOT EXISTS thumbnail_url VARCHAR(500) NULL,
           ADD COLUMN IF NOT EXISTS is_private_home_tuition BOOLEAN NOT NULL DEFAULT FALSE,
           ADD COLUMN IF NOT EXISTS assigned_student_ids_csv VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'School Classes', 'Class 6', 'Maths,Science,English,Social Science,Hindi', 1, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Class 6');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'School Classes', 'Class 7', 'Maths,Science,English,Social Science,Hindi', 2, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Class 7');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'School Classes', 'Class 8', 'Maths,Science,English,Social Science,Hindi', 3, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Class 8');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'School Classes', 'Class 9', 'Maths,Science,English,Social Science,Hindi', 4, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Class 9');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'School Classes', 'Class 10', 'Maths,Science,English,Social Science,Hindi', 5, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Class 10');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'School Classes', 'Class 11', 'Physics,Chemistry,Maths,Biology,Accountancy,Business Studies,Economics,English', 6, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Class 11');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'School Classes', 'Class 12', 'Physics,Chemistry,Maths,Biology,Accountancy,Business Studies,Economics,English', 7, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Class 12');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'JEE', 'JEE Main', 'Physics,Chemistry,Mathematics', 8, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'JEE Main');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'JEE', 'JEE Advanced', 'Physics,Chemistry,Mathematics', 9, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'JEE Advanced');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'NEET', 'NEET', 'Physics,Chemistry,Biology', 10, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'NEET');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'UPSC', 'UPSC', 'GS Prelims,CSAT,Current Affairs,Mains Essay', 11, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'UPSC');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'One Day Exams', 'SSC CGL', 'Maths,Reasoning,English,GK/GS', 12, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'SSC CGL');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'One Day Exams', 'SSC CHSL', 'Maths,Reasoning,English,GK/GS', 13, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'SSC CHSL');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'One Day Exams', 'SSC MTS', 'Maths,Reasoning,English,GK/GS', 14, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'SSC MTS');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'One Day Exams', 'UP Police', 'Hindi,Maths,Reasoning,GK/UP Special', 15, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'UP Police');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'One Day Exams', 'Delhi Police', 'Maths,Reasoning,Computer,GK/GS', 16, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Delhi Police');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'One Day Exams', 'Railway NTPC', 'Maths,Reasoning,General Science,GA', 17, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Railway NTPC');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'One Day Exams', 'Banking', 'Quant,Reasoning,English,Banking Awareness', 18, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Banking');
+        INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
+        SELECT 'One Day Exams', 'UPSSSC PET', 'Maths,Hindi,Reasoning,GK/GS,DI', 19, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'UPSSSC PET');");
     await db.Database.ExecuteSqlRawAsync(@"
         ALTER TABLE weekly_mock_tests
           ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE,

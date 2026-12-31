@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
-import '../widgets/developer_footer.dart';
 import 'lead_inbox_screen.dart';
 import 'teaching_tools_screen.dart';
 import 'manage_batches_live_screen.dart';
@@ -592,7 +591,6 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
                             ),
                           ),
                         )),
-                  const DeveloperFooter(),
                 ],
               ),
             ),

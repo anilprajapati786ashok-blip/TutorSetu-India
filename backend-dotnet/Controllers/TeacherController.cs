@@ -934,6 +934,33 @@ public class TeacherController : ControllerBase
         return Ok(new { message = "Mock Test / Test Series created!", test });
     }
 
+    [HttpPut("mock-tests/{testId}")]
+    [HttpPost("mock-tests/{testId}/update")]
+    public async Task<IActionResult> UpdateMockTest(ulong testId, [FromBody] CreateMockTestRequest dto)
+    {
+        var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == testId && (t.TeacherId == CurrentUserId || IsAdminRole));
+        if (test == null) return NotFound(new { message = "Mock test not found." });
+
+        test.Title = dto.Title.Trim();
+        test.Subject = dto.Subject.Trim();
+        test.ClassGrade = dto.ClassGrade.Trim();
+        test.ExamCategory = dto.CategoryName ?? test.ExamCategory;
+        test.CategoryName = dto.CategoryName;
+        test.SubCategoryName = dto.SubCategoryName;
+        test.DurationMinutes = dto.DurationMinutes;
+        test.TotalMarks = dto.TotalMarks;
+        if (dto.ThumbnailUrl != null) test.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+        if (dto.TestPdfUrl != null) test.TestPdfUrl = string.IsNullOrWhiteSpace(dto.TestPdfUrl) ? null : dto.TestPdfUrl.Trim();
+        test.Price = dto.IsFree ? 0m : dto.Price;
+        test.IsFree = dto.IsFree;
+        test.SyllabusSummary = dto.SyllabusSummary;
+        test.IsPrivateHomeTuition = dto.IsPrivateHomeTuition;
+        test.AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv;
+
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Mock Test updated!", test });
+    }
+
     [HttpPost("mock-tests/{testId}/questions")]
     public async Task<IActionResult> AddMockTestQuestion(ulong testId, [FromBody] AddTestQuestionRequest dto)
     {

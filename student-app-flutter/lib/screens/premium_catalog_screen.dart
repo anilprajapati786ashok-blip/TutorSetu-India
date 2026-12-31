@@ -101,14 +101,35 @@ class _PremiumCatalogScreenState extends State<PremiumCatalogScreen> with Single
           final isFree = fee <= 0;
           final unlocked = isFree || _unlockedKeys.contains('Batch_$bid');
           final folders = (b['folders'] as List?) ?? [];
+          final thumbUrl = ApiService.resolveMediaUrl(b['thumbnailUrl']?.toString());
 
           return Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+            margin: const EdgeInsets.only(bottom: 14),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: thumbUrl.isNotEmpty
+                      ? Image.network(
+                          thumbUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                            decoration: const BoxDecoration(gradient: TutorSetuTheme.heroGradient),
+                            child: Center(child: Icon(Icons.workspace_premium_rounded, color: Colors.white.withValues(alpha: 0.9), size: 42)),
+                          ),
+                        )
+                      : Container(
+                          decoration: const BoxDecoration(gradient: TutorSetuTheme.heroGradient),
+                          child: Center(child: Icon(Icons.workspace_premium_rounded, color: Colors.white.withValues(alpha: 0.9), size: 42)),
+                        ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                   Row(
                     children: [
                       Container(
@@ -137,14 +158,31 @@ class _PremiumCatalogScreenState extends State<PremiumCatalogScreen> with Single
                     const Divider(),
                     ...folders.map((f) {
                       final items = (f['items'] as List?) ?? [];
+                      final firstYt = items.isNotEmpty ? (items.first['youtubeUrl'] ?? '').toString() : null;
                       return ExpansionTile(
                         tilePadding: EdgeInsets.zero,
+                        leading: TutorSetuThumbBox(
+                          customThumb: f['thumbnailUrl']?.toString(),
+                          videoUrl: firstYt,
+                          width: 80,
+                          height: 45,
+                          fallbackIcon: Icons.folder_rounded,
+                          showPlayOverlay: false,
+                          badgeText: '${items.length}',
+                        ),
                         title: Text((f['folderName'] ?? 'Folder').toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                         children: items.map((it) {
                           final canPlay = unlocked || it['isFreePreview'] == true;
                           return ListTile(
                             dense: true,
-                            leading: Icon(canPlay ? Icons.play_circle_outline : Icons.lock_outline, color: canPlay ? TutorSetuTheme.saffronOrange : Colors.grey),
+                            leading: TutorSetuThumbBox(
+                              customThumb: it['thumbnailUrl']?.toString(),
+                              videoUrl: it['youtubeUrl']?.toString(),
+                              width: 80,
+                              height: 45,
+                              fallbackIcon: canPlay ? Icons.play_circle_outline : Icons.lock_outline,
+                              showPlayOverlay: canPlay && (it['youtubeUrl'] ?? '').toString().isNotEmpty,
+                            ),
                             title: Text((it['title'] ?? '').toString(), style: const TextStyle(fontSize: 12.5)),
                             onTap: () {
                               if (!canPlay) {
@@ -198,17 +236,19 @@ class _PremiumCatalogScreenState extends State<PremiumCatalogScreen> with Single
                         label: Text('Buy Batch ₹${fee.toStringAsFixed(0)}'),
                       ),
                     )
-                  else
-                    Container(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(color: TutorSetuTheme.successGreen.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-                      child: const Text('✓ Enrolled & Unlocked', style: TextStyle(color: TutorSetuTheme.successGreen, fontWeight: FontWeight.w800)),
-                    ),
-                ],
+                    else
+                      Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: TutorSetuTheme.successGreen.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                        child: const Text('✓ Enrolled & Unlocked', style: TextStyle(color: TutorSetuTheme.successGreen, fontWeight: FontWeight.w800)),
+                      ),
+                  ],
+                ),
               ),
-            ),
-          );
+            ],
+          ),
+        );
         },
       ),
     );

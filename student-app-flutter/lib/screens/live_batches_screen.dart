@@ -305,7 +305,7 @@ class _LiveBatchesScreenState extends State<LiveBatchesScreen> {
                                   child: Stack(
                                     children: [
                                       AspectRatio(
-                                        aspectRatio: 16 / 8,
+                                        aspectRatio: 16 / 9,
                                         child: thumbUrl.isNotEmpty
                                             ? Image.network(
                                                 thumbUrl,

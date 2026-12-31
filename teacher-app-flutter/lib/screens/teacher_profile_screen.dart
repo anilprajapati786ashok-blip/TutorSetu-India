@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/pincode_service.dart';
 import 'teacher_login_screen.dart';
 import 'teacher_policy_pages_screen.dart';
 import 'manage_batches_live_screen.dart';
@@ -21,6 +22,8 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
   bool _loading = true;
   bool _saving = false;
   bool _uploadingDp = false;
+  bool _lookingUpPin = false;
+  List<String> _pinAreas = [];
   String? _photoUrl;
 
   List<dynamic> _myBatches = [];
@@ -162,6 +165,25 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
       setState(() => _uploadingDp = false);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Teacher DP Photo updated!')));
     }
+  }
+
+  Future<void> _onPincodeChanged(String val) async {
+    final pin = val.trim();
+    if (pin.length != 6 || !RegExp(r'^\d{6}$').hasMatch(pin)) return;
+    setState(() => _lookingUpPin = true);
+    final res = await PincodeService.lookup(pin);
+    if (!mounted) return;
+    setState(() {
+      _lookingUpPin = false;
+      if (res != null) {
+        if (res.state.isNotEmpty) _stateCtrl.text = res.state;
+        if (res.district.isNotEmpty) _cityCtrl.text = res.district;
+        _pinAreas = res.areas;
+        if (_pinAreas.isNotEmpty && !_pinAreas.contains(_localityCtrl.text.trim())) {
+          _localityCtrl.text = _pinAreas.first;
+        }
+      }
+    });
   }
 
   Future<void> _save() async {
@@ -323,10 +345,44 @@ class _TeacherProfileScreenState extends State<TeacherProfileScreen> with Single
                                 Expanded(child: TextField(controller: _stateCtrl, decoration: const InputDecoration(labelText: 'State'))),
                                 const SizedBox(width: 10),
                                 Expanded(child: TextField(controller: _cityCtrl, decoration: const InputDecoration(labelText: 'City'))),
-                                const SizedBox(width: 10),
-                                Expanded(child: TextField(controller: _pincodeCtrl, decoration: const InputDecoration(labelText: 'Pincode'))),
                               ],
                             ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _pincodeCtrl,
+                                    keyboardType: TextInputType.number,
+                                    maxLength: 6,
+                                    onChanged: _onPincodeChanged,
+                                    decoration: InputDecoration(
+                                      labelText: 'Pincode (Auto-fills)',
+                                      counterText: '',
+                                      suffixIcon: _lookingUpPin
+                                          ? const Padding(
+                                              padding: EdgeInsets.all(12),
+                                              child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                                            )
+                                          : null,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(flex: 2, child: TextField(controller: _localityCtrl, decoration: const InputDecoration(labelText: 'Area / Locality'))),
+                              ],
+                            ),
+                            if (_pinAreas.length > 1) ...[
+                              const SizedBox(height: 10),
+                              DropdownButtonFormField<String>(
+                                initialValue: _pinAreas.contains(_localityCtrl.text.trim()) ? _localityCtrl.text.trim() : _pinAreas.first,
+                                decoration: const InputDecoration(labelText: 'Select Post Office / Area'),
+                                items: _pinAreas.map((a) => DropdownMenuItem(value: a, child: Text(a, overflow: TextOverflow.ellipsis))).toList(),
+                                onChanged: (v) {
+                                  if (v != null) setState(() => _localityCtrl.text = v);
+                                },
+                              ),
+                            ],
                           ],
                         ),
                       ),

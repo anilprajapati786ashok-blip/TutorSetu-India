@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/pincode_service.dart';
 import '../widgets/tutor_profile_card.dart';
 
 class RequirementFormScreen extends StatefulWidget {
@@ -15,10 +16,13 @@ class _RequirementFormScreenState extends State<RequirementFormScreen> {
   final _classCtrl = TextEditingController(text: 'Class 10');
   final _cityCtrl = TextEditingController(text: 'Kanpur');
   final _localityCtrl = TextEditingController(text: 'Swaroop Nagar');
+  final _pincodeCtrl = TextEditingController();
   double _budgetMax = 3000;
   String _selectedTiming = 'Evening (5-8 PM)';
   String _mode = 'Both';
   bool _submitting = false;
+  bool _lookingUpPin = false;
+  List<String> _pinAreas = [];
   List<dynamic> _matches = [];
 
   static const List<String> _subjectChips = [
@@ -60,7 +64,24 @@ class _RequirementFormScreenState extends State<RequirementFormScreen> {
     _classCtrl.dispose();
     _cityCtrl.dispose();
     _localityCtrl.dispose();
+    _pincodeCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _onPincodeChanged(String val) async {
+    final pin = val.trim();
+    if (pin.length != 6 || !RegExp(r'^\d{6}$').hasMatch(pin)) return;
+    setState(() => _lookingUpPin = true);
+    final res = await PincodeService.lookup(pin);
+    if (!mounted) return;
+    setState(() {
+      _lookingUpPin = false;
+      if (res != null) {
+        if (res.district.isNotEmpty) _cityCtrl.text = res.district;
+        _pinAreas = res.areas;
+        if (_pinAreas.isNotEmpty) _localityCtrl.text = _pinAreas.first;
+      }
+    });
   }
 
   Future<void> _submit() async {
@@ -72,6 +93,7 @@ class _RequirementFormScreenState extends State<RequirementFormScreen> {
         'teachingMode': _mode,
         'city': _cityCtrl.text.trim(),
         'locality': _localityCtrl.text.trim(),
+        'pincode': _pincodeCtrl.text.trim(),
         'budgetMin': 500,
         'budgetMax': _budgetMax,
         'preferredTiming': _selectedTiming,
@@ -171,6 +193,34 @@ class _RequirementFormScreenState extends State<RequirementFormScreen> {
             ),
             const SizedBox(height: 16),
 
+            TextField(
+              controller: _pincodeCtrl,
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              onChanged: _onPincodeChanged,
+              decoration: InputDecoration(
+                labelText: 'Pincode (Optional — auto-fills City & Area)',
+                counterText: '',
+                suffixIcon: _lookingUpPin
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    : null,
+              ),
+            ),
+            if (_pinAreas.length > 1) ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _pinAreas.contains(_localityCtrl.text.trim()) ? _localityCtrl.text.trim() : _pinAreas.first,
+                decoration: const InputDecoration(labelText: 'Select Area / Post Office'),
+                items: _pinAreas.map((a) => DropdownMenuItem(value: a, child: Text(a, overflow: TextOverflow.ellipsis))).toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _localityCtrl.text = v);
+                },
+              ),
+            ],
+            const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(child: TextField(controller: _cityCtrl, decoration: const InputDecoration(labelText: 'City'))),

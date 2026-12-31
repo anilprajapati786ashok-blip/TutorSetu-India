@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/tutor_profile_card.dart';
-import '../widgets/developer_footer.dart';
 import 'tutor_detail_screen.dart';
 import 'tutor_compare_screen.dart';
 import 'requirement_form_screen.dart';
@@ -12,6 +11,7 @@ import 'parent_dashboard_screen.dart';
 import 'nearby_tutors_map_screen.dart';
 import 'student_profile_screen.dart';
 import 'premium_catalog_screen.dart';
+import 'category_browse_screen.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({super.key});
@@ -325,6 +325,81 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
     );
   }
 
+  void _openSubCategorySheet(String parentTitle, String categoryKey, List<String> subItems, Color accent) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(width: 42, height: 4, decoration: BoxDecoration(color: Colors.grey[400], borderRadius: BorderRadius.circular(2))),
+                ),
+                const SizedBox(height: 14),
+                Text(parentTitle, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 4),
+                Text(
+                  AppLanguageController.t('Choose your class or exam track to view batches & test series', 'अपनी कक्षा या परीक्षा चुनें और बैच व टेस्ट सीरीज देखें'),
+                  style: const TextStyle(fontSize: 12.5, color: TutorSetuTheme.textMuted),
+                ),
+                const SizedBox(height: 14),
+                GridView.count(
+                  crossAxisCount: 2,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 2.15,
+                  children: subItems.map((sub) {
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => CategoryBrowseScreen(title: sub, category: categoryKey, subCategory: sub),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: accent.withValues(alpha: 0.35), width: 1.4),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 16,
+                              backgroundColor: accent,
+                              child: const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 17),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(sub, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5), maxLines: 2, overflow: TextOverflow.ellipsis),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   void _openComparisonScreen() {
     if (_compareIds.length < 2) return;
     Navigator.push(context, MaterialPageRoute(builder: (_) => TutorCompareScreen(tutorIds: _compareIds.toList())));
@@ -620,8 +695,8 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                   const SizedBox(height: 16),
 
                   // Explore Categories Section
-                  Text(t('Explore Categories', 'श्रेणियाँ देखें'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 10),
+                  Text(t('Explore Categories', 'श्रेणियाँ देखें'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 12),
                   Row(
                     children: [
                       Expanded(
@@ -633,7 +708,7 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PremiumCatalogScreen(initialTab: 0))),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: _FeaturedGradientTile(
                           title: t('TEST SERIES', 'टेस्ट सीरीज'),
@@ -645,14 +720,79 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  Text(t('Browse by Exam & Class', 'परीक्षा और कक्षा के अनुसार चुनें'), style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 10),
                   GridView.count(
                     crossAxisCount: 2,
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 2.2,
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.55,
+                    children: [
+                      _ExamCategoryBox(
+                        title: t('School Classes', 'स्कूल कक्षाएं'),
+                        subtitle: 'Class 6 to 12',
+                        icon: Icons.menu_book_rounded,
+                        color: const Color(0xFF0B2D7A),
+                        onTap: () => _openSubCategorySheet(
+                          t('School Classes (6–12)', 'स्कूल कक्षाएं (6–12)'),
+                          'School Classes',
+                          const ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12'],
+                          const Color(0xFF0B2D7A),
+                        ),
+                      ),
+                      _ExamCategoryBox(
+                        title: 'JEE Main',
+                        subtitle: 'Engineering Prep',
+                        icon: Icons.science_rounded,
+                        color: const Color(0xFF1652E6),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoryBrowseScreen(title: 'JEE Main', category: 'JEE', subCategory: 'JEE Main'))),
+                      ),
+                      _ExamCategoryBox(
+                        title: 'JEE Advanced',
+                        subtitle: 'IIT JEE Target',
+                        icon: Icons.engineering_rounded,
+                        color: const Color(0xFF4F46E5),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoryBrowseScreen(title: 'JEE Advanced', category: 'JEE', subCategory: 'JEE Advanced'))),
+                      ),
+                      _ExamCategoryBox(
+                        title: 'NEET',
+                        subtitle: 'Medical UG',
+                        icon: Icons.biotech_rounded,
+                        color: const Color(0xFF14A44D),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoryBrowseScreen(title: 'NEET', category: 'NEET', subCategory: 'NEET'))),
+                      ),
+                      _ExamCategoryBox(
+                        title: 'UPSC',
+                        subtitle: 'IAS / PCS GS',
+                        icon: Icons.account_balance_rounded,
+                        color: const Color(0xFF7C3AED),
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoryBrowseScreen(title: 'UPSC', category: 'UPSC', subCategory: 'UPSC'))),
+                      ),
+                      _ExamCategoryBox(
+                        title: t('One Day Exams', 'वन-डे परीक्षाएं'),
+                        subtitle: 'SSC, Police, Railway...',
+                        icon: Icons.bolt_rounded,
+                        color: TutorSetuTheme.saffronOrange,
+                        onTap: () => _openSubCategorySheet(
+                          t('One Day Exams', 'वन-डे परीक्षाएं'),
+                          'One Day Exams',
+                          const ['SSC CGL', 'SSC CHSL', 'SSC MTS', 'UP Police', 'Delhi Police', 'Railway NTPC', 'Banking', 'UPSSSC PET'],
+                          TutorSetuTheme.saffronOrange,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  GridView.count(
+                    crossAxisCount: 2,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    mainAxisSpacing: 12,
+                    crossAxisSpacing: 12,
+                    childAspectRatio: 1.9,
                     children: [
                       _QuickGridTile(
                         title: t('POST REQUIREMENT', 'ज़रूरत पोस्ट करें'),
@@ -805,7 +945,6 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                         ),
                       );
                     }),
-                  const DeveloperFooter(),
                 ],
               ),
             ),
@@ -829,12 +968,13 @@ class _FeaturedGradientTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
           gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [BoxShadow(color: colors.first.withValues(alpha: 0.25), blurRadius: 10, offset: const Offset(0, 4))],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -842,17 +982,70 @@ class _FeaturedGradientTile extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(icon, color: Colors.white, size: 22),
+                Icon(icon, color: Colors.white, size: 30),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(6)),
-                  child: Text(badge, style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w800)),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(8)),
+                  child: Text(badge, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12.5)),
+            const SizedBox(height: 14),
+            Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ExamCategoryBox extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  const _ExamCategoryBox({required this.title, required this.subtitle, required this.icon, required this.color, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Card(
+        margin: EdgeInsets.zero,
+        elevation: 1.5,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: color.withValues(alpha: 0.25), width: 1.3),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundColor: color.withValues(alpha: 0.14),
+                    child: Icon(icon, color: color, size: 24),
+                  ),
+                  Icon(Icons.arrow_forward_ios_rounded, size: 15, color: color),
+                ],
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  Text(subtitle, style: const TextStyle(fontSize: 11.5, color: TutorSetuTheme.textMuted), maxLines: 1, overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -872,24 +1065,24 @@ class _QuickGridTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       child: Card(
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: highlightBorder ? BorderSide(color: accent, width: 1.5) : BorderSide.none,
+          borderRadius: BorderRadius.circular(16),
+          side: highlightBorder ? BorderSide(color: accent, width: 1.6) : BorderSide.none,
         ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           child: Row(
             children: [
               CircleAvatar(
-                radius: 17,
+                radius: 20,
                 backgroundColor: accent.withValues(alpha: 0.14),
-                child: Icon(icon, color: accent, size: 18),
+                child: Icon(icon, color: accent, size: 22),
               ),
-              const SizedBox(width: 8),
-              Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5), maxLines: 2, overflow: TextOverflow.ellipsis)),
+              const SizedBox(width: 10),
+              Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5), maxLines: 2, overflow: TextOverflow.ellipsis)),
             ],
           ),
         ),

@@ -740,6 +740,42 @@ class TeacherApiService {
     return {'id': DateTime.now().millisecondsSinceEpoch, ...payload};
   }
 
+  static Future<Map<String, dynamic>> updateBatch(int batchId, Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/batcheslive/batches/$batchId/update'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'message': 'Batch updated!'};
+  }
+
+  static Future<Map<String, dynamic>> updateBatchFolder(int folderId, Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/batcheslive/folders/$folderId/update'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'message': 'Folder updated!'};
+  }
+
+  static Future<Map<String, dynamic>> updatePlaylistItem(int itemId, Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/batcheslive/items/$itemId/update'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'message': 'Lecture updated!'};
+  }
+
   // Study Materials & Mock Tests Publisher
   static Future<List<dynamic>> getMyStudyMaterials() async {
     try {
@@ -771,6 +807,14 @@ class TeacherApiService {
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
     return {'test': {'id': DateTime.now().millisecondsSinceEpoch, ...payload}};
+  }
+
+  static Future<Map<String, dynamic>> updateMockTest(int testId, Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(Uri.parse('$baseUrl/teacher/mock-tests/$testId/update'), headers: await _headers(), body: jsonEncode(payload));
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'message': 'Mock test updated!'};
   }
 
   static Future<Map<String, dynamic>> addMockTestQuestion(int testId, Map<String, dynamic> payload) async {

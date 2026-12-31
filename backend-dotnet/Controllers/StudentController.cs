@@ -376,17 +376,39 @@ public class StudentController : ControllerBase
 
     // 6. Weekly Mock Tests & MCQs
     [HttpGet("mock-tests")]
-    public async Task<IActionResult> GetMockTests([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] bool? freeOnly = false)
+    public async Task<IActionResult> GetMockTests([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] string? subCategory, [FromQuery] bool? freeOnly = false)
     {
         var query = _db.WeeklyMockTests.Where(t => t.IsActive);
         if (freeOnly == true) query = query.Where(t => t.IsFree || t.Price <= 0);
         if (!string.IsNullOrWhiteSpace(subject)) query = query.Where(t => t.Subject.Contains(subject));
         if (!string.IsNullOrWhiteSpace(classGrade)) query = query.Where(t => t.ClassGrade.Contains(classGrade));
-        if (!string.IsNullOrWhiteSpace(category)) query = query.Where(t => t.ExamCategory.Contains(category));
 
         var list = await query.OrderByDescending(t => t.CreatedAt).ToListAsync();
         var sid = CurrentUserId.ToString();
-        var visible = list.Where(t => !t.IsPrivateHomeTuition || t.TeacherId == CurrentUserId || (!string.IsNullOrWhiteSpace(t.AssignedStudentIdsCsv) && t.AssignedStudentIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(sid))).ToList();
+        bool MatchesTestCat(WeeklyMockTest t)
+        {
+            var hay = $"{t.CategoryName} {t.SubCategoryName} {t.ExamCategory} {t.ClassGrade} {t.Subject} {t.Title}".ToLowerInvariant();
+            if (!string.IsNullOrWhiteSpace(category))
+            {
+                var c = category.Trim().ToLowerInvariant();
+                if (c is "school classes" or "class 1-12") { if (!(hay.Contains("school") || hay.Contains("class"))) return false; }
+                else if (c is "one day exams" or "one-day exams") { if (!(hay.Contains("one day") || hay.Contains("one-day") || hay.Contains("ssc") || hay.Contains("police") || hay.Contains("railway") || hay.Contains("banking") || hay.Contains("pet"))) return false; }
+                else if (!hay.Contains(c)) return false;
+            }
+            if (!string.IsNullOrWhiteSpace(subCategory))
+            {
+                var sc = subCategory.Trim().ToLowerInvariant();
+                if (!((t.SubCategoryName ?? "").Equals(subCategory.Trim(), StringComparison.OrdinalIgnoreCase)
+                      || (t.ClassGrade ?? "").Equals(subCategory.Trim(), StringComparison.OrdinalIgnoreCase)
+                      || hay.Contains(sc)))
+                    return false;
+            }
+            return true;
+        }
+        var visible = list.Where(t =>
+            (!t.IsPrivateHomeTuition || t.TeacherId == CurrentUserId || (!string.IsNullOrWhiteSpace(t.AssignedStudentIdsCsv) && t.AssignedStudentIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(sid))) &&
+            MatchesTestCat(t)
+        ).ToList();
         return Ok(visible);
     }
 
@@ -1358,13 +1380,34 @@ public class StudentController : ControllerBase
 
     [AllowAnonymous]
     [HttpGet("premium-mock-tests")]
-    public async Task<IActionResult> GetPremiumMockTests([FromQuery] string audience = "student")
+    public async Task<IActionResult> GetPremiumMockTests([FromQuery] string audience = "student", [FromQuery] string? category = null, [FromQuery] string? subCategory = null)
     {
         var aud = string.IsNullOrWhiteSpace(audience) ? "student" : audience.Trim().ToLowerInvariant();
-        var tests = await _db.WeeklyMockTests.AsNoTracking()
+        var allTests = await _db.WeeklyMockTests.AsNoTracking()
             .Where(t => t.IsActive && t.IsPremium && (t.TargetAudience == "both" || t.TargetAudience == aud))
             .OrderByDescending(t => t.CreatedAt)
             .ToListAsync();
+
+        var tests = allTests.Where(t =>
+        {
+            var hay = $"{t.CategoryName} {t.SubCategoryName} {t.ExamCategory} {t.ClassGrade} {t.Subject} {t.Title}".ToLowerInvariant();
+            if (!string.IsNullOrWhiteSpace(category))
+            {
+                var c = category.Trim().ToLowerInvariant();
+                if (c is "school classes" or "class 1-12") { if (!(hay.Contains("school") || hay.Contains("class"))) return false; }
+                else if (c is "one day exams" or "one-day exams") { if (!(hay.Contains("one day") || hay.Contains("one-day") || hay.Contains("ssc") || hay.Contains("police") || hay.Contains("railway") || hay.Contains("banking") || hay.Contains("pet"))) return false; }
+                else if (!hay.Contains(c)) return false;
+            }
+            if (!string.IsNullOrWhiteSpace(subCategory))
+            {
+                var sc = subCategory.Trim().ToLowerInvariant();
+                if (!((t.SubCategoryName ?? "").Equals(subCategory.Trim(), StringComparison.OrdinalIgnoreCase)
+                      || (t.ClassGrade ?? "").Equals(subCategory.Trim(), StringComparison.OrdinalIgnoreCase)
+                      || hay.Contains(sc)))
+                    return false;
+            }
+            return true;
+        }).ToList();
 
         var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.FullName);
         var result = tests.Select(t => new
@@ -1374,6 +1417,8 @@ public class StudentController : ControllerBase
             t.Subject,
             t.ClassGrade,
             t.ExamCategory,
+            t.CategoryName,
+            t.SubCategoryName,
             t.DurationMinutes,
             t.TotalMarks,
             t.Price,

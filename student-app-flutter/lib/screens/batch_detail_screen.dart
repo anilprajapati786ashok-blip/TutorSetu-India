@@ -220,9 +220,8 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SizedBox(
-                          height: 180,
-                          width: double.infinity,
+                        AspectRatio(
+                          aspectRatio: 16 / 9,
                           child: bannerThumb != null && bannerThumb.isNotEmpty
                               ? Image.network(bannerThumb, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _bannerFallback(title, subject, cls))
                               : _bannerFallback(title, subject, cls),
@@ -303,8 +302,8 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                                   leading: TutorSetuThumbBox(
                                     customThumb: folderThumb,
                                     videoUrl: firstItemYt,
-                                    width: 64,
-                                    height: 44,
+                                    width: 80,
+                                    height: 45,
                                     fallbackIcon: Icons.folder_rounded,
                                     showPlayOverlay: false,
                                     badgeText: '${items.length}',
@@ -327,8 +326,8 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                                                   TutorSetuThumbBox(
                                                     customThumb: it['thumbnailUrl']?.toString(),
                                                     videoUrl: it['youtubeUrl']?.toString(),
-                                                    width: 108,
-                                                    height: 62,
+                                                    width: 112,
+                                                    height: 63,
                                                     fallbackIcon: isPdf ? Icons.picture_as_pdf : Icons.play_circle_fill_rounded,
                                                     showPlayOverlay: !isPdf && unlocked,
                                                     badgeText: isPdf ? 'PDF' : '$dur min',

@@ -5,6 +5,14 @@ const AUTH_BASE = 'https://api.tutorsetuindia.online/api/auth';
 const ROOT_API = 'https://api.tutorsetuindia.online/api';
 const developerLinkedInUrl = '';
 
+const EXAM_CATEGORY_MAP = {
+  'School Classes': ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'Class 1-5'],
+  JEE: ['JEE Main', 'JEE Advanced'],
+  NEET: ['NEET'],
+  UPSC: ['UPSC'],
+  'One Day Exams': ['SSC CGL', 'SSC CHSL', 'SSC MTS', 'UP Police', 'Delhi Police', 'Railway NTPC', 'Banking', 'UPSSSC PET'],
+};
+
 const ROLE_TABS = {
   SuperAdmin: ['overview', 'aiStudio', 'premiumCatalog', 'categories', 'plans', 'moderation', 'unmatched', 'docs', 'users', 'payouts', 'complaints', 'promos', 'batches', 'notifications', 'audit', 'settings'],
   DocReviewer: ['overview', 'docs', 'users'],
@@ -114,9 +122,10 @@ export default function App() {
     pendingTests: [],
   });
   const [payoutsQueue, setPayoutsQueue] = useState([]);
-  const [newPremBatch, setNewPremBatch] = useState({ title: '', subject: 'Mathematics', classGrade: 'Class 10', monthlyFee: 499, scheduleText: 'Recorded + Live', targetAudience: 'student', commissionPercent: 10 });
-  const [newPremTest, setNewPremTest] = useState({ title: '', subject: 'General', classGrade: 'All', durationMinutes: 30, totalMarks: 50, price: 99, isFree: false, targetAudience: 'student', commissionPercent: 10 });
+  const [newPremBatch, setNewPremBatch] = useState({ title: '', subject: 'Mathematics', classGrade: 'Class 10', categoryName: 'School Classes', subCategoryName: 'Class 10', thumbnailUrl: '', monthlyFee: 499, scheduleText: 'Recorded + Live', targetAudience: 'student', commissionPercent: 10 });
+  const [newPremTest, setNewPremTest] = useState({ title: '', subject: 'General', classGrade: 'SSC CGL', categoryName: 'One Day Exams', subCategoryName: 'SSC CGL', thumbnailUrl: '', durationMinutes: 30, totalMarks: 50, price: 99, isFree: false, targetAudience: 'student', commissionPercent: 10 });
   const [premTestPdfFile, setPremTestPdfFile] = useState(null);
+  const [uploadingThumb, setUploadingThumb] = useState(false);
   const [creatingPremTest, setCreatingPremTest] = useState(false);
   const [extractingTestId, setExtractingTestId] = useState(null);
 
@@ -397,17 +406,55 @@ export default function App() {
     } catch (_) {}
   };
 
+  const handleUploadThumbnailFile = async (file, onSuccess) => {
+    if (!file) return;
+    setUploadingThumb(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('category', 'materials');
+      const res = await authFetch(`${ROOT_API}/upload?categoryQuery=materials`, { method: 'POST', body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.url) {
+        onSuccess(data.url);
+        showNotification('Thumbnail uploaded!');
+      } else {
+        showNotification(data.message || 'Thumbnail upload failed.');
+      }
+    } catch (_) {
+      showNotification('Thumbnail upload failed.');
+    } finally {
+      setUploadingThumb(false);
+    }
+  };
+
+  const handleSavePremEdit = async (kind, id, payload) => {
+    try {
+      const endpoint = kind === 'batch' ? `${API_BASE}/premium-catalog/batches/${id}/update` : `${API_BASE}/premium-catalog/mock-tests/${id}/update`;
+      const res = await authFetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        showNotification(`Updated ${kind === 'batch' ? 'Batch' : 'Test Series'}!`);
+        setActiveModal(null);
+        fetchPremiumCatalog();
+      }
+    } catch (_) {}
+  };
+
   const handleCreatePremBatch = async (e) => {
     e.preventDefault();
     try {
       const res = await authFetch(`${API_BASE}/premium-catalog/batches`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newPremBatch),
+        body: JSON.stringify({ ...newPremBatch, classGrade: newPremBatch.subCategoryName || newPremBatch.classGrade }),
       });
       if (res.ok) {
         showNotification('Premium Batch created!');
-        setNewPremBatch({ ...newPremBatch, title: '' });
+        setNewPremBatch({ ...newPremBatch, title: '', thumbnailUrl: '' });
         fetchPremiumCatalog();
       }
     } catch (_) {}
@@ -420,7 +467,7 @@ export default function App() {
       const res = await authFetch(`${API_BASE}/premium-catalog/mock-tests`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newPremTest),
+        body: JSON.stringify({ ...newPremTest, classGrade: newPremTest.subCategoryName || newPremTest.classGrade }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.test?.id) {
@@ -432,7 +479,7 @@ export default function App() {
           showNotification('Premium Test Series created!');
           fetchPremiumCatalog();
         }
-        setNewPremTest({ ...newPremTest, title: '' });
+        setNewPremTest({ ...newPremTest, title: '', thumbnailUrl: '' });
       } else {
         showNotification(data.message || 'Failed to create test series.');
       }
@@ -1612,11 +1659,11 @@ export default function App() {
             </div>
             <form onSubmit={handleAddCategory} className="filter-bar" style={{ marginBottom: '16px' }}>
               <select className="input-control" value={newCat.parentName} onChange={(e) => setNewCat({ ...newCat, parentName: e.target.value })}>
-                <option value="Class 1-12">Class 1-12</option>
+                <option value="School Classes">School Classes</option>
                 <option value="JEE">JEE</option>
                 <option value="NEET">NEET</option>
                 <option value="UPSC">UPSC</option>
-                <option value="One-Day Exams">One-Day Exams</option>
+                <option value="One Day Exams">One Day Exams</option>
               </select>
               <input className="input-control" placeholder="Sub-Category (e.g., SSC CGL, Class 10)" value={newCat.subName} onChange={(e) => setNewCat({ ...newCat, subName: e.target.value })} />
               <input className="input-control" style={{ minWidth: '240px' }} placeholder="Subjects CSV (e.g., Maths, Reasoning)" value={newCat.subjectsCsv} onChange={(e) => setNewCat({ ...newCat, subjectsCsv: e.target.value })} />
@@ -2537,11 +2584,11 @@ export default function App() {
             </div>
             <form onSubmit={handleAddCategory} className="filter-bar" style={{ marginBottom: '16px' }}>
               <select className="input-control" value={newCat.parentName} onChange={(e) => setNewCat({ ...newCat, parentName: e.target.value })}>
-                <option value="Class 1-12">Class 1-12</option>
+                <option value="School Classes">School Classes</option>
                 <option value="JEE">JEE</option>
                 <option value="NEET">NEET</option>
                 <option value="UPSC">UPSC</option>
-                <option value="One-Day Exams">One-Day Exams</option>
+                <option value="One Day Exams">One Day Exams</option>
               </select>
               <input className="input-control" placeholder="Sub-Category (e.g., SSC GD, Class 10)" value={newCat.subName} onChange={(e) => setNewCat({ ...newCat, subName: e.target.value })} />
               <input className="input-control" style={{ minWidth: '240px' }} placeholder="Subjects CSV (e.g., Maths, Reasoning)" value={newCat.subjectsCsv} onChange={(e) => setNewCat({ ...newCat, subjectsCsv: e.target.value })} />
@@ -2782,15 +2829,37 @@ export default function App() {
               </div>
               <form onSubmit={handleCreatePremBatch} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                 <input className="input-control" placeholder="Batch Title *" required value={newPremBatch.title} onChange={(e) => setNewPremBatch({ ...newPremBatch, title: e.target.value })} />
-                <input className="input-control" placeholder="Subject" value={newPremBatch.subject} onChange={(e) => setNewPremBatch({ ...newPremBatch, subject: e.target.value })} />
-                <input className="input-control" placeholder="Class / Exam" value={newPremBatch.classGrade} onChange={(e) => setNewPremBatch({ ...newPremBatch, classGrade: e.target.value })} />
-                <input className="input-control" type="number" placeholder="Fee ₹" value={newPremBatch.monthlyFee} onChange={(e) => setNewPremBatch({ ...newPremBatch, monthlyFee: Number(e.target.value) })} />
+                <input className="input-control" placeholder="Subject" value={newPremBatch.subject} onChange={(e) => setNewPremBatch({ ...newPremBatch, subject: e.target.value })} style={{ width: '130px' }} />
+                <select
+                  className="input-control"
+                  value={newPremBatch.categoryName}
+                  onChange={(e) => {
+                    const cat = e.target.value;
+                    const firstSub = (EXAM_CATEGORY_MAP[cat] || [cat])[0];
+                    setNewPremBatch({ ...newPremBatch, categoryName: cat, subCategoryName: firstSub, classGrade: firstSub });
+                  }}
+                >
+                  {Object.keys(EXAM_CATEGORY_MAP).map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <select
+                  className="input-control"
+                  value={newPremBatch.subCategoryName}
+                  onChange={(e) => setNewPremBatch({ ...newPremBatch, subCategoryName: e.target.value, classGrade: e.target.value })}
+                >
+                  {(EXAM_CATEGORY_MAP[newPremBatch.categoryName] || [newPremBatch.categoryName]).map((sc) => <option key={sc} value={sc}>{sc}</option>)}
+                </select>
+                <input className="input-control" type="number" placeholder="Fee ₹" value={newPremBatch.monthlyFee} onChange={(e) => setNewPremBatch({ ...newPremBatch, monthlyFee: Number(e.target.value) })} style={{ width: '95px' }} />
                 <select className="input-control" value={newPremBatch.targetAudience} onChange={(e) => setNewPremBatch({ ...newPremBatch, targetAudience: e.target.value })}>
                   <option value="student">Students Only</option>
                   <option value="teacher">Teachers Only</option>
                   <option value="both">Both (Students & Teachers)</option>
                 </select>
-                <input className="input-control" type="number" placeholder="Comm %" value={newPremBatch.commissionPercent} onChange={(e) => setNewPremBatch({ ...newPremBatch, commissionPercent: Number(e.target.value) })} />
+                <input className="input-control" type="number" placeholder="Comm %" value={newPremBatch.commissionPercent} onChange={(e) => setNewPremBatch({ ...newPremBatch, commissionPercent: Number(e.target.value) })} style={{ width: '85px' }} />
+                <input className="input-control" placeholder="Thumbnail URL (optional)" value={newPremBatch.thumbnailUrl} onChange={(e) => setNewPremBatch({ ...newPremBatch, thumbnailUrl: e.target.value })} style={{ width: '175px' }} />
+                <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                  {uploadingThumb ? 'Uploading...' : newPremBatch.thumbnailUrl ? '🖼️ Thumb ✓' : '🖼️ Upload Thumb'}
+                  <input type="file" accept="image/*" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setNewPremBatch((p) => ({ ...p, thumbnailUrl: u })))} />
+                </label>
                 <button type="submit" className="btn btn-orange">+ Create Premium Batch</button>
               </form>
             </div>
@@ -2801,15 +2870,37 @@ export default function App() {
               </div>
               <form onSubmit={handleCreatePremTest} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                 <input className="input-control" placeholder="Test Series Title *" required value={newPremTest.title} onChange={(e) => setNewPremTest({ ...newPremTest, title: e.target.value })} />
-                <input className="input-control" placeholder="Subject" value={newPremTest.subject} onChange={(e) => setNewPremTest({ ...newPremTest, subject: e.target.value })} />
-                <input className="input-control" placeholder="Class / Exam" value={newPremTest.classGrade} onChange={(e) => setNewPremTest({ ...newPremTest, classGrade: e.target.value })} style={{ width: '130px' }} />
-                <input className="input-control" type="number" placeholder="Price ₹ (0=Free)" value={newPremTest.price} onChange={(e) => setNewPremTest({ ...newPremTest, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })} style={{ width: '120px' }} />
-                <input className="input-control" type="number" placeholder="Comm %" value={newPremTest.commissionPercent} onChange={(e) => setNewPremTest({ ...newPremTest, commissionPercent: Number(e.target.value) })} style={{ width: '95px' }} />
+                <input className="input-control" placeholder="Subject" value={newPremTest.subject} onChange={(e) => setNewPremTest({ ...newPremTest, subject: e.target.value })} style={{ width: '125px' }} />
+                <select
+                  className="input-control"
+                  value={newPremTest.categoryName}
+                  onChange={(e) => {
+                    const cat = e.target.value;
+                    const firstSub = (EXAM_CATEGORY_MAP[cat] || [cat])[0];
+                    setNewPremTest({ ...newPremTest, categoryName: cat, subCategoryName: firstSub, classGrade: firstSub });
+                  }}
+                >
+                  {Object.keys(EXAM_CATEGORY_MAP).map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <select
+                  className="input-control"
+                  value={newPremTest.subCategoryName}
+                  onChange={(e) => setNewPremTest({ ...newPremTest, subCategoryName: e.target.value, classGrade: e.target.value })}
+                >
+                  {(EXAM_CATEGORY_MAP[newPremTest.categoryName] || [newPremTest.categoryName]).map((sc) => <option key={sc} value={sc}>{sc}</option>)}
+                </select>
+                <input className="input-control" type="number" placeholder="Price ₹ (0=Free)" value={newPremTest.price} onChange={(e) => setNewPremTest({ ...newPremTest, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })} style={{ width: '105px' }} />
+                <input className="input-control" type="number" placeholder="Comm %" value={newPremTest.commissionPercent} onChange={(e) => setNewPremTest({ ...newPremTest, commissionPercent: Number(e.target.value) })} style={{ width: '85px' }} />
                 <select className="input-control" value={newPremTest.targetAudience} onChange={(e) => setNewPremTest({ ...newPremTest, targetAudience: e.target.value })}>
                   <option value="student">Students Only</option>
                   <option value="teacher">Teachers Only</option>
                   <option value="both">Both</option>
                 </select>
+                <input className="input-control" placeholder="Thumbnail URL (optional)" value={newPremTest.thumbnailUrl} onChange={(e) => setNewPremTest({ ...newPremTest, thumbnailUrl: e.target.value })} style={{ width: '165px' }} />
+                <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                  {uploadingThumb ? 'Uploading...' : newPremTest.thumbnailUrl ? '🖼️ Thumb ✓' : '🖼️ Upload Thumb'}
+                  <input type="file" accept="image/*" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setNewPremTest((p) => ({ ...p, thumbnailUrl: u })))} />
+                </label>
                 <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
                   {premTestPdfFile ? `📄 ${premTestPdfFile.name}` : '📄 Attach Question PDF (Up to 200 MCQs)'}
                   <input type="file" accept=".pdf" hidden onChange={(e) => setPremTestPdfFile(e.target.files?.[0] || null)} />
@@ -2859,13 +2950,19 @@ export default function App() {
                 <tbody>
                   {[...(premiumCatalog.premiumBatches || []), ...(premiumCatalog.teacherBatches || [])].map((b) => (
                     <tr key={b.id}>
-                      <td><strong>{b.title}</strong><br /><small>{b.subject} • {(b.folders || []).length} folders</small></td>
+                      <td>
+                        <strong>{b.title}</strong>
+                        <br />
+                        <small>{b.categoryName || 'General'}{b.subCategoryName ? ` → ${b.subCategoryName}` : ''} • {b.subject} • {(b.folders || []).length} folders</small>
+                        {b.thumbnailUrl && <div style={{ fontSize: '11px', color: '#15803d' }}>🖼️ Thumbnail Set</div>}
+                      </td>
                       <td>{b.teacherName}</td>
                       <td>{b.targetAudience || 'student'}</td>
                       <td>₹{b.monthlyFee}</td>
                       <td>{b.commissionPercent != null ? `${b.commissionPercent}%` : 'Global'}</td>
                       <td><span className={`badge ${b.isPremium ? 'badge-green' : ''}`}>{b.isPremium ? 'PREMIUM ✓' : 'Standard'}</span></td>
-                      <td>
+                      <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'batch', ...b, categoryName: b.categoryName || 'School Classes', subCategoryName: b.subCategoryName || b.classGrade || 'Class 10' })}>Edit</button>
                         {!b.isPremium && (
                           <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'batch', ...b })}>Transfer to Premium</button>
                         )}
@@ -2883,7 +2980,12 @@ export default function App() {
                 <tbody>
                   {[...(premiumCatalog.premiumTests || []), ...(premiumCatalog.teacherTests || [])].map((t) => (
                     <tr key={`ptbl-${t.id}`}>
-                      <td><strong>{t.title}</strong><br /><small>{t.subject} • {t.classGrade}</small></td>
+                      <td>
+                        <strong>{t.title}</strong>
+                        <br />
+                        <small>{t.categoryName || 'General'}{t.subCategoryName ? ` → ${t.subCategoryName}` : ''} • {t.subject}</small>
+                        {t.thumbnailUrl && <div style={{ fontSize: '11px', color: '#15803d' }}>🖼️ Thumbnail Set</div>}
+                      </td>
                       <td>{t.teacherName}</td>
                       <td>{t.targetAudience || 'student'}</td>
                       <td>{t.isFree || Number(t.price || 0) <= 0 ? 'FREE' : `₹${t.price}`}</td>
@@ -2893,6 +2995,7 @@ export default function App() {
                       </td>
                       <td><span className={`badge ${t.isPremium ? 'badge-green' : ''}`}>{t.isPremium ? 'PREMIUM ✓' : 'Standard'}</span></td>
                       <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'mocktest', ...t, categoryName: t.categoryName || 'One Day Exams', subCategoryName: t.subCategoryName || t.classGrade || 'SSC CGL' })}>Edit</button>
                         {!t.isPremium && (
                           <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'mocktest', ...t })}>Transfer to Premium</button>
                         )}
@@ -2920,6 +3023,67 @@ export default function App() {
         )}
 
         {/* MODALS */}
+        {activeModal === 'editPremItem' && (
+          <div className="modal-overlay">
+            <div className="modal-box">
+              <h3>Edit {modalData.kind === 'batch' ? 'Premium Batch' : 'Test Series'}: {modalData.title}</h3>
+              <div style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
+                <input className="input-control" placeholder="Title" value={modalData.title || ''} onChange={(e) => setModalData({ ...modalData, title: e.target.value })} />
+                <input className="input-control" placeholder="Subject" value={modalData.subject || ''} onChange={(e) => setModalData({ ...modalData, subject: e.target.value })} />
+                <select
+                  className="input-control"
+                  value={modalData.categoryName || 'School Classes'}
+                  onChange={(e) => {
+                    const c = e.target.value;
+                    const first = (EXAM_CATEGORY_MAP[c] || [c])[0];
+                    setModalData({ ...modalData, categoryName: c, subCategoryName: first, classGrade: first });
+                  }}
+                >
+                  {Object.keys(EXAM_CATEGORY_MAP).map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <select
+                  className="input-control"
+                  value={modalData.subCategoryName || ''}
+                  onChange={(e) => setModalData({ ...modalData, subCategoryName: e.target.value, classGrade: e.target.value })}
+                >
+                  {(EXAM_CATEGORY_MAP[modalData.categoryName || 'School Classes'] || [modalData.subCategoryName || '']).map((sc) => <option key={sc} value={sc}>{sc}</option>)}
+                </select>
+                <input
+                  className="input-control"
+                  type="number"
+                  placeholder={modalData.kind === 'batch' ? 'Fee ₹' : 'Price ₹'}
+                  value={modalData.kind === 'batch' ? (modalData.monthlyFee ?? 0) : (modalData.price ?? 0)}
+                  onChange={(e) => setModalData(modalData.kind === 'batch' ? { ...modalData, monthlyFee: Number(e.target.value) } : { ...modalData, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })}
+                />
+                <input className="input-control" placeholder="Thumbnail URL" value={modalData.thumbnailUrl || ''} onChange={(e) => setModalData({ ...modalData, thumbnailUrl: e.target.value })} />
+                <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer', textAlign: 'center' }}>
+                  {uploadingThumb ? 'Uploading Thumbnail...' : '🖼️ Upload Custom Thumbnail Image'}
+                  <input type="file" accept="image/*" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setModalData((m) => ({ ...m, thumbnailUrl: u })))} />
+                </label>
+              </div>
+              <div className="modal-actions">
+                <button className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                <button className="btn btn-approve" onClick={() => handleSavePremEdit(modalData.kind, modalData.id, {
+                  title: modalData.title,
+                  subject: modalData.subject,
+                  classGrade: modalData.subCategoryName || modalData.classGrade || 'All',
+                  categoryName: modalData.categoryName,
+                  subCategoryName: modalData.subCategoryName,
+                  monthlyFee: modalData.monthlyFee ?? 0,
+                  scheduleText: modalData.scheduleText || 'Recorded + Live',
+                  durationMinutes: modalData.durationMinutes || 30,
+                  totalMarks: modalData.totalMarks || 50,
+                  price: modalData.price ?? 0,
+                  isFree: (modalData.price ?? 0) <= 0,
+                  thumbnailUrl: modalData.thumbnailUrl || '',
+                  targetAudience: modalData.targetAudience || 'student',
+                  commissionPercent: modalData.commissionPercent ?? null,
+                })}>Save Changes</button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {activeModal === 'promoteContent' && (
           <div className="modal-overlay">
             <div className="modal-box">

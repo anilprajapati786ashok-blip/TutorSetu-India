@@ -204,10 +204,12 @@ class ApiService {
   }
 
   // 5. Course Batches & Live Sessions
-  static Future<List<dynamic>> getActiveBatches({String? subject, String? classGrade}) async {
+  static Future<List<dynamic>> getActiveBatches({String? subject, String? classGrade, String? category, String? subCategory}) async {
     final q = <String, String>{};
     if (subject != null && subject.isNotEmpty) q['subject'] = subject;
     if (classGrade != null && classGrade.isNotEmpty) q['classGrade'] = classGrade;
+    if (category != null && category.isNotEmpty) q['category'] = category;
+    if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
 
     final uri = Uri.parse('$baseUrl/batcheslive/batches').replace(queryParameters: q);
     final res = await http.get(uri, headers: await _headers());
@@ -233,11 +235,13 @@ class ApiService {
   }
 
   // 6. Weekly Mock Tests & MCQs
-  static Future<List<dynamic>> getMockTests({String? subject, String? classGrade, String? category}) async {
+  static Future<List<dynamic>> getMockTests({String? subject, String? classGrade, String? category, String? subCategory, bool freeOnly = false}) async {
     final q = <String, String>{};
-    if (subject != null) q['subject'] = subject;
-    if (classGrade != null) q['classGrade'] = classGrade;
-    if (category != null) q['category'] = category;
+    if (subject != null && subject.isNotEmpty) q['subject'] = subject;
+    if (classGrade != null && classGrade.isNotEmpty) q['classGrade'] = classGrade;
+    if (category != null && category.isNotEmpty) q['category'] = category;
+    if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
+    if (freeOnly) q['freeOnly'] = 'true';
 
     final uri = Uri.parse('$baseUrl/student/mock-tests').replace(queryParameters: q);
     final res = await http.get(uri, headers: await _headers());
@@ -895,17 +899,25 @@ class ApiService {
     return [];
   }
 
-  static Future<List<dynamic>> getPremiumBatches({String audience = 'student'}) async {
+  static Future<List<dynamic>> getPremiumBatches({String audience = 'student', String? category, String? subCategory}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/batcheslive/premium?audience=$audience'), headers: await _headers());
+      final q = <String, String>{'audience': audience};
+      if (category != null && category.isNotEmpty) q['category'] = category;
+      if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
+      final uri = Uri.parse('$baseUrl/batcheslive/premium').replace(queryParameters: q);
+      final res = await http.get(uri, headers: await _headers());
       if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
     } catch (_) {}
     return [];
   }
 
-  static Future<List<dynamic>> getPremiumMockTests({String audience = 'student'}) async {
+  static Future<List<dynamic>> getPremiumMockTests({String audience = 'student', String? category, String? subCategory}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/student/premium-mock-tests?audience=$audience'), headers: await _headers());
+      final q = <String, String>{'audience': audience};
+      if (category != null && category.isNotEmpty) q['category'] = category;
+      if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
+      final uri = Uri.parse('$baseUrl/student/premium-mock-tests').replace(queryParameters: q);
+      final res = await http.get(uri, headers: await _headers());
       if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
     } catch (_) {}
     return [];

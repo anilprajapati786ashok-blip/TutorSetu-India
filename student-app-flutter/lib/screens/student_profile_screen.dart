@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
+import '../services/pincode_service.dart';
 import '../widgets/safe_youtube_player.dart';
 import 'mock_test_quiz_screen.dart';
 import 'tutor_detail_screen.dart';
@@ -21,6 +22,8 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
   bool _loading = true;
   bool _saving = false;
   bool _uploadingDp = false;
+  bool _lookingUpPin = false;
+  List<String> _pinAreas = [];
 
   Map<String, dynamic> _profile = {};
   List<dynamic> _starredTeachers = [];
@@ -112,6 +115,25 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
       setState(() => _uploadingDp = false);
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile photo updated!')));
     }
+  }
+
+  Future<void> _onPincodeChanged(String val) async {
+    final pin = val.trim();
+    if (pin.length != 6 || !RegExp(r'^\d{6}$').hasMatch(pin)) return;
+    setState(() => _lookingUpPin = true);
+    final res = await PincodeService.lookup(pin);
+    if (!mounted) return;
+    setState(() {
+      _lookingUpPin = false;
+      if (res != null) {
+        if (res.state.isNotEmpty) _stateCtrl.text = res.state;
+        if (res.district.isNotEmpty) _cityCtrl.text = res.district;
+        _pinAreas = res.areas;
+        if (_pinAreas.isNotEmpty && !_pinAreas.contains(_areaCtrl.text.trim())) {
+          _areaCtrl.text = _pinAreas.first;
+        }
+      }
+    });
   }
 
   Future<void> _saveProfile() async {
@@ -289,11 +311,39 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      Expanded(flex: 2, child: TextField(controller: _areaCtrl, decoration: const InputDecoration(labelText: 'Area / Locality'))),
+                      Expanded(
+                        child: TextField(
+                          controller: _pincodeCtrl,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          onChanged: _onPincodeChanged,
+                          decoration: InputDecoration(
+                            labelText: 'Pincode (Auto-fills address)',
+                            counterText: '',
+                            suffixIcon: _lookingUpPin
+                                ? const Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
                       const SizedBox(width: 10),
-                      Expanded(child: TextField(controller: _pincodeCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Pincode'))),
+                      Expanded(flex: 2, child: TextField(controller: _areaCtrl, decoration: const InputDecoration(labelText: 'Area / Locality'))),
                     ],
                   ),
+                  if (_pinAreas.length > 1) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: _pinAreas.contains(_areaCtrl.text.trim()) ? _areaCtrl.text.trim() : _pinAreas.first,
+                      decoration: const InputDecoration(labelText: 'Select Post Office / Area'),
+                      items: _pinAreas.map((a) => DropdownMenuItem(value: a, child: Text(a, overflow: TextOverflow.ellipsis))).toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _areaCtrl.text = v);
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
                     onPressed: _saving ? null : _saveProfile,
