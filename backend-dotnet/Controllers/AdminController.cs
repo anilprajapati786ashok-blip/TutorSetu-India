@@ -1162,9 +1162,17 @@ public class AdminController : ControllerBase
             .ToListAsync();
 
         var tests = await _db.WeeklyMockTests.AsNoTracking()
+            .Where(t => t.TestSeriesId == null)
             .OrderByDescending(t => t.IsPremium)
             .ThenByDescending(t => t.CreatedAt)
             .ToListAsync();
+        var seriesIds = tests.Select(t => t.Id).ToList();
+        var tsFolders = seriesIds.Count > 0
+            ? await _db.TestSeriesFolders.AsNoTracking().Where(f => seriesIds.Contains(f.TestSeriesId)).OrderBy(f => f.SortOrder).ThenBy(f => f.Id).ToListAsync()
+            : new List<TestSeriesFolder>();
+        var tsChildTests = seriesIds.Count > 0
+            ? await _db.WeeklyMockTests.AsNoTracking().Where(c => c.TestSeriesId != null && seriesIds.Contains(c.TestSeriesId.Value)).OrderBy(c => c.Id).ToListAsync()
+            : new List<WeeklyMockTest>();
 
         var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.FullName);
 
@@ -1212,16 +1220,41 @@ public class AdminController : ControllerBase
             t.TaxonomyPath,
             t.DurationMinutes,
             t.TotalMarks,
+            t.ValidityDays,
+            t.LanguageLabel,
             t.Price,
             t.IsFree,
             t.TestPdfUrl,
             t.ThumbnailUrl,
             questionCount = _db.TestQuestions.Count(q => q.TestId == t.Id),
+            folderCount = tsFolders.Count(f => f.TestSeriesId == t.Id),
+            testCount = tsChildTests.Count(c => c.TestSeriesId == t.Id),
             t.IsPremium,
             t.TargetAudience,
             t.CommissionPercent,
             t.PromotedFromTeacherId,
-            t.PromotionStatus
+            t.PromotionStatus,
+            folders = tsFolders.Where(f => f.TestSeriesId == t.Id).Select(f => new
+            {
+                f.Id,
+                f.FolderName,
+                f.Description,
+                f.SortOrder,
+                f.ThumbnailUrl,
+                tests = tsChildTests.Where(c => c.FolderId == f.Id).Select(c => new
+                {
+                    c.Id,
+                    c.Title,
+                    c.Subject,
+                    c.DurationMinutes,
+                    c.TotalMarks,
+                    c.ThumbnailUrl,
+                    c.TestPdfUrl,
+                    c.IsFree,
+                    c.IsFreePreview,
+                    questionCount = _db.TestQuestions.Count(q => q.TestId == c.Id)
+                })
+            })
         });
 
         return Ok(new
@@ -1355,31 +1388,45 @@ public class AdminController : ControllerBase
         string? ThumbnailUrl = null,
         string? CategoryName = null,
         string? SubCategoryName = null,
-        string? TaxonomyPath = null
+        string? TaxonomyPath = null,
+        int ValidityDays = 180,
+        string? LanguageLabel = null,
+        ulong? TestSeriesId = null,
+        ulong? FolderId = null,
+        bool IsFreePreview = false
     );
 
     [Authorize(Roles = "Admin")]
     [HttpPost("premium-catalog/mock-tests")]
     public async Task<IActionResult> CreatePremiumMockTest([FromBody] AdminCreatePremiumTestDto dto)
     {
+        WeeklyMockTest? parent = null;
+        if (dto.TestSeriesId.HasValue)
+            parent = await _db.WeeklyMockTests.AsNoTracking().FirstOrDefaultAsync(x => x.Id == dto.TestSeriesId.Value);
+
         var test = new WeeklyMockTest
         {
-            TeacherId = CurrentAdminId,
+            TeacherId = parent?.TeacherId ?? CurrentAdminId,
             Title = dto.Title.Trim(),
             Subject = dto.Subject.Trim(),
-            ClassGrade = dto.ClassGrade.Trim(),
-            CategoryName = dto.CategoryName ?? "School Classes",
-            SubCategoryName = dto.SubCategoryName,
-            TaxonomyPath = dto.TaxonomyPath?.Trim(),
-            ExamCategory = dto.CategoryName ?? "K12",
+            ClassGrade = string.IsNullOrWhiteSpace(dto.ClassGrade) ? (parent?.ClassGrade ?? "All") : dto.ClassGrade.Trim(),
+            CategoryName = dto.CategoryName ?? parent?.CategoryName ?? "School Classes",
+            SubCategoryName = dto.SubCategoryName ?? parent?.SubCategoryName,
+            TaxonomyPath = string.IsNullOrWhiteSpace(dto.TaxonomyPath) ? parent?.TaxonomyPath : dto.TaxonomyPath.Trim(),
+            ExamCategory = dto.CategoryName ?? parent?.ExamCategory ?? "K12",
             DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : 30,
             TotalMarks = dto.TotalMarks > 0 ? dto.TotalMarks : 50m,
+            ValidityDays = dto.ValidityDays > 0 ? dto.ValidityDays : 180,
+            LanguageLabel = string.IsNullOrWhiteSpace(dto.LanguageLabel) ? (parent?.LanguageLabel ?? "Bilingual (EN/HI)") : dto.LanguageLabel.Trim(),
+            TestSeriesId = dto.TestSeriesId,
+            FolderId = dto.FolderId,
+            IsFreePreview = dto.IsFreePreview,
             Price = dto.IsFree ? 0m : Math.Max(0m, dto.Price),
             IsFree = dto.IsFree,
             TestPdfUrl = dto.TestPdfUrl,
             ThumbnailUrl = dto.ThumbnailUrl,
             IsPremium = true,
-            TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? "student" : dto.TargetAudience.ToLowerInvariant(),
+            TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? (parent?.TargetAudience ?? "student") : dto.TargetAudience.ToLowerInvariant(),
             CommissionPercent = dto.CommissionPercent,
             PromotionStatus = "approved",
             IsActive = true
@@ -1405,6 +1452,9 @@ public class AdminController : ControllerBase
         if (!string.IsNullOrWhiteSpace(dto.CategoryName)) test.ExamCategory = dto.CategoryName;
         test.DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : test.DurationMinutes;
         test.TotalMarks = dto.TotalMarks > 0 ? dto.TotalMarks : test.TotalMarks;
+        if (dto.ValidityDays > 0) test.ValidityDays = dto.ValidityDays;
+        if (!string.IsNullOrWhiteSpace(dto.LanguageLabel)) test.LanguageLabel = dto.LanguageLabel.Trim();
+        test.IsFreePreview = dto.IsFreePreview;
         test.Price = dto.IsFree ? 0m : Math.Max(0m, dto.Price);
         test.IsFree = dto.IsFree;
         if (dto.ThumbnailUrl != null) test.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
@@ -1413,6 +1463,61 @@ public class AdminController : ControllerBase
         test.CommissionPercent = dto.CommissionPercent;
         await _db.SaveChangesAsync();
         return Ok(new { message = "Premium Test Series updated!", test });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/test-series/{seriesId}/folders")]
+    public async Task<IActionResult> AddAdminTestSeriesFolder(ulong seriesId, [FromBody] CreateTestSeriesFolderRequest dto)
+    {
+        var folder = new TestSeriesFolder
+        {
+            TestSeriesId = seriesId,
+            FolderName = dto.FolderName.Trim(),
+            Description = dto.Description?.Trim(),
+            SortOrder = dto.SortOrder,
+            ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim()
+        };
+        _db.TestSeriesFolders.Add(folder);
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Test series folder created!", folder });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("premium-catalog/test-series/folders/{folderId}")]
+    [HttpPost("premium-catalog/test-series/folders/{folderId}/update")]
+    public async Task<IActionResult> UpdateAdminTestSeriesFolder(ulong folderId, [FromBody] CreateTestSeriesFolderRequest dto)
+    {
+        var folder = await _db.TestSeriesFolders.FirstOrDefaultAsync(f => f.Id == folderId);
+        if (folder == null) return NotFound();
+        folder.FolderName = dto.FolderName.Trim();
+        folder.Description = dto.Description?.Trim();
+        folder.SortOrder = dto.SortOrder;
+        if (dto.ThumbnailUrl != null) folder.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Test series folder updated!", folder });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("premium-catalog/test-series/folders/{folderId}")]
+    [HttpPost("premium-catalog/test-series/folders/{folderId}/delete")]
+    public async Task<IActionResult> DeleteAdminTestSeriesFolder(ulong folderId)
+    {
+        var folder = await _db.TestSeriesFolders.FirstOrDefaultAsync(f => f.Id == folderId);
+        if (folder == null) return NotFound();
+        var now = DateTime.UtcNow;
+        folder.IsDeleted = true;
+        folder.DeletedAt = now;
+        folder.DeletedByRole = "Admin";
+        var children = await _db.WeeklyMockTests.Where(c => c.FolderId == folderId).ToListAsync();
+        foreach (var ct in children)
+        {
+            ct.IsActive = false;
+            ct.IsDeleted = true;
+            ct.DeletedAt = now;
+            ct.DeletedByRole = "Admin";
+        }
+        await _db.SaveChangesAsync();
+        return Ok(new { deleted = true, message = "Folder deleted!" });
     }
 
     public record PromoteContentDto(string Decision = "Approve", string TargetAudience = "student", decimal? CommissionPercent = null);
@@ -1443,6 +1548,13 @@ public class AdminController : ControllerBase
             t.TargetAudience = aud;
             t.CommissionPercent = dto.CommissionPercent;
             t.PromotedFromTeacherId ??= t.TeacherId;
+            var children = await _db.WeeklyMockTests.Where(c => c.TestSeriesId == id).ToListAsync();
+            foreach (var c in children)
+            {
+                c.IsPremium = isApprove;
+                c.PromotionStatus = isApprove ? "approved" : "rejected";
+                c.TargetAudience = aud;
+            }
         }
         else return BadRequest(new { message = "Invalid itemType" });
 

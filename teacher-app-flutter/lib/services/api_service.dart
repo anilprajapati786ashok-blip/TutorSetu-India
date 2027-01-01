@@ -1213,6 +1213,43 @@ class TeacherApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> getTestSeriesDetail(int seriesId) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/teacher/test-series/$seriesId/detail'), headers: await _headers());
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {};
+  }
+
+  static Future<Map<String, dynamic>> createTestSeriesFolder(int seriesId, Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/teacher/test-series/$seriesId/folders'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'message': 'Folder creation failed'};
+  }
+
+  static Future<Map<String, dynamic>> updateTestSeriesFolder(int folderId, Map<String, dynamic> payload) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/teacher/test-series/folders/$folderId/update'),
+        headers: await _headers(),
+        body: jsonEncode(payload),
+      );
+      await _checkAuth(res.statusCode);
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'message': 'Folder update failed'};
+  }
+
+  static Future<bool> deleteTestSeriesFolder(int folderId) => _deleteEndpoint('teacher/test-series/folders/$folderId');
+
   static Future<Map<String, dynamic>> getNotifications() async {
     try {
       final res = await http.get(Uri.parse('$baseUrl/notifications'), headers: await _headers());

@@ -8,6 +8,7 @@ import '../widgets/safe_youtube_player.dart';
 import '../widgets/upi_payment_sheet.dart';
 import 'mock_test_quiz_screen.dart';
 import 'doubt_chat_screen.dart';
+import 'test_series_detail_screen.dart';
 
 class LearningHubScreen extends StatefulWidget {
   final int initialTab;
@@ -479,19 +480,22 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
                               children: [
                                 ElevatedButton.icon(
                                   onPressed: () {
+                                    final hasFolders = ((t['folderCount'] ?? 0) as num) > 0 || ((t['testCount'] ?? 0) as num) > 0 || ((t['questionCount'] ?? 0) as num) == 0;
                                     Navigator.push(
                                       context,
                                       MaterialPageRoute(
-                                        builder: (_) => MockTestQuizScreen(
-                                          testId: tid,
-                                          title: t['title'] as String? ?? 'Mock Test',
-                                          durationMinutes: (t['durationMinutes'] as int?) ?? 30,
-                                        ),
+                                        builder: (_) => hasFolders
+                                            ? TestSeriesDetailScreen(seriesId: tid, initialSeries: t)
+                                            : MockTestQuizScreen(
+                                                testId: tid,
+                                                title: t['title'] as String? ?? 'Mock Test',
+                                                durationMinutes: (t['durationMinutes'] as int?) ?? 30,
+                                              ),
                                       ),
                                     );
                                   },
                                   icon: const Icon(Icons.timer, size: 15),
-                                  label: const Text('Take Test'),
+                                  label: Text(((t['folderCount'] ?? 0) as num) > 0 || ((t['testCount'] ?? 0) as num) > 0 ? 'Open Series' : 'Take Test'),
                                   style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTheme.navyBlue, foregroundColor: Colors.white),
                                 ),
                                 if ((t['testPdfUrl'] ?? '').toString().isNotEmpty)

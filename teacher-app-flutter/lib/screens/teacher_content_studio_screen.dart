@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'ai_studio_screen.dart';
+import 'manage_test_series_folders_screen.dart';
 
 class TeacherContentStudioScreen extends StatefulWidget {
   final int initialTab;
@@ -835,7 +836,7 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                                         ],
                                       ),
                                       const SizedBox(height: 4),
-                                      Text('${t['subject']} • ${t['durationMinutes']} mins', style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
+                                      Text('${t['subject']} • ${t['durationMinutes']} mins • ${t['folderCount'] ?? 0} Folders (${t['testCount'] ?? 0} Tests)', style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted)),
                                     ],
                                   ),
                                 ),
@@ -871,6 +872,18 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                                         : const Icon(Icons.bolt_rounded, size: 17),
                                     label: Text(_convertingTestIds.contains(tid) ? 'Extracting MCQs...' : '⚡ Convert PDF to Live MCQs'),
                                   ),
+                                ElevatedButton.icon(
+                                  style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.navyBlue),
+                                  onPressed: () async {
+                                    await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => ManageTestSeriesFoldersScreen(seriesId: tid, initialSeries: t)),
+                                    );
+                                    _loadAll();
+                                  },
+                                  icon: const Icon(Icons.folder_copy_outlined, size: 16),
+                                  label: const Text('Manage Folders & Tests'),
+                                ),
                                 OutlinedButton.icon(
                                   onPressed: () => _showAddQuestionModal(tid, (t['title'] ?? 'Test').toString()),
                                   icon: const Icon(Icons.add, size: 16),

@@ -5,6 +5,7 @@ import '../theme/app_theme.dart';
 import '../widgets/upi_payment_sheet.dart';
 import 'batch_detail_screen.dart';
 import 'mock_test_quiz_screen.dart';
+import 'test_series_detail_screen.dart';
 
 class PremiumCatalogExplorerScreen extends StatefulWidget {
   final bool isTestSeries;
@@ -593,63 +594,125 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
     final isFree = t['isFree'] == true || price <= 0;
     final unlocked = isFree || _unlockedKeys.contains('MockTest_$tid');
     final thumbUrl = ApiService.resolveMediaUrl(t['thumbnailUrl']?.toString());
+    final folderCnt = ((t['folderCount'] ?? 0) as num).toInt();
+    final testCnt = ((t['testCount'] ?? 0) as num).toInt();
+    final mcqCnt = ((t['questionCount'] ?? 0) as num).toInt();
+    final validityDays = (t['validityDays'] ?? 180).toString();
+    final langLabel = (t['languageLabel'] ?? 'Bilingual (EN/HI)').toString();
+    final hasFolders = folderCnt > 0 || testCnt > 0 || mcqCnt == 0;
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 14),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (thumbUrl.isNotEmpty)
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Image.network(thumbUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
-            ),
-          ListTile(
-            contentPadding: const EdgeInsets.all(14),
-            title: Row(
+          GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TestSeriesDetailScreen(seriesId: tid, initialSeries: t))),
+            child: Stack(
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(color: TutorSetuTheme.saffronOrange.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
-                  child: const Text('TEST SERIES', style: TextStyle(color: TutorSetuTheme.saffronOrange, fontSize: 10, fontWeight: FontWeight.w900)),
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: thumbUrl.isNotEmpty
+                      ? Image.network(thumbUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => _gradFallback(t))
+                      : _gradFallback(t),
                 ),
-                const SizedBox(width: 8),
-                Expanded(child: Text((t['title'] ?? 'Test Series').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                Positioned(
+                  top: 10,
+                  left: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(color: TutorSetuTheme.saffronOrange, borderRadius: BorderRadius.circular(8)),
+                    child: const Text('TEST SERIES', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900)),
+                  ),
+                ),
+                Positioned(
+                  top: 10,
+                  right: 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(color: isFree ? TutorSetuTheme.successGreen : TutorSetuTheme.navyBlue, borderRadius: BorderRadius.circular(8)),
+                    child: Text(isFree ? 'FREE' : '₹${price.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w900)),
+                  ),
+                ),
               ],
             ),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text('${t['subject'] ?? ''} • ${t['durationMinutes'] ?? 30} mins • ${t['questionCount'] ?? 0} MCQs • ${isFree ? 'FREE' : '₹${price.toStringAsFixed(0)}'}'),
-            ),
-            trailing: ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: unlocked ? TutorSetuTheme.successGreen : TutorSetuTheme.saffronOrange),
-              onPressed: () async {
-                if (unlocked) {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => MockTestQuizScreen(
-                        testId: tid,
-                        title: (t['title'] ?? 'Test').toString(),
-                        durationMinutes: ((t['durationMinutes'] ?? 30) as num).toInt(),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text((t['title'] ?? 'Test Series').toString(), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    TutorAvatar(name: (t['teacherName'] ?? 'T').toString(), photoUrl: t['teacherPhotoUrl']?.toString(), radius: 13),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${t['teacherName'] ?? 'TutorSetu'} • ${t['subject'] ?? ''} • $validityDays d • $langLabel',
+                        style: const TextStyle(fontSize: 12, color: TutorSetuTheme.textMuted),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  );
-                } else {
-                  final ok = await showUpiPaymentSheet(
-                    context,
-                    payeeType: t['isPremium'] == true ? 'Admin' : 'Teacher',
-                    payeeTeacherId: (t['teacherId'] as num?)?.toInt(),
-                    itemType: 'MockTest',
-                    itemId: tid,
-                    itemTitle: (t['title'] ?? 'Test Series').toString(),
-                    amount: price,
-                  );
-                  if (ok) _loadData();
-                }
-              },
-              child: Text(unlocked ? 'Start Test' : 'Buy ₹${price.toStringAsFixed(0)}'),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  folderCnt > 0 || testCnt > 0
+                      ? '$folderCnt Folders • $testCnt Tests'
+                      : '$mcqCnt MCQs • ${t['durationMinutes'] ?? 30} mins',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1652E6)),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TestSeriesDetailScreen(seriesId: tid, initialSeries: t))),
+                        child: const Text('Explore Folders'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(backgroundColor: unlocked ? TutorSetuTheme.successGreen : TutorSetuTheme.saffronOrange),
+                        onPressed: () async {
+                          if (unlocked) {
+                            if (hasFolders) {
+                              Navigator.push(context, MaterialPageRoute(builder: (_) => TestSeriesDetailScreen(seriesId: tid, initialSeries: t)));
+                            } else {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => MockTestQuizScreen(
+                                    testId: tid,
+                                    title: (t['title'] ?? 'Test').toString(),
+                                    durationMinutes: ((t['durationMinutes'] ?? 30) as num).toInt(),
+                                  ),
+                                ),
+                              );
+                            }
+                          } else {
+                            final ok = await showUpiPaymentSheet(
+                              context,
+                              payeeType: t['isPremium'] == true ? 'Admin' : 'Teacher',
+                              payeeTeacherId: (t['teacherId'] as num?)?.toInt(),
+                              itemType: 'MockTest',
+                              itemId: tid,
+                              itemTitle: (t['title'] ?? 'Test Series').toString(),
+                              amount: price,
+                            );
+                            if (ok) _loadData();
+                          }
+                        },
+                        child: Text(unlocked ? (hasFolders ? 'Open Series' : 'Start Test') : 'Buy ₹${price.toStringAsFixed(0)}'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],

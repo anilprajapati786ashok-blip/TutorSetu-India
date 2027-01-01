@@ -179,8 +179,27 @@ try
           ADD COLUMN IF NOT EXISTS sub_category_name VARCHAR(100) NULL,
           ADD COLUMN IF NOT EXISTS taxonomy_path VARCHAR(255) NULL,
           ADD COLUMN IF NOT EXISTS thumbnail_url VARCHAR(500) NULL,
+          ADD COLUMN IF NOT EXISTS test_series_id BIGINT UNSIGNED NULL,
+          ADD COLUMN IF NOT EXISTS folder_id BIGINT UNSIGNED NULL,
+          ADD COLUMN IF NOT EXISTS validity_days INT NOT NULL DEFAULT 180,
+          ADD COLUMN IF NOT EXISTS language_label VARCHAR(80) NOT NULL DEFAULT 'Bilingual (EN/HI)',
+          ADD COLUMN IF NOT EXISTS is_free_preview BOOLEAN NOT NULL DEFAULT FALSE,
           ADD COLUMN IF NOT EXISTS is_private_home_tuition BOOLEAN NOT NULL DEFAULT FALSE,
           ADD COLUMN IF NOT EXISTS assigned_student_ids_csv VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        CREATE TABLE IF NOT EXISTS test_series_folders (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          test_series_id BIGINT UNSIGNED NOT NULL,
+          folder_name VARCHAR(200) NOT NULL,
+          description VARCHAR(500) NULL,
+          sort_order INT NOT NULL DEFAULT 0,
+          thumbnail_url VARCHAR(500) NULL,
+          is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+          deleted_at DATETIME NULL,
+          deleted_by_role VARCHAR(20) NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          INDEX idx_tsf_series (test_series_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
     await db.Database.ExecuteSqlRawAsync(@"
         INSERT INTO catalog_categories (parent_name, sub_name, subjects_csv, sort_order, is_active)
         SELECT 'School Classes', 'Class 6', 'Maths,Science,English,Social Science,Hindi', 1, TRUE WHERE NOT EXISTS (SELECT 1 FROM catalog_categories WHERE sub_name = 'Class 6');

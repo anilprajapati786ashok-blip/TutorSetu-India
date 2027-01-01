@@ -59,6 +59,7 @@ public class TutorSetuDbContext : DbContext
     public DbSet<AiStudioUsageLog> AiStudioUsageLogs => Set<AiStudioUsageLog>();
     public DbSet<AdminMessageTemplate> AdminMessageTemplates => Set<AdminMessageTemplate>();
     public DbSet<AppNotification> Notifications => Set<AppNotification>();
+    public DbSet<TestSeriesFolder> TestSeriesFolders => Set<TestSeriesFolder>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -71,5 +72,6 @@ public class TutorSetuDbContext : DbContext
         modelBuilder.Entity<BatchPlaylistItem>().HasQueryFilter(i => !i.IsDeleted);
         modelBuilder.Entity<StudyMaterial>().HasQueryFilter(m => !m.IsDeleted);
         modelBuilder.Entity<WeeklyMockTest>().HasQueryFilter(t => !t.IsDeleted);
+        modelBuilder.Entity<TestSeriesFolder>().HasQueryFilter(f => !f.IsDeleted);
     }
 }

@@ -232,12 +232,17 @@ export default function App() {
     thumbnailUrl: '',
     durationMinutes: 30,
     totalMarks: 50,
+    validityDays: 180,
+    languageLabel: 'Bilingual (EN/HI)',
     price: 99,
     isFree: false,
     targetAudience: 'student',
     commissionPercent: 10,
   });
   const [premTestPdfFile, setPremTestPdfFile] = useState(null);
+  const [tsFolderForm, setTsFolderForm] = useState({ folderName: '', description: '', thumbnailUrl: '' });
+  const [tsChildTestForm, setTsChildTestForm] = useState({ folderId: null, title: '', subject: 'General', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
+  const [savingTsItem, setSavingTsItem] = useState(false);
   const [uploadingThumb, setUploadingThumb] = useState(false);
   const [creatingPremTest, setCreatingPremTest] = useState(false);
   const [extractingTestId, setExtractingTestId] = useState(null);
@@ -559,6 +564,95 @@ export default function App() {
         </select>
       </>
     );
+  };
+
+  const handleCreateTsFolder = async (seriesId, e) => {
+    e.preventDefault();
+    if (!tsFolderForm.folderName.trim()) return;
+    setSavingTsItem(true);
+    try {
+      const res = await authFetch(`${API_BASE}/premium-catalog/test-series/${seriesId}/folders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(tsFolderForm),
+      });
+      if (res.ok) {
+        showNotification('Test Series folder created!');
+        setTsFolderForm({ folderName: '', description: '', thumbnailUrl: '' });
+        const catRes = await authFetch(`${API_BASE}/premium-catalog`);
+        if (catRes.ok) {
+          const catJson = await catRes.json();
+          setPremiumCatalog(catJson);
+          const refreshed = [...(catJson.premiumTests || []), ...(catJson.teacherTests || [])].find((x) => x.id === seriesId);
+          if (refreshed) setModalData(refreshed);
+        }
+      }
+    } finally {
+      setSavingTsItem(false);
+    }
+  };
+
+  const handleDeleteTsFolder = async (seriesId, folderId) => {
+    if (!window.confirm('Delete this folder and its tests?')) return;
+    const res = await authFetch(`${API_BASE}/premium-catalog/test-series/folders/${folderId}/delete`, { method: 'POST' });
+    if (res.ok) {
+      showNotification('Folder deleted.');
+      const catRes = await authFetch(`${API_BASE}/premium-catalog`);
+      if (catRes.ok) {
+        const catJson = await catRes.json();
+        setPremiumCatalog(catJson);
+        const refreshed = [...(catJson.premiumTests || []), ...(catJson.teacherTests || [])].find((x) => x.id === seriesId);
+        if (refreshed) setModalData(refreshed);
+      }
+    }
+  };
+
+  const handleAddChildTestInFolder = async (series, e) => {
+    e.preventDefault();
+    if (!tsChildTestForm.title.trim() || !tsChildTestForm.folderId) return;
+    setSavingTsItem(true);
+    try {
+      const res = await authFetch(`${API_BASE}/premium-catalog/mock-tests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: tsChildTestForm.title.trim(),
+          subject: tsChildTestForm.subject.trim() || series.subject,
+          classGrade: series.classGrade || 'All',
+          categoryName: series.categoryName,
+          subCategoryName: series.subCategoryName,
+          taxonomyPath: series.taxonomyPath,
+          durationMinutes: Number(tsChildTestForm.durationMinutes || 30),
+          totalMarks: Number(tsChildTestForm.totalMarks || 50),
+          price: 0,
+          isFree: series.isFree,
+          isFreePreview: tsChildTestForm.isFreePreview,
+          thumbnailUrl: tsChildTestForm.thumbnailUrl || null,
+          testSeriesId: series.id,
+          folderId: tsChildTestForm.folderId,
+          targetAudience: series.targetAudience || 'student',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.test?.id) {
+        if (tsChildTestForm.pdfFile) {
+          showNotification('Test added! Extracting up to 200 questions from PDF via AI...');
+          await handleExtractPdfForTest(data.test.id, tsChildTestForm.pdfFile, true);
+        } else {
+          showNotification('Mock test added to folder!');
+        }
+        setTsChildTestForm({ folderId: null, title: '', subject: series.subject || 'General', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
+        const catRes = await authFetch(`${API_BASE}/premium-catalog`);
+        if (catRes.ok) {
+          const catJson = await catRes.json();
+          setPremiumCatalog(catJson);
+          const refreshed = [...(catJson.premiumTests || []), ...(catJson.teacherTests || [])].find((x) => x.id === series.id);
+          if (refreshed) setModalData(refreshed);
+        }
+      }
+    } finally {
+      setSavingTsItem(false);
+    }
   };
 
   const handleSavePremEdit = async (kind, id, payload) => {
@@ -2989,6 +3083,8 @@ export default function App() {
                 <input className="input-control" placeholder="Subject" value={newPremTest.subject} onChange={(e) => setNewPremTest({ ...newPremTest, subject: e.target.value })} style={{ width: '125px' }} />
                 {renderTaxonomySelects(newPremTest, setNewPremTest)}
                 <input className="input-control" type="number" placeholder="Price ₹ (0=Free)" value={newPremTest.price} onChange={(e) => setNewPremTest({ ...newPremTest, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })} style={{ width: '105px' }} />
+                <input className="input-control" type="number" placeholder="Validity (Days)" value={newPremTest.validityDays} onChange={(e) => setNewPremTest({ ...newPremTest, validityDays: Number(e.target.value) })} style={{ width: '110px' }} />
+                <input className="input-control" placeholder="Language (e.g. Bilingual)" value={newPremTest.languageLabel} onChange={(e) => setNewPremTest({ ...newPremTest, languageLabel: e.target.value })} style={{ width: '150px' }} />
                 <input className="input-control" type="number" placeholder="Comm %" value={newPremTest.commissionPercent} onChange={(e) => setNewPremTest({ ...newPremTest, commissionPercent: Number(e.target.value) })} style={{ width: '85px' }} />
                 <select className="input-control" value={newPremTest.targetAudience} onChange={(e) => setNewPremTest({ ...newPremTest, targetAudience: e.target.value })}>
                   <option value="student">Students Only</option>
@@ -3028,7 +3124,7 @@ export default function App() {
                   ))}
                   {(premiumCatalog.pendingTests || []).map((t) => (
                     <tr key={`pt-${t.id}`}>
-                      <td>Mock Test</td><td><strong>{t.title}</strong></td><td>{t.teacherName}</td><td>{t.isFree ? 'FREE' : `₹${t.price}`}</td>
+                      <td>Test Series</td><td><strong>{t.title}</strong><br /><small>{t.taxonomyPath || t.categoryName || ''}</small></td><td>{t.teacherName}</td><td>{t.isFree ? 'FREE' : `₹${t.price}`}</td>
                       <td>
                         <button className="btn btn-approve btn-sm" onClick={() => openModal('promoteContent', { itemType: 'mocktest', ...t })}>Approve / Configure</button>
                         <button className="btn btn-reject btn-sm" style={{ marginLeft: '6px' }} onClick={() => handlePromoteContent('mocktest', t.id, 'Reject', 'student', null)}>Reject</button>
@@ -3082,18 +3178,20 @@ export default function App() {
                       <td>
                         <strong>{t.title}</strong>
                         <br />
-                        <small>{t.taxonomyPath || `${t.categoryName || 'General'}${t.subCategoryName ? ` → ${t.subCategoryName}` : ''}`} • {t.subject}</small>
+                        <small>{t.taxonomyPath || `${t.categoryName || 'General'}${t.subCategoryName ? ` → ${t.subCategoryName}` : ''}`} • {t.subject} • {t.validityDays || 180}d • {t.languageLabel || 'Bilingual'}</small>
                         {t.thumbnailUrl && <div style={{ fontSize: '11px', color: '#15803d' }}>🖼️ Thumbnail Set</div>}
                       </td>
                       <td>{t.teacherName}</td>
                       <td>{t.targetAudience || 'student'}</td>
                       <td>{t.isFree || Number(t.price || 0) <= 0 ? 'FREE' : `₹${t.price}`}</td>
                       <td>
-                        <span className="badge badge-blue">{t.questionCount ?? 0} MCQs</span>
+                        <span className="badge badge-blue">{t.folderCount ?? 0} Folders • {t.testCount ?? 0} Tests</span>
+                        <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>{t.questionCount ?? 0} Standalone MCQs</div>
                         {t.testPdfUrl && <div style={{ fontSize: '11px', color: '#15803d', marginTop: '2px' }}>PDF Attached</div>}
                       </td>
                       <td><span className={`badge ${t.isPremium ? 'badge-green' : ''}`}>{t.isPremium ? 'PREMIUM ✓' : 'Standard'}</span></td>
                       <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button className="btn btn-navy btn-sm" onClick={() => { setTsFolderForm({ folderName: '', description: '', thumbnailUrl: '' }); openModal('manageTestSeriesFolders', t); }}>📁 Folders & Tests</button>
                         <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'mocktest', ...t, ...parseTaxonomyToState(t) })}>Edit</button>
                         {!t.isPremium && (
                           <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'mocktest', ...t })}>Transfer to Premium</button>
@@ -3137,6 +3235,12 @@ export default function App() {
                   value={modalData.kind === 'batch' ? (modalData.monthlyFee ?? 0) : (modalData.price ?? 0)}
                   onChange={(e) => setModalData(modalData.kind === 'batch' ? { ...modalData, monthlyFee: Number(e.target.value) } : { ...modalData, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })}
                 />
+                {modalData.kind === 'mocktest' && (
+                  <>
+                    <input className="input-control" type="number" placeholder="Validity (Days)" value={modalData.validityDays ?? 180} onChange={(e) => setModalData({ ...modalData, validityDays: Number(e.target.value) })} />
+                    <input className="input-control" placeholder="Language (e.g. Bilingual EN/HI)" value={modalData.languageLabel || ''} onChange={(e) => setModalData({ ...modalData, languageLabel: e.target.value })} />
+                  </>
+                )}
                 <input className="input-control" placeholder="Thumbnail URL" value={modalData.thumbnailUrl || ''} onChange={(e) => setModalData({ ...modalData, thumbnailUrl: e.target.value })} />
                 <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer', textAlign: 'center' }}>
                   {uploadingThumb ? 'Uploading Thumbnail...' : '🖼️ Upload Custom Thumbnail Image'}
@@ -3156,6 +3260,8 @@ export default function App() {
                   scheduleText: modalData.scheduleText || 'Recorded + Live',
                   durationMinutes: modalData.durationMinutes || 30,
                   totalMarks: modalData.totalMarks || 50,
+                  validityDays: modalData.validityDays || 180,
+                  languageLabel: modalData.languageLabel || 'Bilingual (EN/HI)',
                   price: modalData.price ?? 0,
                   isFree: (modalData.price ?? 0) <= 0,
                   thumbnailUrl: modalData.thumbnailUrl || '',
@@ -3163,6 +3269,99 @@ export default function App() {
                   commissionPercent: modalData.commissionPercent ?? null,
                 })}>Save Changes</button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'manageTestSeriesFolders' && (
+          <div className="modal-overlay">
+            <div className="modal-box" style={{ maxWidth: '860px', width: '95vw', maxHeight: '88vh', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>📁 Test Series Folders: {modalData.title}</h3>
+                  <small style={{ color: '#64748b' }}>{modalData.taxonomyPath || modalData.categoryName || 'General'}</small>
+                </div>
+                <button className="btn btn-outline btn-sm" onClick={() => setActiveModal(null)}>✕ Close</button>
+              </div>
+
+              <form onSubmit={(e) => handleCreateTsFolder(modalData.id, e)} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '12px', background: '#f8fafc', borderRadius: '10px', marginBottom: '14px' }}>
+                <input className="input-control" required placeholder="New Folder Name (e.g., Full Length Mocks / Physics)" value={tsFolderForm.folderName} onChange={(e) => setTsFolderForm({ ...tsFolderForm, folderName: e.target.value })} style={{ flex: 2, minWidth: '180px' }} />
+                <input className="input-control" placeholder="Description (optional)" value={tsFolderForm.description} onChange={(e) => setTsFolderForm({ ...tsFolderForm, description: e.target.value })} style={{ flex: 2, minWidth: '150px' }} />
+                <input className="input-control" placeholder="Thumb URL" value={tsFolderForm.thumbnailUrl} onChange={(e) => setTsFolderForm({ ...tsFolderForm, thumbnailUrl: e.target.value })} style={{ width: '130px' }} />
+                <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                  {uploadingThumb ? '...' : '🖼️ Thumb'}
+                  <input type="file" accept="image/*" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setTsFolderForm((f) => ({ ...f, thumbnailUrl: u })))} />
+                </label>
+                <button type="submit" className="btn btn-orange btn-sm" disabled={savingTsItem}>+ Add Folder</button>
+              </form>
+
+              {(modalData.folders || []).length === 0 ? (
+                <p style={{ color: '#64748b', textAlign: 'center', padding: '16px' }}>No folders inside this Test Series yet. Add one above!</p>
+              ) : (modalData.folders || []).map((f) => (
+                <div key={f.id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', marginBottom: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <div>
+                      <strong>📁 {f.folderName}</strong> <span className="badge badge-blue">{(f.tests || []).length} Tests</span>
+                      {f.description && <div style={{ fontSize: '12px', color: '#64748b' }}>{f.description}</div>}
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-navy btn-sm"
+                        onClick={() => setTsChildTestForm({ folderId: f.id, title: '', subject: modalData.subject || 'General', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null })}
+                      >
+                        + Add Test in Folder
+                      </button>
+                      <button type="button" className="btn btn-reject btn-sm" onClick={() => handleDeleteTsFolder(modalData.id, f.id)}>Delete Folder</button>
+                    </div>
+                  </div>
+
+                  {tsChildTestForm.folderId === f.id && (
+                    <form onSubmit={(e) => handleAddChildTestInFolder(modalData, e)} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px', padding: '10px', background: '#fff7ed', borderRadius: '8px' }}>
+                      <input className="input-control" required placeholder="Test Name *" value={tsChildTestForm.title} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, title: e.target.value })} />
+                      <input className="input-control" placeholder="Subject" value={tsChildTestForm.subject} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, subject: e.target.value })} style={{ width: '120px' }} />
+                      <input className="input-control" type="number" placeholder="Mins" value={tsChildTestForm.durationMinutes} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, durationMinutes: Number(e.target.value) })} style={{ width: '75px' }} />
+                      <input className="input-control" type="number" placeholder="Marks" value={tsChildTestForm.totalMarks} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, totalMarks: Number(e.target.value) })} style={{ width: '80px' }} />
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}>
+                        <input type="checkbox" checked={tsChildTestForm.isFreePreview} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, isFreePreview: e.target.checked })} />
+                        Free Preview
+                      </label>
+                      <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                        {tsChildTestForm.pdfFile ? `📄 ${tsChildTestForm.pdfFile.name}` : '📄 PDF (AI 200 MCQs)'}
+                        <input type="file" accept=".pdf" hidden onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, pdfFile: e.target.files?.[0] || null })} />
+                      </label>
+                      <button type="submit" className="btn btn-approve btn-sm" disabled={savingTsItem}>{savingTsItem ? 'Saving...' : 'Save Test'}</button>
+                    </form>
+                  )}
+
+                  {(f.tests || []).length > 0 && (
+                    <div style={{ marginTop: '8px', display: 'grid', gap: '6px' }}>
+                      {(f.tests || []).map((ct) => (
+                        <div key={ct.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: '#f8fafc', borderRadius: '8px', fontSize: '12.5px', flexWrap: 'wrap', gap: '6px' }}>
+                          <div>
+                            <strong>📝 {ct.title}</strong> • {ct.durationMinutes}m • {ct.questionCount ?? 0} MCQs
+                            {ct.isFreePreview && <span className="badge badge-green" style={{ marginLeft: '6px' }}>Free Preview</span>}
+                          </div>
+                          <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                            {extractingTestId === ct.id ? 'Extracting...' : '⚡ Upload PDF -> 200 MCQs'}
+                            <input
+                              type="file"
+                              accept=".pdf"
+                              hidden
+                              disabled={extractingTestId === ct.id}
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) handleExtractPdfForTest(ct.id, file);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
         )}

@@ -193,6 +193,8 @@ public record PublishStudyMaterialRequest(
     string? AssignedStudentIdsCsv = null
 );
 
+public record CreateTestSeriesFolderRequest(string FolderName, string? Description, int SortOrder = 0, string? ThumbnailUrl = null);
+
 public record CreateMockTestRequest(
     string Title,
     string Subject,
@@ -209,7 +211,12 @@ public record CreateMockTestRequest(
     bool IsPrivateHomeTuition = false,
     string? AssignedStudentIdsCsv = null,
     string? TaxonomyPath = null,
-    bool RequestPremium = false
+    bool RequestPremium = false,
+    ulong? TestSeriesId = null,
+    ulong? FolderId = null,
+    int ValidityDays = 180,
+    string? LanguageLabel = null,
+    bool IsFreePreview = false
 );
 
 public record AddTestQuestionRequest(

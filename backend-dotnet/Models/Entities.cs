@@ -401,6 +401,11 @@ public class WeeklyMockTest
     [Column("taxonomy_path")] public string? TaxonomyPath { get; set; }
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("test_pdf_url")] public string? TestPdfUrl { get; set; }
+    [Column("test_series_id")] public ulong? TestSeriesId { get; set; }
+    [Column("folder_id")] public ulong? FolderId { get; set; }
+    [Column("validity_days")] public int ValidityDays { get; set; } = 180;
+    [Column("language_label")] public string LanguageLabel { get; set; } = "Bilingual (EN/HI)";
+    [Column("is_free_preview")] public bool IsFreePreview { get; set; }
     [Column("price")] public decimal Price { get; set; }
     [Column("is_free")] public bool IsFree { get; set; } = true;
     [Column("syllabus_summary")] public string? SyllabusSummary { get; set; }
@@ -808,6 +813,21 @@ public class AiStudioUsageLog
     [Column("document_id")] public ulong? DocumentId { get; set; }
     [Column("action_type")] public string ActionType { get; set; } = "generate";
     [Column("credits_used")] public int CreditsUsed { get; set; } = 1;
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("test_series_folders")]
+public class TestSeriesFolder
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("test_series_id")] public ulong TestSeriesId { get; set; }
+    [Column("folder_name")] public string FolderName { get; set; } = string.Empty;
+    [Column("description")] public string? Description { get; set; }
+    [Column("sort_order")] public int SortOrder { get; set; }
+    [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
+    [Column("is_deleted")] public bool IsDeleted { get; set; }
+    [Column("deleted_at")] public DateTime? DeletedAt { get; set; }
+    [Column("deleted_by_role")] public string? DeletedByRole { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

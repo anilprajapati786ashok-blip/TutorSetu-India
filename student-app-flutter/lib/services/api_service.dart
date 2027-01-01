@@ -984,6 +984,14 @@ class ApiService {
     return {'unreadCount': 0, 'items': []};
   }
 
+  static Future<Map<String, dynamic>> getTestSeriesDetail(int seriesId) async {
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/student/test-series/$seriesId/detail'), headers: await _headers());
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {};
+  }
+
   static Future<void> markNotificationsRead() async {
     try {
       await http.post(Uri.parse('$baseUrl/notifications/mark-read'), headers: await _headers());

@@ -374,11 +374,11 @@ public class StudentController : ControllerBase
         return Ok(new { message = "Demo cancelled.", demoId = demo.Id, status = demo.Status });
     }
 
-    // 6. Weekly Mock Tests & MCQs
+    // 6. Weekly Mock Tests & Test Series
     [HttpGet("mock-tests")]
     public async Task<IActionResult> GetMockTests([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] string? subCategory, [FromQuery] string? q = null, [FromQuery] bool? freeOnly = false)
     {
-        var query = _db.WeeklyMockTests.Where(t => t.IsActive);
+        var query = _db.WeeklyMockTests.Where(t => t.IsActive && t.TestSeriesId == null);
         if (freeOnly == true) query = query.Where(t => t.IsFree || t.Price <= 0);
         if (!string.IsNullOrWhiteSpace(subject)) query = query.Where(t => t.Subject.Contains(subject));
         if (!string.IsNullOrWhiteSpace(classGrade)) query = query.Where(t => t.ClassGrade.Contains(classGrade));
@@ -414,7 +414,40 @@ public class StudentController : ControllerBase
             (!t.IsPrivateHomeTuition || t.TeacherId == CurrentUserId || (!string.IsNullOrWhiteSpace(t.AssignedStudentIdsCsv) && t.AssignedStudentIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(sid))) &&
             MatchesTestCat(t)
         ).ToList();
-        return Ok(visible);
+
+        var ids = visible.Select(t => t.Id).ToList();
+        var folders = ids.Count > 0 ? await _db.TestSeriesFolders.AsNoTracking().Where(f => ids.Contains(f.TestSeriesId)).ToListAsync() : new List<TestSeriesFolder>();
+        var children = ids.Count > 0 ? await _db.WeeklyMockTests.AsNoTracking().Where(c => c.IsActive && c.TestSeriesId != null && ids.Contains(c.TestSeriesId.Value)).ToListAsync() : new List<WeeklyMockTest>();
+        var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.FullName, u.ProfilePhotoUrl });
+
+        var enriched = visible.Select(t => new
+        {
+            t.Id,
+            t.Title,
+            t.Subject,
+            t.ClassGrade,
+            t.ExamCategory,
+            t.CategoryName,
+            t.SubCategoryName,
+            t.TaxonomyPath,
+            t.DurationMinutes,
+            t.TotalMarks,
+            t.ValidityDays,
+            t.LanguageLabel,
+            t.Price,
+            t.IsFree,
+            t.IsPremium,
+            t.TargetAudience,
+            t.ThumbnailUrl,
+            t.TestPdfUrl,
+            t.TeacherId,
+            teacherName = t.TeacherId.HasValue && users.TryGetValue(t.TeacherId.Value, out var u1) ? u1.FullName : "TutorSetu Official",
+            teacherPhotoUrl = t.TeacherId.HasValue && users.TryGetValue(t.TeacherId.Value, out var u2) ? u2.ProfilePhotoUrl : null,
+            folderCount = folders.Count(f => f.TestSeriesId == t.Id),
+            testCount = children.Count(c => c.TestSeriesId == t.Id),
+            questionCount = _db.TestQuestions.Count(q2 => q2.TestId == t.Id)
+        });
+        return Ok(enriched);
     }
 
     [HttpGet("mock-tests/{id}")]
@@ -1389,7 +1422,7 @@ public class StudentController : ControllerBase
     {
         var aud = string.IsNullOrWhiteSpace(audience) ? "student" : audience.Trim().ToLowerInvariant();
         var allTests = await _db.WeeklyMockTests.AsNoTracking()
-            .Where(t => t.IsActive && t.IsPremium && (t.TargetAudience == "both" || t.TargetAudience == aud))
+            .Where(t => t.IsActive && t.IsPremium && t.TestSeriesId == null && (t.TargetAudience == "both" || t.TargetAudience == aud))
             .OrderByDescending(t => t.CreatedAt)
             .ToListAsync();
 
@@ -1419,7 +1452,11 @@ public class StudentController : ControllerBase
             return true;
         }).ToList();
 
-        var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.FullName);
+        var sIds = tests.Select(t => t.Id).ToList();
+        var folders = sIds.Count > 0 ? await _db.TestSeriesFolders.AsNoTracking().Where(f => sIds.Contains(f.TestSeriesId)).OrderBy(f => f.SortOrder).ToListAsync() : new List<TestSeriesFolder>();
+        var children = sIds.Count > 0 ? await _db.WeeklyMockTests.AsNoTracking().Where(c => c.IsActive && c.TestSeriesId != null && sIds.Contains(c.TestSeriesId.Value)).ToListAsync() : new List<WeeklyMockTest>();
+        var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.FullName, u.ProfilePhotoUrl });
+
         var result = tests.Select(t => new
         {
             t.Id,
@@ -1432,6 +1469,8 @@ public class StudentController : ControllerBase
             t.TaxonomyPath,
             t.DurationMinutes,
             t.TotalMarks,
+            t.ValidityDays,
+            t.LanguageLabel,
             t.Price,
             t.IsFree,
             t.IsPremium,
@@ -1439,9 +1478,132 @@ public class StudentController : ControllerBase
             t.ThumbnailUrl,
             t.TestPdfUrl,
             t.TeacherId,
-            teacherName = t.TeacherId.HasValue ? users.GetValueOrDefault(t.TeacherId.Value, "TutorSetu Official") : "TutorSetu Official",
-            questionCount = _db.TestQuestions.Count(q => q.TestId == t.Id)
+            teacherName = t.TeacherId.HasValue && users.TryGetValue(t.TeacherId.Value, out var u1) ? u1.FullName : "TutorSetu Official",
+            teacherPhotoUrl = t.TeacherId.HasValue && users.TryGetValue(t.TeacherId.Value, out var u2) ? u2.ProfilePhotoUrl : null,
+            questionCount = _db.TestQuestions.Count(q2 => q2.TestId == t.Id),
+            folderCount = folders.Count(f => f.TestSeriesId == t.Id),
+            testCount = children.Count(c => c.TestSeriesId == t.Id),
+            folders = folders.Where(f => f.TestSeriesId == t.Id).Select(f => new
+            {
+                f.Id,
+                f.FolderName,
+                f.Description,
+                f.SortOrder,
+                f.ThumbnailUrl,
+                tests = children.Where(c => c.FolderId == f.Id).Select(c => new
+                {
+                    c.Id,
+                    c.Title,
+                    c.Subject,
+                    c.DurationMinutes,
+                    c.TotalMarks,
+                    c.ThumbnailUrl,
+                    c.TestPdfUrl,
+                    c.IsFree,
+                    c.IsFreePreview,
+                    questionCount = _db.TestQuestions.Count(q2 => q2.TestId == c.Id)
+                })
+            })
         });
         return Ok(result);
+    }
+
+    [AllowAnonymous]
+    [HttpGet("test-series/{seriesId}/detail")]
+    public async Task<IActionResult> GetTestSeriesDetail(ulong seriesId)
+    {
+        var series = await _db.WeeklyMockTests.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == seriesId && t.IsActive);
+        if (series == null) return NotFound(new { message = "Test series not found." });
+
+        var teacher = series.TeacherId.HasValue
+            ? await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == series.TeacherId.Value)
+            : null;
+
+        var hasAuth = ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
+        var isSubscribed = hasAuth && (series.IsFree || series.Price <= 0 || series.TeacherId == uid ||
+            await _db.StudentSubscriptions.AnyAsync(s => s.StudentId == uid && s.ItemType == "MockTest" && s.ItemId == seriesId && s.IsActive));
+        if (!hasAuth && (series.IsFree || series.Price <= 0)) isSubscribed = true;
+
+        var folders = await _db.TestSeriesFolders.AsNoTracking()
+            .Where(f => f.TestSeriesId == seriesId)
+            .OrderBy(f => f.SortOrder)
+            .ThenBy(f => f.Id)
+            .ToListAsync();
+        var childTests = await _db.WeeklyMockTests.AsNoTracking()
+            .Where(c => c.IsActive && c.TestSeriesId == seriesId)
+            .OrderBy(c => c.Id)
+            .ToListAsync();
+        var allIds = childTests.Select(c => c.Id).Append(series.Id).ToList();
+        var qCounts = await _db.TestQuestions.AsNoTracking()
+            .Where(q => allIds.Contains(q.TestId))
+            .GroupBy(q => q.TestId)
+            .Select(g => new { id = g.Key, cnt = g.Count() })
+            .ToDictionaryAsync(x => x.id, x => x.cnt);
+
+        return Ok(new
+        {
+            series = new
+            {
+                series.Id,
+                series.Title,
+                series.Subject,
+                series.ClassGrade,
+                series.CategoryName,
+                series.SubCategoryName,
+                series.TaxonomyPath,
+                series.DurationMinutes,
+                series.TotalMarks,
+                series.ValidityDays,
+                series.LanguageLabel,
+                series.Price,
+                series.IsFree,
+                series.IsPremium,
+                series.ThumbnailUrl,
+                series.TestPdfUrl,
+                series.SyllabusSummary,
+                series.TeacherId,
+                teacherName = teacher?.FullName ?? "TutorSetu Official",
+                teacherPhotoUrl = teacher?.ProfilePhotoUrl,
+                questionCount = qCounts.GetValueOrDefault(series.Id, 0)
+            },
+            isSubscribed,
+            folders = folders.Select(f => new
+            {
+                f.Id,
+                f.FolderName,
+                f.Description,
+                f.SortOrder,
+                f.ThumbnailUrl,
+                tests = childTests.Where(c => c.FolderId == f.Id).Select(c => new
+                {
+                    c.Id,
+                    c.Title,
+                    c.Subject,
+                    c.DurationMinutes,
+                    c.TotalMarks,
+                    c.ThumbnailUrl,
+                    c.TestPdfUrl,
+                    c.IsFree,
+                    c.IsFreePreview,
+                    c.Price,
+                    questionCount = qCounts.GetValueOrDefault(c.Id, 0)
+                })
+            }),
+            standaloneTests = childTests.Where(c => c.FolderId == null).Select(c => new
+            {
+                c.Id,
+                c.Title,
+                c.Subject,
+                c.DurationMinutes,
+                c.TotalMarks,
+                c.ThumbnailUrl,
+                c.TestPdfUrl,
+                c.IsFree,
+                c.IsFreePreview,
+                c.Price,
+                questionCount = qCounts.GetValueOrDefault(c.Id, 0)
+            })
+        });
     }
 }

@@ -4,6 +4,7 @@ import '../theme/app_theme.dart';
 import '../widgets/upi_payment_sheet.dart';
 import 'batch_detail_screen.dart';
 import 'mock_test_quiz_screen.dart';
+import 'test_series_detail_screen.dart';
 
 class CategoryBrowseScreen extends StatefulWidget {
   final String title;
@@ -295,14 +296,17 @@ class _CategoryBrowseScreenState extends State<CategoryBrowseScreen> with Single
                     style: ElevatedButton.styleFrom(backgroundColor: unlocked ? TutorSetuTheme.successGreen : TutorSetuTheme.saffronOrange),
                     onPressed: () async {
                       if (unlocked) {
+                        final hasFolders = ((t['folderCount'] ?? 0) as num) > 0 || ((t['testCount'] ?? 0) as num) > 0 || ((t['questionCount'] ?? 0) as num) == 0;
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => MockTestQuizScreen(
-                              testId: tid,
-                              title: (t['title'] ?? 'Test').toString(),
-                              durationMinutes: ((t['durationMinutes'] ?? 30) as num).toInt(),
-                            ),
+                            builder: (_) => hasFolders
+                                ? TestSeriesDetailScreen(seriesId: tid, initialSeries: t)
+                                : MockTestQuizScreen(
+                                    testId: tid,
+                                    title: (t['title'] ?? 'Test').toString(),
+                                    durationMinutes: ((t['durationMinutes'] ?? 30) as num).toInt(),
+                                  ),
                           ),
                         );
                       } else {

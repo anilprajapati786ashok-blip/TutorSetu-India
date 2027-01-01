@@ -874,65 +874,247 @@ public class TeacherController : ControllerBase
         return Ok(new { message = "Study material published to Student App!", material = mat });
     }
 
-    // 21. Create Digital Mock Tests / Test Series + Questions
+    // 21. Create Digital Mock Tests / Test Series + Subject Folders + Questions
     [HttpGet("mock-tests")]
     public async Task<IActionResult> GetMyMockTests()
     {
-        var tests = await _db.WeeklyMockTests
-            .Where(t => t.TeacherId == CurrentUserId)
+        var seriesList = await _db.WeeklyMockTests
+            .Where(t => t.TeacherId == CurrentUserId && t.TestSeriesId == null)
             .OrderByDescending(t => t.CreatedAt)
-            .Select(t => new
-            {
-                t.Id,
-                t.Title,
-                t.Subject,
-                t.ClassGrade,
-                t.ExamCategory,
-                t.DurationMinutes,
-                t.TotalMarks,
-                t.IsActive,
-                t.TeacherId,
-                t.CategoryName,
-                t.SubCategoryName,
-                t.TaxonomyPath,
-                t.ThumbnailUrl,
-                t.TestPdfUrl,
-                t.Price,
-                t.IsFree,
-                t.IsPremium,
-                t.PromotionStatus,
-                t.SyllabusSummary,
-                t.CreatedAt,
-                questionCount = _db.TestQuestions.Count(q => q.TestId == t.Id)
-            })
             .ToListAsync();
-        return Ok(tests);
+
+        var seriesIds = seriesList.Select(s => s.Id).ToList();
+        var folders = seriesIds.Count > 0
+            ? await _db.TestSeriesFolders.Where(f => seriesIds.Contains(f.TestSeriesId)).OrderBy(f => f.SortOrder).ThenBy(f => f.Id).ToListAsync()
+            : new List<TestSeriesFolder>();
+        var childTests = seriesIds.Count > 0
+            ? await _db.WeeklyMockTests.Where(c => c.TestSeriesId != null && seriesIds.Contains(c.TestSeriesId.Value)).OrderBy(c => c.Id).ToListAsync()
+            : new List<WeeklyMockTest>();
+        var allIds = seriesIds.Concat(childTests.Select(c => c.Id)).ToList();
+        var qCounts = allIds.Count > 0
+            ? await _db.TestQuestions.Where(q => allIds.Contains(q.TestId)).GroupBy(q => q.TestId).Select(g => new { id = g.Key, cnt = g.Count() }).ToDictionaryAsync(x => x.id, x => x.cnt)
+            : new Dictionary<ulong, int>();
+
+        var result = seriesList.Select(t => new
+        {
+            t.Id,
+            t.Title,
+            t.Subject,
+            t.ClassGrade,
+            t.ExamCategory,
+            t.DurationMinutes,
+            t.TotalMarks,
+            t.ValidityDays,
+            t.LanguageLabel,
+            t.IsActive,
+            t.TeacherId,
+            t.CategoryName,
+            t.SubCategoryName,
+            t.TaxonomyPath,
+            t.ThumbnailUrl,
+            t.TestPdfUrl,
+            t.Price,
+            t.IsFree,
+            t.IsPremium,
+            t.PromotionStatus,
+            t.SyllabusSummary,
+            t.CreatedAt,
+            questionCount = qCounts.GetValueOrDefault(t.Id, 0),
+            folderCount = folders.Count(f => f.TestSeriesId == t.Id),
+            testCount = childTests.Count(c => c.TestSeriesId == t.Id),
+            folders = folders.Where(f => f.TestSeriesId == t.Id).Select(f => new
+            {
+                f.Id,
+                f.FolderName,
+                f.Description,
+                f.SortOrder,
+                f.ThumbnailUrl,
+                tests = childTests.Where(c => c.FolderId == f.Id).Select(c => new
+                {
+                    c.Id,
+                    c.Title,
+                    c.Subject,
+                    c.DurationMinutes,
+                    c.TotalMarks,
+                    c.ThumbnailUrl,
+                    c.TestPdfUrl,
+                    c.IsFree,
+                    c.IsFreePreview,
+                    questionCount = qCounts.GetValueOrDefault(c.Id, 0)
+                })
+            })
+        });
+        return Ok(result);
+    }
+
+    [HttpGet("test-series/{seriesId}/detail")]
+    public async Task<IActionResult> GetMyTestSeriesDetail(ulong seriesId)
+    {
+        var series = await _db.WeeklyMockTests.AsNoTracking()
+            .FirstOrDefaultAsync(t => t.Id == seriesId && (t.TeacherId == CurrentUserId || IsAdminRole));
+        if (series == null) return NotFound(new { message = "Test series not found." });
+
+        var folders = await _db.TestSeriesFolders.AsNoTracking()
+            .Where(f => f.TestSeriesId == seriesId)
+            .OrderBy(f => f.SortOrder)
+            .ThenBy(f => f.Id)
+            .ToListAsync();
+        var childTests = await _db.WeeklyMockTests.AsNoTracking()
+            .Where(c => c.TestSeriesId == seriesId)
+            .OrderBy(c => c.Id)
+            .ToListAsync();
+        var ids = childTests.Select(c => c.Id).Append(series.Id).ToList();
+        var qCounts = await _db.TestQuestions.AsNoTracking()
+            .Where(q => ids.Contains(q.TestId))
+            .GroupBy(q => q.TestId)
+            .Select(g => new { id = g.Key, cnt = g.Count() })
+            .ToDictionaryAsync(x => x.id, x => x.cnt);
+
+        return Ok(new
+        {
+            series,
+            folders = folders.Select(f => new
+            {
+                f.Id,
+                f.FolderName,
+                f.Description,
+                f.SortOrder,
+                f.ThumbnailUrl,
+                tests = childTests.Where(c => c.FolderId == f.Id).Select(c => new
+                {
+                    c.Id,
+                    c.Title,
+                    c.Subject,
+                    c.ClassGrade,
+                    c.DurationMinutes,
+                    c.TotalMarks,
+                    c.ThumbnailUrl,
+                    c.TestPdfUrl,
+                    c.IsFree,
+                    c.IsFreePreview,
+                    c.Price,
+                    questionCount = qCounts.GetValueOrDefault(c.Id, 0)
+                })
+            }),
+            standaloneTests = childTests.Where(c => c.FolderId == null).Select(c => new
+            {
+                c.Id,
+                c.Title,
+                c.Subject,
+                c.ClassGrade,
+                c.DurationMinutes,
+                c.TotalMarks,
+                c.ThumbnailUrl,
+                c.TestPdfUrl,
+                c.IsFree,
+                c.IsFreePreview,
+                c.Price,
+                questionCount = qCounts.GetValueOrDefault(c.Id, 0)
+            })
+        });
+    }
+
+    [HttpPost("test-series/{seriesId}/folders")]
+    public async Task<IActionResult> CreateTestSeriesFolder(ulong seriesId, [FromBody] CreateTestSeriesFolderRequest dto)
+    {
+        var series = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == seriesId && (t.TeacherId == CurrentUserId || IsAdminRole));
+        if (series == null) return NotFound(new { message = "Test series not found." });
+
+        var folder = new TestSeriesFolder
+        {
+            TestSeriesId = seriesId,
+            FolderName = dto.FolderName.Trim(),
+            Description = dto.Description?.Trim(),
+            SortOrder = dto.SortOrder,
+            ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim()
+        };
+        _db.TestSeriesFolders.Add(folder);
+        await _db.SaveChangesAsync();
+        return Ok(folder);
+    }
+
+    [HttpPut("test-series/folders/{folderId}")]
+    [HttpPost("test-series/folders/{folderId}/update")]
+    public async Task<IActionResult> UpdateTestSeriesFolder(ulong folderId, [FromBody] CreateTestSeriesFolderRequest dto)
+    {
+        var folder = await _db.TestSeriesFolders.FirstOrDefaultAsync(f => f.Id == folderId);
+        if (folder == null) return NotFound(new { message = "Folder not found." });
+        var owns = IsAdminRole || await _db.WeeklyMockTests.AnyAsync(t => t.Id == folder.TestSeriesId && t.TeacherId == CurrentUserId);
+        if (!owns) return Forbid();
+
+        folder.FolderName = dto.FolderName.Trim();
+        folder.Description = dto.Description?.Trim();
+        folder.SortOrder = dto.SortOrder;
+        if (dto.ThumbnailUrl != null) folder.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+        await _db.SaveChangesAsync();
+        return Ok(folder);
+    }
+
+    [HttpDelete("test-series/folders/{folderId}")]
+    [HttpPost("test-series/folders/{folderId}/delete")]
+    public async Task<IActionResult> DeleteTestSeriesFolder(ulong folderId)
+    {
+        var folder = await _db.TestSeriesFolders.FirstOrDefaultAsync(f => f.Id == folderId);
+        if (folder == null) return NotFound(new { message = "Folder not found." });
+        var owns = IsAdminRole || await _db.WeeklyMockTests.AnyAsync(t => t.Id == folder.TestSeriesId && t.TeacherId == CurrentUserId);
+        if (!owns) return Forbid();
+
+        var role = IsAdminRole ? "Admin" : "Teacher";
+        var now = DateTime.UtcNow;
+        folder.IsDeleted = true;
+        folder.DeletedAt = now;
+        folder.DeletedByRole = role;
+
+        var childTests = await _db.WeeklyMockTests.Where(t => t.FolderId == folderId).ToListAsync();
+        foreach (var ct in childTests)
+        {
+            ct.IsActive = false;
+            ct.IsDeleted = true;
+            ct.DeletedAt = now;
+            ct.DeletedByRole = role;
+        }
+        await _db.SaveChangesAsync();
+        return Ok(new { deleted = true, message = "Folder deleted." });
     }
 
     [HttpPost("mock-tests")]
     public async Task<IActionResult> CreateMockTest([FromBody] CreateMockTestRequest dto)
     {
+        WeeklyMockTest? parent = null;
+        if (dto.TestSeriesId.HasValue)
+        {
+            parent = await _db.WeeklyMockTests.AsNoTracking().FirstOrDefaultAsync(t => t.Id == dto.TestSeriesId.Value && (t.TeacherId == CurrentUserId || IsAdminRole));
+            if (parent == null) return NotFound(new { message = "Parent test series not found." });
+        }
+
         var test = new WeeklyMockTest
         {
-            TeacherId = CurrentUserId,
+            TeacherId = parent?.TeacherId ?? CurrentUserId,
             Title = dto.Title.Trim(),
             Subject = dto.Subject.Trim(),
-            ClassGrade = dto.ClassGrade.Trim(),
-            ExamCategory = dto.CategoryName ?? "K12",
-            CategoryName = dto.CategoryName,
-            SubCategoryName = dto.SubCategoryName,
-            TaxonomyPath = dto.TaxonomyPath?.Trim(),
-            DurationMinutes = dto.DurationMinutes,
-            TotalMarks = dto.TotalMarks,
+            ClassGrade = string.IsNullOrWhiteSpace(dto.ClassGrade) ? (parent?.ClassGrade ?? "All") : dto.ClassGrade.Trim(),
+            ExamCategory = dto.CategoryName ?? parent?.ExamCategory ?? "K12",
+            CategoryName = dto.CategoryName ?? parent?.CategoryName,
+            SubCategoryName = dto.SubCategoryName ?? parent?.SubCategoryName,
+            TaxonomyPath = string.IsNullOrWhiteSpace(dto.TaxonomyPath) ? parent?.TaxonomyPath : dto.TaxonomyPath.Trim(),
+            DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : 30,
+            TotalMarks = dto.TotalMarks > 0 ? dto.TotalMarks : 50m,
+            ValidityDays = dto.ValidityDays > 0 ? dto.ValidityDays : 180,
+            LanguageLabel = string.IsNullOrWhiteSpace(dto.LanguageLabel) ? (parent?.LanguageLabel ?? "Bilingual (EN/HI)") : dto.LanguageLabel.Trim(),
             ThumbnailUrl = dto.ThumbnailUrl,
             TestPdfUrl = dto.TestPdfUrl,
+            TestSeriesId = dto.TestSeriesId,
+            FolderId = dto.FolderId,
+            IsFreePreview = dto.IsFreePreview,
             Price = dto.IsFree ? 0m : dto.Price,
             IsFree = dto.IsFree,
             SyllabusSummary = dto.SyllabusSummary,
             IsPrivateHomeTuition = dto.IsPrivateHomeTuition,
             AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv,
-            PromotionStatus = dto.RequestPremium ? "pending" : "none",
-            PromotedFromTeacherId = dto.RequestPremium ? CurrentUserId : null,
+            IsPremium = parent?.IsPremium ?? false,
+            TargetAudience = parent?.TargetAudience ?? "student",
+            PromotionStatus = parent != null ? parent.PromotionStatus : (dto.RequestPremium ? "pending" : "none"),
+            PromotedFromTeacherId = dto.RequestPremium ? CurrentUserId : parent?.PromotedFromTeacherId,
             IsActive = true
         };
         _db.WeeklyMockTests.Add(test);
@@ -956,6 +1138,10 @@ public class TeacherController : ControllerBase
         if (!string.IsNullOrWhiteSpace(dto.TaxonomyPath)) test.TaxonomyPath = dto.TaxonomyPath.Trim();
         test.DurationMinutes = dto.DurationMinutes;
         test.TotalMarks = dto.TotalMarks;
+        if (dto.ValidityDays > 0) test.ValidityDays = dto.ValidityDays;
+        if (!string.IsNullOrWhiteSpace(dto.LanguageLabel)) test.LanguageLabel = dto.LanguageLabel.Trim();
+        test.IsFreePreview = dto.IsFreePreview;
+        if (dto.FolderId.HasValue) test.FolderId = dto.FolderId;
         if (dto.ThumbnailUrl != null) test.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
         if (dto.TestPdfUrl != null) test.TestPdfUrl = string.IsNullOrWhiteSpace(dto.TestPdfUrl) ? null : dto.TestPdfUrl.Trim();
         test.Price = dto.IsFree ? 0m : dto.Price;
