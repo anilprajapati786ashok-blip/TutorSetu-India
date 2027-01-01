@@ -195,6 +195,8 @@ public class CourseBatch
     [Column("class_grade")] public string ClassGrade { get; set; } = string.Empty;
     [Column("description")] public string? Description { get; set; }
     [Column("monthly_fee")] public decimal MonthlyFee { get; set; }
+    [Column("original_price")] public decimal? OriginalPrice { get; set; }
+    [Column("is_free")] public bool IsFree { get; set; }
     [Column("schedule_text")] public string ScheduleText { get; set; } = string.Empty;
     [Column("max_students")] public int MaxStudents { get; set; } = 30;
     [Column("is_active")] public bool IsActive { get; set; } = true;
@@ -401,12 +403,14 @@ public class WeeklyMockTest
     [Column("taxonomy_path")] public string? TaxonomyPath { get; set; }
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("test_pdf_url")] public string? TestPdfUrl { get; set; }
+    [Column("test_type")] public string? TestType { get; set; } = "FULL_LENGTH_MOCK";
     [Column("test_series_id")] public ulong? TestSeriesId { get; set; }
     [Column("folder_id")] public ulong? FolderId { get; set; }
     [Column("validity_days")] public int ValidityDays { get; set; } = 180;
     [Column("language_label")] public string LanguageLabel { get; set; } = "Bilingual (EN/HI)";
     [Column("is_free_preview")] public bool IsFreePreview { get; set; }
     [Column("price")] public decimal Price { get; set; }
+    [Column("original_price")] public decimal? OriginalPrice { get; set; }
     [Column("is_free")] public bool IsFree { get; set; } = true;
     [Column("syllabus_summary")] public string? SyllabusSummary { get; set; }
     [Column("is_premium")] public bool IsPremium { get; set; }
@@ -829,6 +833,26 @@ public class TestSeriesFolder
     [Column("deleted_at")] public DateTime? DeletedAt { get; set; }
     [Column("deleted_by_role")] public string? DeletedByRole { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("catalog_taxonomy_nodes")]
+public class CatalogTaxonomyNode
+{
+    [Key][Column("id")] public ulong Id { get; set; }
+    [Column("parent_id")] public ulong? ParentId { get; set; }
+    [Column("name")] public string Name { get; set; } = string.Empty;
+    [Column("slug_path")] public string SlugPath { get; set; } = string.Empty;
+    [Column("full_path")] public string FullPath { get; set; } = string.Empty;
+    [Column("scope")] public string Scope { get; set; } = "BOTH";
+    [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
+    [Column("accent_color")] public string? AccentColor { get; set; }
+    [Column("sort_order")] public int SortOrder { get; set; }
+    [Column("is_active")] public bool IsActive { get; set; } = true;
+    [Column("is_deleted")] public bool IsDeleted { get; set; }
+    [Column("deleted_at")] public DateTime? DeletedAt { get; set; }
+    [Column("deleted_by_role")] public string? DeletedByRole { get; set; }
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
 [Table("admin_message_templates")]

@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../data/exam_taxonomy.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import '../widgets/comments_sheet.dart';
@@ -31,10 +32,19 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
   Map<String, dynamic>? _aiStudyPlan;
   late String _selectedExamFilter;
 
+  // Dynamic 3-Level Mock Tests Folder Explorer state
+  List<DynamicTaxonomyNode> _testRootTabs = DynamicTaxonomyNode.fallbackTree();
+  int _testTabIndex = 0;
+  List<DynamicTaxonomyNode> _testDrillPath = [];
+  final TextEditingController _testSearchCtrl = TextEditingController();
+  bool _onlyFreeTests = false;
+  String _leafTestTypeFilter = 'All'; // All, FULL_LENGTH_MOCK, CHAPTER_WISE, PYQ, Free
+
   @override
   void initState() {
     super.initState();
     _selectedExamFilter = widget.initialFilter;
+    _onlyFreeTests = widget.initialFilter == 'Free Tests';
     _tabController = TabController(length: 5, vsync: this, initialIndex: widget.initialTab);
     _loadAllHubData();
   }
@@ -42,6 +52,7 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
   @override
   void dispose() {
     _tabController.dispose();
+    _testSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -49,6 +60,7 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
     setState(() => _loading = true);
     try {
       final tests = await ApiService.getMockTests();
+      final treeRaw = await ApiService.getCatalogTaxonomyTree(scope: 'TEST_SERIES');
       final materials = await ApiService.getStudyMaterials(examType: _selectedExamFilter);
       final hw = await ApiService.getHomework();
       final doubts = await ApiService.getDoubts();
@@ -56,8 +68,12 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
       final plan = await ApiService.getAiStudyPlan();
 
       if (mounted) {
+        final liveTree = DynamicTaxonomyNode.fromApiTree(treeRaw);
+        final nextRoots = liveTree.isNotEmpty ? liveTree : DynamicTaxonomyNode.fallbackTree();
         setState(() {
           _mockTests = tests;
+          _testRootTabs = nextRoots;
+          _testTabIndex = _testTabIndex.clamp(0, nextRoots.length - 1);
           _studyMaterials = materials;
           _homeworkList = hw;
           _doubts = doubts;
@@ -396,161 +412,525 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
     );
   }
 
-  Widget _buildMockTestsTab() {
-    const filters = ['Free Tests', 'All', 'K-12', 'JEE', 'NEET', 'UPSC', 'One-Day Exams'];
-    final filtered = _selectedExamFilter == 'All'
-        ? _mockTests
-        : _selectedExamFilter == 'Free Tests'
-            ? _mockTests.where((t) => ((t['price'] ?? 0) as num) <= 0 || t['isFree'] == true).toList()
-            : _mockTests.where((t) {
-                final hay = '${t['category'] ?? ''} ${t['examCategory'] ?? ''} ${t['classGrade'] ?? ''} ${t['title'] ?? ''}'.toLowerCase();
-                return hay.contains(_selectedExamFilter.toLowerCase()) ||
-                    (_selectedExamFilter == 'K-12' && hay.contains('class')) ||
-                    (_selectedExamFilter == 'One-Day Exams' && (hay.contains('ssc') || hay.contains('police') || hay.contains('one-day')));
-              }).toList();
+  ({String label, Color color}) _testTypeBadgeInfo(String? raw) {
+    final code = (raw ?? 'FULL_LENGTH_MOCK').toUpperCase();
+    switch (code) {
+      case 'CHAPTER_WISE':
+        return (label: 'CHAPTER-WISE TEST', color: const Color(0xFF7C3AED));
+      case 'PYQ':
+        return (label: 'PREVIOUS YEAR (PYQ)', color: TutorSetuTheme.saffronOrange);
+      case 'WEEKLY_TEST':
+        return (label: 'WEEKLY TEST', color: const Color(0xFF0D9488));
+      default:
+        return (label: 'FULL-LENGTH MOCK', color: const Color(0xFF1652E6));
+    }
+  }
 
-    return Column(
+  bool _matchesMockTestFilter(Map<String, dynamic> t, {bool applyLeafChip = false}) {
+    final price = ((t['price'] ?? 0) as num).toDouble();
+    final isFree = t['isFree'] == true || price <= 0;
+    if (_onlyFreeTests && !isFree) return false;
+    if (applyLeafChip) {
+      if (_leafTestTypeFilter == 'Free') return isFree;
+      if (_leafTestTypeFilter != 'All') {
+        final curType = (t['testType'] ?? 'FULL_LENGTH_MOCK').toString().toUpperCase();
+        if (curType != _leafTestTypeFilter) return false;
+      }
+    }
+    return true;
+  }
+
+  Widget _buildMockTestsTab() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final curRoot = _testRootTabs[_testTabIndex.clamp(0, _testRootTabs.length - 1)];
+    final curNode = _testDrillPath.isEmpty ? curRoot : _testDrillPath.last;
+    final isLeafReached = _testDrillPath.isNotEmpty && curNode.children.isEmpty;
+    final searchQuery = _testSearchCtrl.text.trim();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
       children: [
-        SizedBox(
-          height: 46,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            itemCount: filters.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (_, idx) {
-              final f = filters[idx];
-              final selected = _selectedExamFilter == f;
-              return ChoiceChip(
-                label: Text(f),
-                selected: selected,
-                selectedColor: TutorSetuTheme.navyBlue,
-                labelStyle: TextStyle(color: selected ? Colors.white : TutorSetuTheme.navyBlue, fontWeight: FontWeight.w700, fontSize: 12),
-                onSelected: (_) => setState(() => _selectedExamFilter = f),
-              );
-            },
+        // 3-Segment Tabs (Dynamic Root Tabs)
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF1A1D24) : const Color(0xFFE9EEF7),
+            borderRadius: BorderRadius.circular(14),
           ),
-        ),
-        Expanded(
-          child: filtered.isEmpty
-              ? const EmptyStateIllustration(
-                  icon: Icons.quiz_outlined,
-                  title: 'No Mock Tests Found',
-                  subtitle: 'Try selecting a different Class or Exam filter above.',
+          child: _testRootTabs.length <= 3
+              ? Row(
+                  children: List.generate(_testRootTabs.length, (i) => Expanded(child: _buildTestRootTab(i, isDark))),
                 )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(12),
-                  itemCount: filtered.length,
-                  itemBuilder: (ctx, i) {
-                    final t = Map<String, dynamic>.from(filtered[i] as Map);
-                    final tid = ((t['id'] ?? 1) as num).toInt();
-                    final price = ((t['price'] ?? 0) as num).toDouble();
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 52,
-                                  height: 52,
-                                  decoration: BoxDecoration(color: TutorSetuTheme.orangeLight, borderRadius: BorderRadius.circular(12)),
-                                  child: const Icon(Icons.assignment_turned_in_rounded, color: TutorSetuTheme.saffronOrange, size: 26),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text((t['title'] ?? 'Mock Test').toString(), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: TutorSetuTheme.navyBlue)),
-                                      const SizedBox(height: 3),
-                                      Text('${t['subject']} • ${t['classGrade']} • ${t['durationMinutes'] ?? 30} mins • ${price == 0 ? 'FREE' : '₹$price'}', style: const TextStyle(fontSize: 12, color: TutorSetuTheme.textMuted)),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                ElevatedButton.icon(
-                                  onPressed: () {
-                                    final hasFolders = ((t['folderCount'] ?? 0) as num) > 0 || ((t['testCount'] ?? 0) as num) > 0 || ((t['questionCount'] ?? 0) as num) == 0;
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (_) => hasFolders
-                                            ? TestSeriesDetailScreen(seriesId: tid, initialSeries: t)
-                                            : MockTestQuizScreen(
-                                                testId: tid,
-                                                title: t['title'] as String? ?? 'Mock Test',
-                                                durationMinutes: (t['durationMinutes'] as int?) ?? 30,
-                                              ),
-                                      ),
-                                    );
-                                  },
-                                  icon: const Icon(Icons.timer, size: 15),
-                                  label: Text(((t['folderCount'] ?? 0) as num) > 0 || ((t['testCount'] ?? 0) as num) > 0 ? 'Open Series' : 'Take Test'),
-                                  style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTheme.navyBlue, foregroundColor: Colors.white),
-                                ),
-                                if ((t['testPdfUrl'] ?? '').toString().isNotEmpty)
-                                  OutlinedButton.icon(
-                                    onPressed: () => launchUrl(
-                                      Uri.parse(t['testPdfUrl'].toString()),
-                                      mode: LaunchMode.externalApplication,
-                                    ),
-                                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
-                                    label: const Text('Download / View Test PDF'),
-                                  ),
-                                if (price > 0 && t['isFree'] != true)
-                                  OutlinedButton(
-                                    onPressed: () async {
-                                      final tidTeacher = t['teacherId'] != null ? ((t['teacherId'] as num).toInt()) : null;
-                                      await showUpiPaymentSheet(
-                                        context,
-                                        payeeType: tidTeacher != null ? 'Teacher' : 'Admin',
-                                        payeeTeacherId: tidTeacher,
-                                        itemType: 'MockTest',
-                                        itemId: tid,
-                                        itemTitle: (t['title'] ?? 'Mock Test').toString(),
-                                        amount: price,
-                                      );
-                                    },
-                                    child: Text('Buy ₹$price'),
-                                  ),
-                                OutlinedButton.icon(
-                                  onPressed: () async {
-                                    await ApiService.saveInAppDownload(
-                                      category: 'TestSeries',
-                                      title: (t['title'] ?? 'Mock Test').toString(),
-                                      fileUrl: 'https://tutorsetu.in/tests/$tid',
-                                      teacherName: 'TutorSetu Faculty',
-                                    );
-                                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to In-App Downloads!')));
-                                  },
-                                  icon: const Icon(Icons.download_for_offline_outlined, size: 15),
-                                  label: const Text('Save'),
-                                ),
-                                OutlinedButton.icon(
-                                  onPressed: () => showCommentsBottomSheet(context, itemType: 'TestSeries', itemId: tid, title: (t['title'] ?? 'Mock Test').toString()),
-                                  icon: const Icon(Icons.comment_outlined, size: 15),
-                                  label: const Text('Comment'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: List.generate(
+                      _testRootTabs.length,
+                      (i) => Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: _buildTestRootTab(i, isDark, fixedPadding: true),
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
         ),
+        const SizedBox(height: 10),
+
+        // Search bar + compact Free Tests toggle
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _testSearchCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Search exam, folder or test...',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: searchQuery.isNotEmpty
+                      ? IconButton(icon: const Icon(Icons.clear, size: 18), onPressed: () => setState(() => _testSearchCtrl.clear()))
+                      : null,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilterChip(
+              label: const Text('Free Tests'),
+              selected: _onlyFreeTests,
+              selectedColor: TutorSetuTheme.successGreen,
+              checkmarkColor: Colors.white,
+              labelStyle: TextStyle(
+                color: _onlyFreeTests ? Colors.white : (isDark ? Colors.white70 : TutorSetuTheme.navyBlue),
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+              ),
+              onSelected: (v) => setState(() => _onlyFreeTests = v),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+
+        // Clickable Orange Breadcrumb Trail
+        _buildTestBreadcrumbBar(curRoot),
+        const SizedBox(height: 10),
+
+        if (searchQuery.isNotEmpty)
+          ..._buildTestSearchResults(searchQuery)
+        else if (isLeafReached)
+          ..._buildLeafTestCards(curRoot, curNode)
+        else ...[
+          ..._buildTestFolderCards(curNode, _testDrillPath.length),
+          if (_onlyFreeTests && _testDrillPath.isEmpty) ...[
+            const SizedBox(height: 10),
+            const Text('Available Free Mock Tests', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+            const SizedBox(height: 8),
+            ..._mockTests
+                .map((raw) => Map<String, dynamic>.from(raw as Map))
+                .where((t) => _matchesMockTestFilter(t))
+                .map(_buildStudentMockTestCard),
+          ],
+        ],
       ],
+    );
+  }
+
+  Widget _buildTestRootTab(int i, bool isDark, {bool fixedPadding = false}) {
+    final active = _testTabIndex == i;
+    return GestureDetector(
+      onTap: () => setState(() {
+        _testTabIndex = i;
+        _testDrillPath = [];
+        _leafTestTypeFilter = 'All';
+      }),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: EdgeInsets.symmetric(vertical: 9, horizontal: fixedPadding ? 12 : 6),
+        decoration: BoxDecoration(
+          color: active ? TutorSetuTheme.saffronOrange : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          _testRootTabs[i].name,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: active ? Colors.white : (isDark ? Colors.white70 : TutorSetuTheme.navyBlue),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTestBreadcrumbBar(DynamicTaxonomyNode curRoot) {
+    final crumbs = <({String label, VoidCallback onTap})>[
+      (
+        label: curRoot.name,
+        onTap: () => setState(() {
+          _testDrillPath = [];
+          _leafTestTypeFilter = 'All';
+        }),
+      ),
+      for (int i = 0; i < _testDrillPath.length; i++)
+        (
+          label: _testDrillPath[i].name,
+          onTap: () => setState(() {
+            _testDrillPath = _testDrillPath.sublist(0, i + 1);
+            _leafTestTypeFilter = 'All';
+          }),
+        ),
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (int i = 0; i < crumbs.length; i++) ...[
+            if (i > 0)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 4),
+                child: Icon(Icons.chevron_right_rounded, size: 18, color: TutorSetuTheme.saffronOrange),
+              ),
+            InkWell(
+              onTap: crumbs[i].onTap,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: i == crumbs.length - 1
+                      ? TutorSetuTheme.saffronOrange
+                      : TutorSetuTheme.saffronOrange.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  crumbs[i].label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: i == crumbs.length - 1 ? Colors.white : TutorSetuTheme.saffronOrange,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildTestFolderCards(DynamicTaxonomyNode curNode, int depth) {
+    if (curNode.children.isEmpty) {
+      return _buildLeafTestCards(_testRootTabs[_testTabIndex.clamp(0, _testRootTabs.length - 1)], curNode);
+    }
+    return curNode.children.map((node) {
+      final isLeaf = node.children.isEmpty;
+      final accent = depth == 0
+          ? TutorSetuTheme.saffronOrange
+          : isLeaf
+              ? TutorSetuTheme.successGreen
+              : const Color(0xFF1652E6);
+      final icon = depth == 0
+          ? Icons.folder_copy_rounded
+          : isLeaf
+              ? Icons.workspace_premium_rounded
+              : Icons.folder_rounded;
+      final thumbUrl = ApiService.resolveMediaUrl(node.thumbnailUrl);
+      final subtitle = isLeaf
+          ? 'View Mock Tests & PYQs${node.itemCount > 0 ? ' • ${node.itemCount} tests' : ''}'
+          : '${node.children.length} Exam Folders${node.itemCount > 0 ? ' • ${node.itemCount} tests' : ''}';
+
+      return Card(
+        margin: const EdgeInsets.only(bottom: 10),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          leading: thumbUrl.isNotEmpty
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(
+                    thumbUrl,
+                    width: 44,
+                    height: 44,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(color: accent.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(12)),
+                      child: Icon(icon, color: accent),
+                    ),
+                  ),
+                )
+              : Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: accent.withValues(alpha: 0.13), borderRadius: BorderRadius.circular(12)),
+                  child: Icon(icon, color: accent),
+                ),
+          title: Text(node.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
+          subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => setState(() {
+            _testDrillPath = [..._testDrillPath, node];
+            _leafTestTypeFilter = 'All';
+          }),
+        ),
+      );
+    }).toList();
+  }
+
+  List<Widget> _buildTestSearchResults(String q) {
+    final hits = searchDynamicTaxonomy(_testRootTabs, q);
+    final ql = q.toLowerCase();
+    final matchingTests = _mockTests
+        .map((raw) => Map<String, dynamic>.from(raw as Map))
+        .where((t) {
+          if (!_matchesMockTestFilter(t)) return false;
+          final hay = '${t['title'] ?? ''} ${t['subject'] ?? ''} ${t['classGrade'] ?? ''} ${t['categoryName'] ?? ''} ${t['subCategoryName'] ?? ''} ${t['taxonomyPath'] ?? ''}'.toLowerCase();
+          return hay.contains(ql);
+        })
+        .toList();
+
+    return [
+      if (hits.isNotEmpty) ...[
+        Text('Matching Folders (${hits.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+        const SizedBox(height: 8),
+        ...hits.take(12).map((h) => Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFFFFEDE0),
+                  child: Icon(Icons.folder_open_rounded, color: TutorSetuTheme.saffronOrange, size: 20),
+                ),
+                title: Text(h.label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+                subtitle: Text(h.breadcrumb, style: const TextStyle(fontSize: 11.5)),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => setState(() {
+                  _testSearchCtrl.clear();
+                  _testTabIndex = h.rootIndex;
+                  _testDrillPath = List<DynamicTaxonomyNode>.from(h.drillPath);
+                  _leafTestTypeFilter = 'All';
+                }),
+              ),
+            )),
+        const SizedBox(height: 10),
+      ],
+      Text('Matching Mock Tests (${matchingTests.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+      const SizedBox(height: 8),
+      if (matchingTests.isEmpty)
+        const EmptyStateIllustration(
+          icon: Icons.quiz_outlined,
+          title: 'No Matching Mock Tests',
+          subtitle: 'Try searching another exam, folder, or topic.',
+        )
+      else
+        ...matchingTests.map(_buildStudentMockTestCard),
+    ];
+  }
+
+  List<Widget> _buildLeafTestCards(DynamicTaxonomyNode curRoot, DynamicTaxonomyNode curNode) {
+    const typeChips = [
+      (key: 'All', label: 'All'),
+      (key: 'FULL_LENGTH_MOCK', label: 'Full Mock'),
+      (key: 'CHAPTER_WISE', label: 'Chapter-wise'),
+      (key: 'PYQ', label: 'PYQ'),
+      (key: 'Free', label: 'Free'),
+    ];
+
+    final tests = _mockTests
+        .map((raw) => Map<String, dynamic>.from(raw as Map))
+        .where((t) => itemMatchesDynamicPath(t, curRoot, _testDrillPath) && _matchesMockTestFilter(t, applyLeafChip: true))
+        .toList();
+
+    return [
+      SizedBox(
+        height: 42,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: typeChips.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 8),
+          itemBuilder: (_, idx) {
+            final c = typeChips[idx];
+            final selected = _leafTestTypeFilter == c.key;
+            return ChoiceChip(
+              label: Text(c.label),
+              selected: selected,
+              selectedColor: TutorSetuTheme.navyBlue,
+              labelStyle: TextStyle(
+                color: selected ? Colors.white : (Theme.of(context).brightness == Brightness.dark ? Colors.white70 : TutorSetuTheme.navyBlue),
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+              onSelected: (_) => setState(() => _leafTestTypeFilter = c.key),
+            );
+          },
+        ),
+      ),
+      const SizedBox(height: 10),
+      if (tests.isEmpty)
+        EmptyStateIllustration(
+          icon: Icons.quiz_outlined,
+          title: 'No Mock Tests Found',
+          subtitle: 'No tests under ${curNode.name} match the current filter.',
+        )
+      else
+        ...tests.map(_buildStudentMockTestCard),
+    ];
+  }
+
+  Widget _buildStudentMockTestCard(Map<String, dynamic> t) {
+    final tid = ((t['id'] ?? 1) as num).toInt();
+    final price = ((t['price'] ?? 0) as num).toDouble();
+    final isFree = t['isFree'] == true || price <= 0;
+    final badge = _testTypeBadgeInfo(t['testType']?.toString());
+    final thumbUrl = ApiService.resolveMediaUrl(t['thumbnailUrl']?.toString());
+    final qCount = ((t['questionCount'] ?? 0) as num).toInt();
+    final hasFolders = ((t['folderCount'] ?? 0) as num) > 0 || ((t['testCount'] ?? 0) as num) > 0;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (thumbUrl.isNotEmpty)
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Image.network(thumbUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+            ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: badge.color.withValues(alpha: 0.13),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(badge.label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w900, color: badge.color)),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: (isFree ? TutorSetuTheme.successGreen : TutorSetuTheme.saffronOrange).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        isFree ? 'FREE' : '₹${price.toStringAsFixed(0)}',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w900,
+                          color: isFree ? TutorSetuTheme.successGreen : TutorSetuTheme.saffronOrange,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(color: TutorSetuTheme.orangeLight, borderRadius: BorderRadius.circular(12)),
+                      child: const Icon(Icons.assignment_turned_in_rounded, color: TutorSetuTheme.saffronOrange, size: 24),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text((t['title'] ?? 'Mock Test').toString(), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${t['subject']} • ${t['subCategoryName'] ?? t['classGrade']} • ${t['durationMinutes'] ?? 30} mins${qCount > 0 ? ' • $qCount MCQs' : ''}',
+                            style: const TextStyle(fontSize: 12, color: TutorSetuTheme.textMuted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => hasFolders
+                                ? TestSeriesDetailScreen(seriesId: tid, initialSeries: t)
+                                : MockTestQuizScreen(
+                                    testId: tid,
+                                    title: t['title'] as String? ?? 'Mock Test',
+                                    durationMinutes: (t['durationMinutes'] as int?) ?? 30,
+                                  ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.timer, size: 15),
+                      label: Text(hasFolders ? 'Open Series' : 'Take Test'),
+                      style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTheme.navyBlue, foregroundColor: Colors.white),
+                    ),
+                    if ((t['testPdfUrl'] ?? '').toString().isNotEmpty)
+                      OutlinedButton.icon(
+                        onPressed: () => launchUrl(
+                          Uri.parse(ApiService.resolveMediaUrl(t['testPdfUrl'].toString())),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 15),
+                        label: const Text('Download / View Test PDF'),
+                      ),
+                    if (!isFree)
+                      OutlinedButton(
+                        onPressed: () async {
+                          final tidTeacher = t['teacherId'] != null ? ((t['teacherId'] as num).toInt()) : null;
+                          await showUpiPaymentSheet(
+                            context,
+                            payeeType: tidTeacher != null ? 'Teacher' : 'Admin',
+                            payeeTeacherId: tidTeacher,
+                            itemType: 'MockTest',
+                            itemId: tid,
+                            itemTitle: (t['title'] ?? 'Mock Test').toString(),
+                            amount: price,
+                          );
+                        },
+                        child: Text('Buy ₹$price'),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await ApiService.saveInAppDownload(
+                          category: 'TestSeries',
+                          title: (t['title'] ?? 'Mock Test').toString(),
+                          fileUrl: 'https://tutorsetu.in/tests/$tid',
+                          teacherName: (t['teacherName'] ?? 'TutorSetu Faculty').toString(),
+                        );
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Saved to In-App Downloads!')));
+                      },
+                      icon: const Icon(Icons.download_for_offline_outlined, size: 15),
+                      label: const Text('Save'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => showCommentsBottomSheet(context, itemType: 'TestSeries', itemId: tid, title: (t['title'] ?? 'Mock Test').toString()),
+                      icon: const Icon(Icons.comment_outlined, size: 15),
+                      label: const Text('Comment'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 

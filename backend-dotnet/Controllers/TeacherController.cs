@@ -911,6 +911,7 @@ public class TeacherController : ControllerBase
             t.CategoryName,
             t.SubCategoryName,
             t.TaxonomyPath,
+            testType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType,
             t.ThumbnailUrl,
             t.TestPdfUrl,
             t.Price,
@@ -938,6 +939,7 @@ public class TeacherController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
+                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
                     c.IsFree,
                     c.IsFreePreview,
                     questionCount = qCounts.GetValueOrDefault(c.Id, 0)
@@ -990,6 +992,7 @@ public class TeacherController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
+                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
                     c.IsFree,
                     c.IsFreePreview,
                     c.Price,
@@ -1006,6 +1009,7 @@ public class TeacherController : ControllerBase
                 c.TotalMarks,
                 c.ThumbnailUrl,
                 c.TestPdfUrl,
+                testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
                 c.IsFree,
                 c.IsFreePreview,
                 c.Price,
@@ -1103,6 +1107,7 @@ public class TeacherController : ControllerBase
             LanguageLabel = string.IsNullOrWhiteSpace(dto.LanguageLabel) ? (parent?.LanguageLabel ?? "Bilingual (EN/HI)") : dto.LanguageLabel.Trim(),
             ThumbnailUrl = dto.ThumbnailUrl,
             TestPdfUrl = dto.TestPdfUrl,
+            TestType = string.IsNullOrWhiteSpace(dto.TestType) ? "FULL_LENGTH_MOCK" : dto.TestType.Trim().ToUpperInvariant(),
             TestSeriesId = dto.TestSeriesId,
             FolderId = dto.FolderId,
             IsFreePreview = dto.IsFreePreview,
@@ -1144,6 +1149,7 @@ public class TeacherController : ControllerBase
         if (dto.FolderId.HasValue) test.FolderId = dto.FolderId;
         if (dto.ThumbnailUrl != null) test.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
         if (dto.TestPdfUrl != null) test.TestPdfUrl = string.IsNullOrWhiteSpace(dto.TestPdfUrl) ? null : dto.TestPdfUrl.Trim();
+        if (!string.IsNullOrWhiteSpace(dto.TestType)) test.TestType = dto.TestType.Trim().ToUpperInvariant();
         test.Price = dto.IsFree ? 0m : dto.Price;
         test.IsFree = dto.IsFree;
         test.SyllabusSummary = dto.SyllabusSummary;

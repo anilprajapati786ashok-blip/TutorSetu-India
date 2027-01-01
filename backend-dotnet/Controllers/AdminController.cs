@@ -1184,7 +1184,11 @@ public class AdminController : ControllerBase
             b.Title,
             b.Subject,
             b.ClassGrade,
+            b.Description,
             b.MonthlyFee,
+            b.OriginalPrice,
+            isFree = b.IsFree || b.MonthlyFee <= 0,
+            b.IsActive,
             b.ScheduleText,
             b.ThumbnailUrl,
             b.CategoryName,
@@ -1203,7 +1207,7 @@ public class AdminController : ControllerBase
                 f.SortOrder,
                 f.ThumbnailUrl,
                 f.ParentFolderId,
-                items = items.Where(i => i.FolderId == f.Id)
+                items = items.Where(i => i.FolderId == f.Id).OrderBy(i => i.Id)
             })
         });
 
@@ -1218,12 +1222,15 @@ public class AdminController : ControllerBase
             t.CategoryName,
             t.SubCategoryName,
             t.TaxonomyPath,
+            testType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType,
             t.DurationMinutes,
             t.TotalMarks,
             t.ValidityDays,
             t.LanguageLabel,
             t.Price,
-            t.IsFree,
+            t.OriginalPrice,
+            isFree = t.IsFree || t.Price <= 0,
+            t.IsActive,
             t.TestPdfUrl,
             t.ThumbnailUrl,
             questionCount = _db.TestQuestions.Count(q => q.TestId == t.Id),
@@ -1250,12 +1257,23 @@ public class AdminController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
+                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
                     c.IsFree,
                     c.IsFreePreview,
+                    c.IsActive,
                     questionCount = _db.TestQuestions.Count(q => q.TestId == c.Id)
                 })
             })
         });
+
+        var deletedBatches = await _db.CourseBatches.IgnoreQueryFilters().AsNoTracking()
+            .Where(b => b.IsDeleted).OrderByDescending(b => b.DeletedAt).Take(50)
+            .Select(b => new { b.Id, b.Title, b.Subject, b.MonthlyFee, b.IsFree, b.IsPremium, b.DeletedAt, b.DeletedByRole })
+            .ToListAsync();
+        var deletedTests = await _db.WeeklyMockTests.IgnoreQueryFilters().AsNoTracking()
+            .Where(t => t.IsDeleted && t.TestSeriesId == null).OrderByDescending(t => t.DeletedAt).Take(50)
+            .Select(t => new { t.Id, t.Title, t.Subject, t.Price, t.IsFree, t.IsPremium, t.DeletedAt, t.DeletedByRole })
+            .ToListAsync();
 
         return Ok(new
         {
@@ -1264,7 +1282,9 @@ public class AdminController : ControllerBase
             pendingBatches = enrichedBatches.Where(b => b.PromotionStatus == "pending"),
             premiumTests = enrichedTests.Where(t => t.IsPremium),
             teacherTests = enrichedTests.Where(t => !t.IsPremium),
-            pendingTests = enrichedTests.Where(t => t.PromotionStatus == "pending")
+            pendingTests = enrichedTests.Where(t => t.PromotionStatus == "pending"),
+            deletedBatches,
+            deletedTests
         });
     }
 
@@ -1279,20 +1299,26 @@ public class AdminController : ControllerBase
         string TargetAudience = "student",
         decimal? CommissionPercent = null,
         string? SubCategoryName = null,
-        string? TaxonomyPath = null
+        string? TaxonomyPath = null,
+        bool? IsFree = null,
+        decimal? OriginalPrice = null,
+        bool IsActive = true
     );
 
     [Authorize(Roles = "Admin")]
     [HttpPost("premium-catalog/batches")]
     public async Task<IActionResult> CreatePremiumBatch([FromBody] AdminCreatePremiumBatchDto dto)
     {
+        var isFree = dto.IsFree == true || dto.MonthlyFee <= 0;
         var batch = new CourseBatch
         {
             TeacherId = CurrentAdminId,
             Title = dto.Title.Trim(),
             Subject = dto.Subject.Trim(),
             ClassGrade = dto.ClassGrade.Trim(),
-            MonthlyFee = Math.Max(0m, dto.MonthlyFee),
+            MonthlyFee = isFree ? 0m : Math.Max(0m, dto.MonthlyFee),
+            OriginalPrice = dto.OriginalPrice,
+            IsFree = isFree,
             ScheduleText = string.IsNullOrWhiteSpace(dto.ScheduleText) ? "Recorded + Live" : dto.ScheduleText.Trim(),
             ThumbnailUrl = dto.ThumbnailUrl,
             CategoryName = dto.CategoryName ?? "School Classes",
@@ -1302,7 +1328,7 @@ public class AdminController : ControllerBase
             TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? "student" : dto.TargetAudience.ToLowerInvariant(),
             CommissionPercent = dto.CommissionPercent,
             PromotionStatus = "approved",
-            IsActive = true
+            IsActive = dto.IsActive
         };
         _db.CourseBatches.Add(batch);
         await _db.SaveChangesAsync();
@@ -1316,10 +1342,13 @@ public class AdminController : ControllerBase
     {
         var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == batchId);
         if (batch == null) return NotFound();
+        var isFree = dto.IsFree == true || dto.MonthlyFee <= 0;
         batch.Title = dto.Title.Trim();
         batch.Subject = dto.Subject.Trim();
         batch.ClassGrade = dto.ClassGrade.Trim();
-        batch.MonthlyFee = Math.Max(0m, dto.MonthlyFee);
+        batch.MonthlyFee = isFree ? 0m : Math.Max(0m, dto.MonthlyFee);
+        batch.OriginalPrice = dto.OriginalPrice;
+        batch.IsFree = isFree;
         batch.ScheduleText = string.IsNullOrWhiteSpace(dto.ScheduleText) ? batch.ScheduleText : dto.ScheduleText.Trim();
         if (dto.ThumbnailUrl != null) batch.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
         batch.CategoryName = dto.CategoryName;
@@ -1327,8 +1356,49 @@ public class AdminController : ControllerBase
         if (!string.IsNullOrWhiteSpace(dto.TaxonomyPath)) batch.TaxonomyPath = dto.TaxonomyPath.Trim();
         batch.TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? batch.TargetAudience : dto.TargetAudience.ToLowerInvariant();
         batch.CommissionPercent = dto.CommissionPercent;
+        batch.IsActive = dto.IsActive;
         await _db.SaveChangesAsync();
         return Ok(new { message = "Premium Batch updated!", batch });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/batches/{batchId}/toggle-active")]
+    public async Task<IActionResult> ToggleBatchActive(ulong batchId)
+    {
+        var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == batchId);
+        if (batch == null) return NotFound();
+        batch.IsActive = !batch.IsActive;
+        await _db.SaveChangesAsync();
+        return Ok(new { batchId, isActive = batch.IsActive, message = batch.IsActive ? "Batch published!" : "Batch hidden." });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("premium-catalog/batches/{batchId}")]
+    [HttpPost("premium-catalog/batches/{batchId}/delete")]
+    public async Task<IActionResult> DeleteAdminBatch(ulong batchId)
+    {
+        var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == batchId);
+        if (batch == null) return NotFound();
+        batch.IsActive = false;
+        batch.IsDeleted = true;
+        batch.DeletedAt = DateTime.UtcNow;
+        batch.DeletedByRole = "Admin";
+        await _db.SaveChangesAsync();
+        return Ok(new { deleted = true, message = "Batch moved to deleted archive." });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/batches/{batchId}/restore")]
+    public async Task<IActionResult> RestoreAdminBatch(ulong batchId)
+    {
+        var batch = await _db.CourseBatches.IgnoreQueryFilters().FirstOrDefaultAsync(b => b.Id == batchId);
+        if (batch == null) return NotFound();
+        batch.IsDeleted = false;
+        batch.DeletedAt = null;
+        batch.DeletedByRole = null;
+        batch.IsActive = true;
+        await _db.SaveChangesAsync();
+        return Ok(new { restored = true, message = "Batch restored!" });
     }
 
     public record AdminFolderDto(string FolderName, string? Description, int SortOrder = 0, ulong? ParentFolderId = null, string? ThumbnailUrl = null);
@@ -1349,6 +1419,79 @@ public class AdminController : ControllerBase
         _db.BatchSubjectFolders.Add(folder);
         await _db.SaveChangesAsync();
         return Ok(new { message = "Folder created!", folder });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("premium-catalog/batches/folders/{folderId}")]
+    [HttpPost("premium-catalog/batches/folders/{folderId}/update")]
+    public async Task<IActionResult> UpdateAdminBatchFolder(ulong folderId, [FromBody] AdminFolderDto dto)
+    {
+        var folder = await _db.BatchSubjectFolders.FirstOrDefaultAsync(f => f.Id == folderId);
+        if (folder == null) return NotFound();
+        folder.FolderName = dto.FolderName.Trim();
+        folder.Description = dto.Description?.Trim();
+        folder.SortOrder = dto.SortOrder;
+        folder.ParentFolderId = dto.ParentFolderId;
+        if (dto.ThumbnailUrl != null) folder.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Batch folder updated!", folder });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/batches/folders/reorder")]
+    public async Task<IActionResult> ReorderAdminBatchFolders([FromBody] TaxonomyReorderRequest dto)
+    {
+        var ids = dto.Items.Select(x => x.Id).ToList();
+        var folders = await _db.BatchSubjectFolders.Where(f => ids.Contains(f.Id)).ToListAsync();
+        foreach (var item in dto.Items)
+        {
+            var f = folders.FirstOrDefault(x => x.Id == item.Id);
+            if (f != null) f.SortOrder = item.SortOrder;
+        }
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Folders reordered!" });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("premium-catalog/batches/folders/{folderId}")]
+    [HttpPost("premium-catalog/batches/folders/{folderId}/delete")]
+    public async Task<IActionResult> DeleteAdminBatchFolder(ulong folderId)
+    {
+        var folder = await _db.BatchSubjectFolders.FirstOrDefaultAsync(f => f.Id == folderId);
+        if (folder == null) return NotFound();
+        var now = DateTime.UtcNow;
+        folder.IsDeleted = true;
+        folder.DeletedAt = now;
+        folder.DeletedByRole = "Admin";
+        var childItems = await _db.BatchPlaylistItems.Where(i => i.FolderId == folderId).ToListAsync();
+        foreach (var ci in childItems)
+        {
+            ci.IsDeleted = true;
+            ci.DeletedAt = now;
+            ci.DeletedByRole = "Admin";
+        }
+        await _db.SaveChangesAsync();
+        return Ok(new { deleted = true, message = "Batch folder deleted!" });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/batches/folders/{folderId}/restore")]
+    public async Task<IActionResult> RestoreAdminBatchFolder(ulong folderId)
+    {
+        var folder = await _db.BatchSubjectFolders.IgnoreQueryFilters().FirstOrDefaultAsync(f => f.Id == folderId);
+        if (folder == null) return NotFound();
+        folder.IsDeleted = false;
+        folder.DeletedAt = null;
+        folder.DeletedByRole = null;
+        var childItems = await _db.BatchPlaylistItems.IgnoreQueryFilters().Where(i => i.FolderId == folderId && i.IsDeleted).ToListAsync();
+        foreach (var ci in childItems)
+        {
+            ci.IsDeleted = false;
+            ci.DeletedAt = null;
+            ci.DeletedByRole = null;
+        }
+        await _db.SaveChangesAsync();
+        return Ok(new { restored = true, message = "Batch folder restored!" });
     }
 
     public record AdminPlaylistItemDto(string Title, string ItemType, string? YoutubeUrl, string? FileUrl, ulong? MockTestId, int DurationMinutes = 45, bool IsFreePreview = false, string? ThumbnailUrl = null);
@@ -1374,6 +1517,52 @@ public class AdminController : ControllerBase
         return Ok(new { message = "Content item added!", item });
     }
 
+    [Authorize(Roles = "Admin")]
+    [HttpPut("premium-catalog/items/{itemId}")]
+    [HttpPost("premium-catalog/items/{itemId}/update")]
+    public async Task<IActionResult> UpdateAdminPlaylistItem(ulong itemId, [FromBody] AdminPlaylistItemDto dto)
+    {
+        var item = await _db.BatchPlaylistItems.FirstOrDefaultAsync(i => i.Id == itemId);
+        if (item == null) return NotFound();
+        item.Title = dto.Title.Trim();
+        item.ItemType = string.IsNullOrWhiteSpace(dto.ItemType) ? item.ItemType : dto.ItemType;
+        item.YoutubeUrl = dto.YoutubeUrl?.Trim();
+        item.FileUrl = dto.FileUrl?.Trim();
+        item.MockTestId = dto.MockTestId;
+        if (dto.DurationMinutes > 0) item.DurationMinutes = dto.DurationMinutes;
+        item.IsFreePreview = dto.IsFreePreview;
+        if (dto.ThumbnailUrl != null) item.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Lecture/item updated!", item });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("premium-catalog/items/{itemId}")]
+    [HttpPost("premium-catalog/items/{itemId}/delete")]
+    public async Task<IActionResult> DeleteAdminPlaylistItem(ulong itemId)
+    {
+        var item = await _db.BatchPlaylistItems.FirstOrDefaultAsync(i => i.Id == itemId);
+        if (item == null) return NotFound();
+        item.IsDeleted = true;
+        item.DeletedAt = DateTime.UtcNow;
+        item.DeletedByRole = "Admin";
+        await _db.SaveChangesAsync();
+        return Ok(new { deleted = true, message = "Lecture/item deleted!" });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/items/{itemId}/restore")]
+    public async Task<IActionResult> RestoreAdminPlaylistItem(ulong itemId)
+    {
+        var item = await _db.BatchPlaylistItems.IgnoreQueryFilters().FirstOrDefaultAsync(i => i.Id == itemId);
+        if (item == null) return NotFound();
+        item.IsDeleted = false;
+        item.DeletedAt = null;
+        item.DeletedByRole = null;
+        await _db.SaveChangesAsync();
+        return Ok(new { restored = true, message = "Lecture/item restored!" });
+    }
+
     public record AdminCreatePremiumTestDto(
         string Title,
         string Subject,
@@ -1393,7 +1582,10 @@ public class AdminController : ControllerBase
         string? LanguageLabel = null,
         ulong? TestSeriesId = null,
         ulong? FolderId = null,
-        bool IsFreePreview = false
+        bool IsFreePreview = false,
+        decimal? OriginalPrice = null,
+        bool IsActive = true,
+        string? TestType = null
     );
 
     [Authorize(Roles = "Admin")]
@@ -1404,6 +1596,7 @@ public class AdminController : ControllerBase
         if (dto.TestSeriesId.HasValue)
             parent = await _db.WeeklyMockTests.AsNoTracking().FirstOrDefaultAsync(x => x.Id == dto.TestSeriesId.Value);
 
+        var isFree = dto.IsFree || dto.Price <= 0;
         var test = new WeeklyMockTest
         {
             TeacherId = parent?.TeacherId ?? CurrentAdminId,
@@ -1421,15 +1614,17 @@ public class AdminController : ControllerBase
             TestSeriesId = dto.TestSeriesId,
             FolderId = dto.FolderId,
             IsFreePreview = dto.IsFreePreview,
-            Price = dto.IsFree ? 0m : Math.Max(0m, dto.Price),
-            IsFree = dto.IsFree,
+            Price = isFree ? 0m : Math.Max(0m, dto.Price),
+            OriginalPrice = dto.OriginalPrice,
+            IsFree = isFree,
             TestPdfUrl = dto.TestPdfUrl,
             ThumbnailUrl = dto.ThumbnailUrl,
+            TestType = string.IsNullOrWhiteSpace(dto.TestType) ? "FULL_LENGTH_MOCK" : dto.TestType.Trim().ToUpperInvariant(),
             IsPremium = true,
             TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? (parent?.TargetAudience ?? "student") : dto.TargetAudience.ToLowerInvariant(),
             CommissionPercent = dto.CommissionPercent,
             PromotionStatus = "approved",
-            IsActive = true
+            IsActive = dto.IsActive
         };
         _db.WeeklyMockTests.Add(test);
         await _db.SaveChangesAsync();
@@ -1443,6 +1638,7 @@ public class AdminController : ControllerBase
     {
         var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == testId);
         if (test == null) return NotFound();
+        var isFree = dto.IsFree || dto.Price <= 0;
         test.Title = dto.Title.Trim();
         test.Subject = dto.Subject.Trim();
         test.ClassGrade = dto.ClassGrade.Trim();
@@ -1455,10 +1651,13 @@ public class AdminController : ControllerBase
         if (dto.ValidityDays > 0) test.ValidityDays = dto.ValidityDays;
         if (!string.IsNullOrWhiteSpace(dto.LanguageLabel)) test.LanguageLabel = dto.LanguageLabel.Trim();
         test.IsFreePreview = dto.IsFreePreview;
-        test.Price = dto.IsFree ? 0m : Math.Max(0m, dto.Price);
-        test.IsFree = dto.IsFree;
+        test.Price = isFree ? 0m : Math.Max(0m, dto.Price);
+        test.OriginalPrice = dto.OriginalPrice;
+        test.IsFree = isFree;
+        test.IsActive = dto.IsActive;
         if (dto.ThumbnailUrl != null) test.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
         if (dto.TestPdfUrl != null) test.TestPdfUrl = string.IsNullOrWhiteSpace(dto.TestPdfUrl) ? null : dto.TestPdfUrl.Trim();
+        if (!string.IsNullOrWhiteSpace(dto.TestType)) test.TestType = dto.TestType.Trim().ToUpperInvariant();
         test.TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? test.TargetAudience : dto.TargetAudience.ToLowerInvariant();
         test.CommissionPercent = dto.CommissionPercent;
         await _db.SaveChangesAsync();
@@ -1518,6 +1717,291 @@ public class AdminController : ControllerBase
         }
         await _db.SaveChangesAsync();
         return Ok(new { deleted = true, message = "Folder deleted!" });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/mock-tests/{testId}/toggle-active")]
+    public async Task<IActionResult> ToggleAdminMockTestActive(ulong testId)
+    {
+        var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == testId);
+        if (test == null) return NotFound();
+        test.IsActive = !test.IsActive;
+        await _db.SaveChangesAsync();
+        return Ok(new { testId, isActive = test.IsActive, message = test.IsActive ? "Test Series published!" : "Test Series hidden." });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("premium-catalog/mock-tests/{testId}")]
+    [HttpPost("premium-catalog/mock-tests/{testId}/delete")]
+    public async Task<IActionResult> DeleteAdminMockTest(ulong testId)
+    {
+        var test = await _db.WeeklyMockTests.FirstOrDefaultAsync(t => t.Id == testId);
+        if (test == null) return NotFound();
+        var now = DateTime.UtcNow;
+        test.IsActive = false;
+        test.IsDeleted = true;
+        test.DeletedAt = now;
+        test.DeletedByRole = "Admin";
+        await _db.SaveChangesAsync();
+        return Ok(new { deleted = true, message = "Test / Test Series moved to deleted archive." });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/mock-tests/{testId}/restore")]
+    public async Task<IActionResult> RestoreAdminMockTest(ulong testId)
+    {
+        var test = await _db.WeeklyMockTests.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == testId);
+        if (test == null) return NotFound();
+        test.IsDeleted = false;
+        test.DeletedAt = null;
+        test.DeletedByRole = null;
+        test.IsActive = true;
+        await _db.SaveChangesAsync();
+        return Ok(new { restored = true, message = "Test / Test Series restored!" });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("premium-catalog/test-series/folders/reorder")]
+    public async Task<IActionResult> ReorderAdminTestSeriesFolders([FromBody] TaxonomyReorderRequest dto)
+    {
+        var ids = dto.Items.Select(x => x.Id).ToList();
+        var folders = await _db.TestSeriesFolders.Where(f => ids.Contains(f.Id)).ToListAsync();
+        foreach (var item in dto.Items)
+        {
+            var f = folders.FirstOrDefault(x => x.Id == item.Id);
+            if (f != null) f.SortOrder = item.SortOrder;
+        }
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Folders reordered!" });
+    }
+
+    // =========================================================================
+    // Dynamic Catalog Taxonomy Tree CRUD (Unlimited Nesting, Batches & Tests)
+    // =========================================================================
+    [Authorize(Roles = "Admin")]
+    [HttpGet("catalog/taxonomy-nodes")]
+    public async Task<IActionResult> GetAdminTaxonomyNodes([FromQuery] bool includeDeleted = false)
+    {
+        var active = await _db.CatalogTaxonomyNodes.AsNoTracking()
+            .OrderBy(n => n.SortOrder)
+            .ThenBy(n => n.Id)
+            .ToListAsync();
+
+        var deleted = includeDeleted
+            ? await _db.CatalogTaxonomyNodes.IgnoreQueryFilters().AsNoTracking()
+                .Where(n => n.IsDeleted)
+                .OrderByDescending(n => n.DeletedAt)
+                .ToListAsync()
+            : new List<CatalogTaxonomyNode>();
+
+        var dtoMap = active.ToDictionary(
+            n => n.Id,
+            n => new CatalogController.TaxonomyTreeNodeDto
+            {
+                Id = n.Id,
+                ParentId = n.ParentId,
+                Name = n.Name,
+                SlugPath = n.SlugPath,
+                FullPath = n.FullPath,
+                Scope = n.Scope,
+                ThumbnailUrl = n.ThumbnailUrl,
+                AccentColor = n.AccentColor,
+                SortOrder = n.SortOrder,
+                IsActive = n.IsActive
+            });
+
+        var roots = new List<CatalogController.TaxonomyTreeNodeDto>();
+        foreach (var n in active)
+        {
+            var dto = dtoMap[n.Id];
+            if (n.ParentId.HasValue && dtoMap.TryGetValue(n.ParentId.Value, out var parent))
+                parent.Children.Add(dto);
+            else if (!n.ParentId.HasValue)
+                roots.Add(dto);
+        }
+
+        return Ok(new { nodes = active, tree = roots, deletedNodes = deleted });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("catalog/taxonomy-nodes")]
+    public async Task<IActionResult> CreateTaxonomyNode([FromBody] CatalogTaxonomyNodeUpsertRequest dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Name))
+            return BadRequest(new { message = "Folder name is required." });
+
+        if (dto.ParentId.HasValue)
+        {
+            var parentExists = await _db.CatalogTaxonomyNodes.AnyAsync(n => n.Id == dto.ParentId.Value);
+            if (!parentExists)
+                return BadRequest(new { message = "Parent folder not found." });
+        }
+
+        var siblingMax = await _db.CatalogTaxonomyNodes
+            .Where(n => n.ParentId == dto.ParentId)
+            .Select(n => (int?)n.SortOrder)
+            .MaxAsync() ?? 0;
+
+        var node = new CatalogTaxonomyNode
+        {
+            ParentId = dto.ParentId,
+            Name = dto.Name.Trim(),
+            Scope = CatalogTaxonomySeeder.NormalizeScope(dto.Scope),
+            ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim(),
+            AccentColor = string.IsNullOrWhiteSpace(dto.AccentColor) ? null : dto.AccentColor.Trim(),
+            SortOrder = dto.SortOrder > 0 ? dto.SortOrder : (siblingMax + 1),
+            IsActive = dto.IsActive,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        _db.CatalogTaxonomyNodes.Add(node);
+        await _db.SaveChangesAsync();
+        await CatalogTaxonomySeeder.RebuildPathsAsync(_db);
+
+        return Ok(new { message = "Taxonomy folder created!", node });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPut("catalog/taxonomy-nodes/{id}")]
+    [HttpPost("catalog/taxonomy-nodes/{id}/update")]
+    public async Task<IActionResult> UpdateTaxonomyNode(ulong id, [FromBody] CatalogTaxonomyNodeUpsertRequest dto)
+    {
+        var node = await _db.CatalogTaxonomyNodes.FirstOrDefaultAsync(n => n.Id == id);
+        if (node == null) return NotFound(new { message = "Folder not found." });
+        if (string.IsNullOrWhiteSpace(dto.Name)) return BadRequest(new { message = "Folder name is required." });
+
+        if (dto.ParentId.HasValue)
+        {
+            if (dto.ParentId.Value == id)
+                return BadRequest(new { message = "A folder cannot be its own parent." });
+            var allNodes = await _db.CatalogTaxonomyNodes.AsNoTracking().ToDictionaryAsync(n => n.Id, n => n.ParentId);
+            ulong? cur = dto.ParentId;
+            var guard = 0;
+            while (cur.HasValue && guard++ < 50)
+            {
+                if (cur.Value == id)
+                    return BadRequest(new { message = "Cannot move a folder inside its own sub-folder." });
+                cur = allNodes.TryGetValue(cur.Value, out var nextP) ? nextP : null;
+            }
+        }
+
+        node.ParentId = dto.ParentId;
+        node.Name = dto.Name.Trim();
+        node.Scope = CatalogTaxonomySeeder.NormalizeScope(dto.Scope);
+        if (dto.ThumbnailUrl != null) node.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
+        if (dto.AccentColor != null) node.AccentColor = string.IsNullOrWhiteSpace(dto.AccentColor) ? null : dto.AccentColor.Trim();
+        node.SortOrder = dto.SortOrder;
+        node.IsActive = dto.IsActive;
+        node.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync();
+        await CatalogTaxonomySeeder.RebuildPathsAsync(_db);
+        return Ok(new { message = "Taxonomy folder updated!", node });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("catalog/taxonomy-nodes/reorder")]
+    public async Task<IActionResult> ReorderTaxonomyNodes([FromBody] TaxonomyReorderRequest dto)
+    {
+        var ids = dto.Items.Select(x => x.Id).ToList();
+        var nodes = await _db.CatalogTaxonomyNodes.Where(n => ids.Contains(n.Id)).ToListAsync();
+        foreach (var item in dto.Items)
+        {
+            var n = nodes.FirstOrDefault(x => x.Id == item.Id);
+            if (n != null)
+            {
+                n.SortOrder = item.SortOrder;
+                n.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+        await _db.SaveChangesAsync();
+        return Ok(new { message = "Folder order updated!" });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpDelete("catalog/taxonomy-nodes/{id}")]
+    [HttpPost("catalog/taxonomy-nodes/{id}/delete")]
+    public async Task<IActionResult> DeleteTaxonomyNode(ulong id, [FromQuery] bool cascade = false, [FromQuery] ulong? reassignParentId = null)
+    {
+        var node = await _db.CatalogTaxonomyNodes.FirstOrDefaultAsync(n => n.Id == id);
+        if (node == null) return NotFound(new { message = "Folder not found." });
+
+        var directChildren = await _db.CatalogTaxonomyNodes.Where(n => n.ParentId == id).ToListAsync();
+        if (directChildren.Count > 0 && !cascade && !reassignParentId.HasValue)
+        {
+            return Conflict(new
+            {
+                requiresConfirmation = true,
+                childCount = directChildren.Count,
+                message = $"\"{node.Name}\" has {directChildren.Count} sub-folder(s). Confirm cascade delete to remove sub-folders too, or reassign them first."
+            });
+        }
+
+        var now = DateTime.UtcNow;
+        if (reassignParentId.HasValue)
+        {
+            var targetParentId = reassignParentId.Value == 0 ? (ulong?)null : reassignParentId.Value;
+            foreach (var child in directChildren)
+                child.ParentId = targetParentId;
+        }
+        else if (cascade)
+        {
+            var all = await _db.CatalogTaxonomyNodes.ToListAsync();
+            var toDelete = new List<CatalogTaxonomyNode>();
+            var queue = new Queue<ulong>();
+            queue.Enqueue(id);
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                foreach (var ch in all.Where(n => n.ParentId == cur))
+                {
+                    toDelete.Add(ch);
+                    queue.Enqueue(ch.Id);
+                }
+            }
+            foreach (var ch in toDelete)
+            {
+                ch.IsDeleted = true;
+                ch.IsActive = false;
+                ch.DeletedAt = now;
+                ch.DeletedByRole = "Admin";
+            }
+        }
+
+        node.IsDeleted = true;
+        node.IsActive = false;
+        node.DeletedAt = now;
+        node.DeletedByRole = "Admin";
+
+        await _db.SaveChangesAsync();
+        await CatalogTaxonomySeeder.RebuildPathsAsync(_db);
+        return Ok(new { deleted = true, message = $"Deleted \"{node.Name}\"." });
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpPost("catalog/taxonomy-nodes/{id}/restore")]
+    public async Task<IActionResult> RestoreTaxonomyNode(ulong id)
+    {
+        var node = await _db.CatalogTaxonomyNodes.IgnoreQueryFilters().FirstOrDefaultAsync(n => n.Id == id);
+        if (node == null) return NotFound(new { message = "Folder not found." });
+
+        node.IsDeleted = false;
+        node.IsActive = true;
+        node.DeletedAt = null;
+        node.DeletedByRole = null;
+        node.UpdatedAt = DateTime.UtcNow;
+
+        // If parent is missing/deleted, lift to root or restore cleanly
+        if (node.ParentId.HasValue)
+        {
+            var parent = await _db.CatalogTaxonomyNodes.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Id == node.ParentId.Value);
+            if (parent == null || parent.IsDeleted)
+                node.ParentId = null;
+        }
+
+        await _db.SaveChangesAsync();
+        await CatalogTaxonomySeeder.RebuildPathsAsync(_db);
+        return Ok(new { restored = true, message = $"Restored \"{node.Name}\"!" });
     }
 
     public record PromoteContentDto(string Decision = "Approve", string TargetAudience = "student", decimal? CommissionPercent = null);

@@ -165,7 +165,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     final validSubs = _examCatMap[catName] ?? [catName];
     String subCatName = validSubs.contains(rawSub) ? rawSub : validSubs.first;
 
-    bool isFreeBatch = isEdit ? ((existingBatch['monthlyFee'] ?? 0) as num) <= 0 : false;
+    bool isFreeBatch = isEdit ? (existingBatch['isFree'] == true || ((existingBatch['monthlyFee'] ?? 0) as num) <= 0) : false;
     bool isPrivateHomeTuition = existingBatch?['isPrivateHomeTuition'] == true;
     final Set<int> selectedStudentIds = {};
     String? thumbUrl = existingBatch?['thumbnailUrl']?.toString();
@@ -507,6 +507,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
     String? fileName;
     String? thumbUrl = existingItem?['thumbnailUrl']?.toString();
     String? thumbName;
+    bool isFreePreview = existingItem?['isFreePreview'] == true;
 
     showDialog(
       context: context,
@@ -580,6 +581,15 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Free Preview (Unlocked)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  subtitle: const Text('Allow non-enrolled students to preview for free', style: TextStyle(fontSize: 11)),
+                  value: isFreePreview,
+                  activeThumbColor: TutorSetuTeacherTheme.successGreen,
+                  onChanged: (v) => setDlgState(() => isFreePreview = v),
+                ),
               ],
             ),
           ),
@@ -595,7 +605,7 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                   'youtubeUrl': itemType == 'Video' ? ytCtrl.text.trim() : null,
                   'fileUrl': itemType == 'Note' ? fileUrl : null,
                   'durationMinutes': int.tryParse(durCtrl.text) ?? 45,
-                  'isFreePreview': true,
+                  'isFreePreview': isFreePreview,
                   'thumbnailUrl': (thumbUrl ?? '').isNotEmpty ? thumbUrl : null,
                 };
                 if (isEdit) {
@@ -943,6 +953,10 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                                       badgeText: isVid ? '${it['durationMinutes'] ?? 45}m' : 'PDF',
                                     ),
                                     title: Text((it['title'] ?? '').toString(), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                                    subtitle: Text(
+                                      it['isFreePreview'] == true ? 'Free Preview ✓' : 'Paid Locked 🔒',
+                                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: it['isFreePreview'] == true ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.textMuted),
+                                    ),
                                     trailing: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [

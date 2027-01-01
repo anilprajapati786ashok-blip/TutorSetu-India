@@ -345,7 +345,11 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
                                                         ),
                                                         const SizedBox(height: 4),
                                                         Text(
-                                                          unlocked ? (isPdf ? 'Tap to read PDF' : 'Tap to watch lecture') : 'Buy Batch to Unlock 🔒',
+                                                          unlocked
+                                                              ? (it['isFreePreview'] == true && !isFree && !_isEnrolled
+                                                                  ? 'FREE PREVIEW • Tap to open'
+                                                                  : (isPdf ? 'Tap to read PDF' : 'Tap to watch lecture'))
+                                                              : 'Buy Batch to Unlock 🔒',
                                                           style: TextStyle(fontSize: 11.5, color: unlocked ? TutorSetuTheme.successGreen : TutorSetuTheme.saffronOrange, fontWeight: FontWeight.w600),
                                                         ),
                                                       ],

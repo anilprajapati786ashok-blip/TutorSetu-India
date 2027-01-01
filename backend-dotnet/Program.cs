@@ -415,6 +415,39 @@ try
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
 
     await db.Database.ExecuteSqlRawAsync(@"
+        CREATE TABLE IF NOT EXISTS catalog_taxonomy_nodes (
+          id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+          parent_id BIGINT UNSIGNED NULL,
+          name VARCHAR(150) NOT NULL,
+          slug_path VARCHAR(500) NOT NULL DEFAULT '',
+          full_path VARCHAR(500) NOT NULL DEFAULT '',
+          scope VARCHAR(20) NOT NULL DEFAULT 'BOTH',
+          thumbnail_url VARCHAR(500) NULL,
+          accent_color VARCHAR(30) NULL,
+          sort_order INT NOT NULL DEFAULT 0,
+          is_active TINYINT(1) NOT NULL DEFAULT 1,
+          is_deleted TINYINT(1) NOT NULL DEFAULT 0,
+          deleted_at DATETIME NULL,
+          deleted_by_role VARCHAR(20) NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          INDEX idx_ctn_parent (parent_id),
+          INDEX idx_ctn_scope (scope),
+          INDEX idx_ctn_sort (sort_order)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE course_batches
+          ADD COLUMN IF NOT EXISTS is_free TINYINT(1) NOT NULL DEFAULT 0,
+          ADD COLUMN IF NOT EXISTS original_price DECIMAL(10,2) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE weekly_mock_tests
+          ADD COLUMN IF NOT EXISTS original_price DECIMAL(10,2) NULL,
+          ADD COLUMN IF NOT EXISTS test_type VARCHAR(50) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        UPDATE course_batches SET is_free = 1 WHERE monthly_fee <= 0 AND is_free = 0;");
+    await CatalogTaxonomySeeder.SeedIfEmptyAsync(db);
+
+    await db.Database.ExecuteSqlRawAsync(@"
         CREATE TABLE IF NOT EXISTS app_migrations (
           migration_key VARCHAR(120) PRIMARY KEY,
           applied_at DATETIME NOT NULL

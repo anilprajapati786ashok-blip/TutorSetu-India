@@ -246,3 +246,147 @@ bool itemMatchesTaxonomySelection(
 
   return hay.contains(tabTitle.toLowerCase());
 }
+
+class DynamicTaxonomyNode {
+  final int id;
+  final int? parentId;
+  final String name;
+  final String fullPath;
+  final String scope;
+  final String? thumbnailUrl;
+  final String? accentColor;
+  final int itemCount;
+  final List<DynamicTaxonomyNode> children;
+
+  const DynamicTaxonomyNode({
+    required this.id,
+    this.parentId,
+    required this.name,
+    required this.fullPath,
+    this.scope = 'BOTH',
+    this.thumbnailUrl,
+    this.accentColor,
+    this.itemCount = 0,
+    this.children = const [],
+  });
+
+  factory DynamicTaxonomyNode.fromJson(Map<String, dynamic> json) {
+    final rawChildren = (json['children'] as List<dynamic>?) ?? const [];
+    return DynamicTaxonomyNode(
+      id: ((json['id'] ?? 0) as num).toInt(),
+      parentId: (json['parentId'] as num?)?.toInt(),
+      name: (json['name'] ?? '').toString(),
+      fullPath: (json['fullPath'] ?? json['name'] ?? '').toString(),
+      scope: (json['scope'] ?? 'BOTH').toString(),
+      thumbnailUrl: json['thumbnailUrl']?.toString(),
+      accentColor: json['accentColor']?.toString(),
+      itemCount: ((json['itemCount'] ?? 0) as num).toInt(),
+      children: rawChildren.whereType<Map>().map((c) => DynamicTaxonomyNode.fromJson(Map<String, dynamic>.from(c))).toList(),
+    );
+  }
+
+  static List<DynamicTaxonomyNode> fromApiTree(List<dynamic> rawTree) {
+    return rawTree.whereType<Map>().map((n) => DynamicTaxonomyNode.fromJson(Map<String, dynamic>.from(n))).toList();
+  }
+
+  static List<DynamicTaxonomyNode> fallbackTree() {
+    int synthId = 1;
+    return kExamTaxonomy.map((tab) {
+      final tId = synthId++;
+      return DynamicTaxonomyNode(
+        id: tId,
+        name: tab.title,
+        fullPath: tab.title,
+        children: tab.folders.map((l1) {
+          final l1Id = synthId++;
+          final l1Path = '${tab.title} > ${l1.title}';
+          return DynamicTaxonomyNode(
+            id: l1Id,
+            parentId: tId,
+            name: l1.title,
+            fullPath: l1Path,
+            children: l1.subFolders.map((l2) {
+              final l2Id = synthId++;
+              final l2Path = '$l1Path > ${l2.title}';
+              return DynamicTaxonomyNode(
+                id: l2Id,
+                parentId: l1Id,
+                name: l2.title,
+                fullPath: l2Path,
+                children: l2.stages.map((st) {
+                  return DynamicTaxonomyNode(
+                    id: synthId++,
+                    parentId: l2Id,
+                    name: st,
+                    fullPath: '$l2Path > $st',
+                  );
+                }).toList(),
+              );
+            }).toList(),
+          );
+        }).toList(),
+      );
+    }).toList();
+  }
+}
+
+class DynamicTaxonomySearchHit {
+  final int rootIndex;
+  final List<DynamicTaxonomyNode> drillPath;
+  final String breadcrumb;
+  final String label;
+
+  const DynamicTaxonomySearchHit({
+    required this.rootIndex,
+    required this.drillPath,
+    required this.breadcrumb,
+    required this.label,
+  });
+}
+
+List<DynamicTaxonomySearchHit> searchDynamicTaxonomy(List<DynamicTaxonomyNode> roots, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return const [];
+  final hits = <DynamicTaxonomySearchHit>[];
+
+  void walk(int rootIdx, DynamicTaxonomyNode node, List<DynamicTaxonomyNode> ancestors) {
+    final path = [...ancestors, node];
+    if (ancestors.isNotEmpty && node.name.toLowerCase().contains(q)) {
+      hits.add(DynamicTaxonomySearchHit(
+        rootIndex: rootIdx,
+        drillPath: path.sublist(1),
+        breadcrumb: ancestors.map((a) => a.name).join(' > '),
+        label: node.name,
+      ));
+    }
+    for (final ch in node.children) {
+      walk(rootIdx, ch, path);
+    }
+  }
+
+  for (int i = 0; i < roots.length; i++) {
+    walk(i, roots[i], const []);
+  }
+  return hits;
+}
+
+bool itemMatchesDynamicPath(Map<String, dynamic> item, DynamicTaxonomyNode root, List<DynamicTaxonomyNode> drillPath) {
+  if (drillPath.isEmpty) {
+    return itemMatchesTaxonomySelection(item, tabTitle: root.name);
+  }
+  final selectedNode = drillPath.last;
+  final tax = (item['taxonomyPath'] ?? '').toString().trim().toLowerCase();
+  final targetFull = selectedNode.fullPath.trim().toLowerCase();
+  if (tax.isNotEmpty) {
+    if (tax == targetFull || tax.startsWith('$targetFull > ')) return true;
+    final allTokens = [root.name, ...drillPath.map((n) => n.name)].map((e) => e.toLowerCase()).toList();
+    if (allTokens.every((tok) => tax.contains(tok))) return true;
+  }
+  return itemMatchesTaxonomySelection(
+    item,
+    tabTitle: root.name,
+    l1Title: drillPath.isNotEmpty ? drillPath[0].name : null,
+    l2Title: drillPath.length >= 2 ? drillPath[1].name : null,
+    stageTitle: drillPath.length >= 3 ? drillPath[2].name : null,
+  );
+}

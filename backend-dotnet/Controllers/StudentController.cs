@@ -376,10 +376,11 @@ public class StudentController : ControllerBase
 
     // 6. Weekly Mock Tests & Test Series
     [HttpGet("mock-tests")]
-    public async Task<IActionResult> GetMockTests([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] string? subCategory, [FromQuery] string? q = null, [FromQuery] bool? freeOnly = false)
+    public async Task<IActionResult> GetMockTests([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] string? subCategory, [FromQuery] string? taxonomyPath = null, [FromQuery] string? testType = null, [FromQuery] bool? isFree = null, [FromQuery] string? q = null, [FromQuery] bool? freeOnly = false)
     {
         var query = _db.WeeklyMockTests.Where(t => t.IsActive && t.TestSeriesId == null);
-        if (freeOnly == true) query = query.Where(t => t.IsFree || t.Price <= 0);
+        if (freeOnly == true || isFree == true) query = query.Where(t => t.IsFree || t.Price <= 0);
+        else if (isFree == false) query = query.Where(t => !t.IsFree && t.Price > 0);
         if (!string.IsNullOrWhiteSpace(subject)) query = query.Where(t => t.Subject.Contains(subject));
         if (!string.IsNullOrWhiteSpace(classGrade)) query = query.Where(t => t.ClassGrade.Contains(classGrade));
 
@@ -388,6 +389,28 @@ public class StudentController : ControllerBase
         bool MatchesTestCat(WeeklyMockTest t)
         {
             var hay = $"{t.CategoryName} {t.SubCategoryName} {t.TaxonomyPath} {t.ExamCategory} {t.ClassGrade} {t.Subject} {t.Title}".ToLowerInvariant();
+            if (!string.IsNullOrWhiteSpace(taxonomyPath))
+            {
+                var tp = taxonomyPath.Trim().ToLowerInvariant();
+                var itemTp = (t.TaxonomyPath ?? "").Trim().ToLowerInvariant();
+                if (!string.IsNullOrWhiteSpace(itemTp))
+                {
+                    if (!(itemTp == tp || itemTp.StartsWith(tp + " > ") || tp.StartsWith(itemTp + " > ") || itemTp.Contains(tp)))
+                        return false;
+                }
+                else
+                {
+                    var tokens = tp.Split('>', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                    var leaf = tokens.LastOrDefault() ?? tp;
+                    if (!hay.Contains(leaf)) return false;
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(testType))
+            {
+                var tt = testType.Trim();
+                var curType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType.Trim();
+                if (!curType.Equals(tt, StringComparison.OrdinalIgnoreCase)) return false;
+            }
             if (!string.IsNullOrWhiteSpace(category))
             {
                 var c = category.Trim().ToLowerInvariant();
@@ -430,12 +453,14 @@ public class StudentController : ControllerBase
             t.CategoryName,
             t.SubCategoryName,
             t.TaxonomyPath,
+            testType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType,
             t.DurationMinutes,
             t.TotalMarks,
             t.ValidityDays,
             t.LanguageLabel,
             t.Price,
-            t.IsFree,
+            t.OriginalPrice,
+            isFree = t.IsFree || t.Price <= 0,
             t.IsPremium,
             t.TargetAudience,
             t.ThumbnailUrl,
@@ -1170,12 +1195,32 @@ public class StudentController : ControllerBase
     [HttpPost("subscriptions/subscribe")]
     public async Task<IActionResult> SubscribeItem([FromBody] SubscribeItemRequest dto)
     {
+        if (string.Equals(dto.ItemType, "MockTest", StringComparison.OrdinalIgnoreCase))
+        {
+            var test = await _db.WeeklyMockTests.AsNoTracking().FirstOrDefaultAsync(t => t.Id == dto.ItemId && t.IsActive);
+            if (test == null) return NotFound(new { message = "Test series not found." });
+            if (!test.IsFree && test.Price > 0 && dto.AmountPaid < test.Price)
+                return BadRequest(new { message = $"Payment of ₹{test.Price:0.##} is required for this paid Test Series." });
+        }
+        else if (string.Equals(dto.ItemType, "Batch", StringComparison.OrdinalIgnoreCase))
+        {
+            var batch = await _db.CourseBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == dto.ItemId && b.IsActive);
+            if (batch == null) return NotFound(new { message = "Batch not found." });
+            if (!batch.IsFree && batch.MonthlyFee > 0 && dto.AmountPaid < batch.MonthlyFee)
+                return BadRequest(new { message = $"Payment of ₹{batch.MonthlyFee:0.##} is required for this paid Batch." });
+        }
+
         DateTime? expiresAt = null;
         if (dto.ItemType == "AppPremium")
         {
             var plan = await _db.StudentPremiumPlans.FirstOrDefaultAsync(p => p.Id == dto.ItemId);
             expiresAt = DateTime.UtcNow.AddMonths(plan?.DurationMonths ?? 1);
         }
+
+        var existing = await _db.StudentSubscriptions.FirstOrDefaultAsync(s =>
+            s.StudentId == CurrentUserId && s.ItemType == dto.ItemType && s.ItemId == dto.ItemId && s.IsActive);
+        if (existing != null)
+            return Ok(new { message = $"Already subscribed to {existing.ItemTitle}!", subscription = existing });
 
         var sub = new StudentSubscription
         {
@@ -1185,7 +1230,9 @@ public class StudentController : ControllerBase
             TeacherId = dto.TeacherId,
             ItemTitle = dto.ItemTitle ?? dto.ItemType,
             AmountPaid = dto.AmountPaid,
-            PaymentReference = $"RZP_TS_{DateTime.UtcNow:yyyyMMddHHmmss}_{Random.Shared.Next(100, 999)}",
+            PaymentReference = dto.AmountPaid <= 0
+                ? $"FREE_TS_{DateTime.UtcNow:yyyyMMddHHmmss}"
+                : $"RZP_TS_{DateTime.UtcNow:yyyyMMddHHmmss}_{Random.Shared.Next(100, 999)}",
             SubscribedAt = DateTime.UtcNow,
             ExpiresAt = expiresAt,
             IsActive = true
@@ -1467,12 +1514,14 @@ public class StudentController : ControllerBase
             t.CategoryName,
             t.SubCategoryName,
             t.TaxonomyPath,
+            testType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType,
             t.DurationMinutes,
             t.TotalMarks,
             t.ValidityDays,
             t.LanguageLabel,
             t.Price,
-            t.IsFree,
+            t.OriginalPrice,
+            isFree = t.IsFree || t.Price <= 0,
             t.IsPremium,
             t.TargetAudience,
             t.ThumbnailUrl,
@@ -1499,6 +1548,7 @@ public class StudentController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
+                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
                     c.IsFree,
                     c.IsFreePreview,
                     questionCount = _db.TestQuestions.Count(q2 => q2.TestId == c.Id)
@@ -1552,12 +1602,14 @@ public class StudentController : ControllerBase
                 series.CategoryName,
                 series.SubCategoryName,
                 series.TaxonomyPath,
+                testType = string.IsNullOrWhiteSpace(series.TestType) ? "FULL_LENGTH_MOCK" : series.TestType,
                 series.DurationMinutes,
                 series.TotalMarks,
                 series.ValidityDays,
                 series.LanguageLabel,
                 series.Price,
-                series.IsFree,
+                series.OriginalPrice,
+                isFree = series.IsFree || series.Price <= 0,
                 series.IsPremium,
                 series.ThumbnailUrl,
                 series.TestPdfUrl,
@@ -1584,6 +1636,7 @@ public class StudentController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
+                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
                     c.IsFree,
                     c.IsFreePreview,
                     c.Price,

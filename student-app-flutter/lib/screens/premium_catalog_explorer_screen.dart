@@ -26,10 +26,9 @@ class PremiumCatalogExplorerScreen extends StatefulWidget {
 }
 
 class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScreen> {
-  late int _tabIndex;
-  int? _l1Index;
-  int? _l2Index;
-  String? _stage;
+  List<DynamicTaxonomyNode> _rootTabs = DynamicTaxonomyNode.fallbackTree();
+  int _tabIndex = 0;
+  List<DynamicTaxonomyNode> _drillPath = [];
 
   final TextEditingController _searchCtrl = TextEditingController();
   bool _loading = true;
@@ -41,16 +40,42 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
   @override
   void initState() {
     super.initState();
-    _tabIndex = widget.initialTabIndex.clamp(0, kExamTaxonomy.length - 1);
-    _l1Index = widget.initialL1Index;
-    _l2Index = widget.initialL2Index;
+    _applyInitialSelection();
     _loadData();
+  }
+
+  void _applyInitialSelection() {
+    if (_rootTabs.isEmpty) return;
+    _tabIndex = widget.initialTabIndex.clamp(0, _rootTabs.length - 1);
+    final path = <DynamicTaxonomyNode>[];
+    final root = _rootTabs[_tabIndex];
+    if (widget.initialL1Index != null && widget.initialL1Index! < root.children.length) {
+      final l1 = root.children[widget.initialL1Index!];
+      path.add(l1);
+      if (widget.initialL2Index != null && widget.initialL2Index! < l1.children.length) {
+        path.add(l1.children[widget.initialL2Index!]);
+      }
+    }
+    _drillPath = path;
   }
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  List<DynamicTaxonomyNode> _rebindDrillPath(List<DynamicTaxonomyNode> roots, int tabIdx, List<DynamicTaxonomyNode> oldPath) {
+    if (roots.isEmpty || oldPath.isEmpty) return const [];
+    DynamicTaxonomyNode cur = roots[tabIdx.clamp(0, roots.length - 1)];
+    final rebound = <DynamicTaxonomyNode>[];
+    for (final oldNode in oldPath) {
+      final match = cur.children.where((c) => c.id == oldNode.id || c.name.toLowerCase() == oldNode.name.toLowerCase()).toList();
+      if (match.isEmpty) break;
+      rebound.add(match.first);
+      cur = match.first;
+    }
+    return rebound;
   }
 
   Future<void> _loadData() async {
@@ -61,11 +86,12 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
       ApiService.getPremiumMockTests(audience: 'student'),
       ApiService.getMockTests(),
       ApiService.getMySubscriptions(),
+      ApiService.getCatalogTaxonomyTree(scope: widget.isTestSeries ? 'TEST_SERIES' : 'BATCH'),
     ]);
     if (!mounted) return;
 
     final bMap = <int, Map<String, dynamic>>{};
-    for (final raw in [...res[0], ...res[1]]) {
+    for (final raw in [...(res[0] as List), ...(res[1] as List)]) {
       if (raw is Map) {
         final m = Map<String, dynamic>.from(raw);
         final id = ((m['id'] ?? 0) as num).toInt();
@@ -73,7 +99,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
       }
     }
     final tMap = <int, Map<String, dynamic>>{};
-    for (final raw in [...res[2], ...res[3]]) {
+    for (final raw in [...(res[2] as List), ...(res[3] as List)]) {
       if (raw is Map) {
         final m = Map<String, dynamic>.from(raw);
         final id = ((m['id'] ?? 0) as num).toInt();
@@ -83,7 +109,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
 
     _enrolledBatchIds.clear();
     _unlockedKeys.clear();
-    for (final s in res[4]) {
+    for (final s in (res[4] as List)) {
       if (s is Map) {
         final typ = (s['itemType'] ?? '').toString();
         final iid = ((s['itemId'] ?? 0) as num).toInt();
@@ -92,29 +118,29 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
       }
     }
 
+    final liveTree = DynamicTaxonomyNode.fromApiTree(res[5] as List);
+    final nextRoots = liveTree.isNotEmpty ? liveTree : DynamicTaxonomyNode.fallbackTree();
+    final nextTabIdx = _tabIndex.clamp(0, nextRoots.length - 1);
+    final nextPath = _rebindDrillPath(nextRoots, nextTabIdx, _drillPath);
+
     setState(() {
+      _rootTabs = nextRoots;
+      _tabIndex = nextTabIdx;
+      _drillPath = nextPath;
       _allBatches = bMap.values.toList();
       _allTests = tMap.values.toList();
       _loading = false;
     });
   }
 
-  ExamTopTab get _curTab => kExamTaxonomy[_tabIndex];
-  ExamLevel1Folder? get _curL1 => (_l1Index != null && _l1Index! < _curTab.folders.length) ? _curTab.folders[_l1Index!] : null;
-  ExamLevel2Folder? get _curL2 => (_curL1 != null && _l2Index != null && _l2Index! < _curL1!.subFolders.length) ? _curL1!.subFolders[_l2Index!] : null;
-
-  bool get _isLeafReached {
-    if (_curL2 == null) return false;
-    if (_curL2!.stages.isEmpty) return true;
-    return _stage != null;
-  }
+  DynamicTaxonomyNode get _curRoot => _rootTabs[_tabIndex.clamp(0, _rootTabs.length - 1)];
+  DynamicTaxonomyNode get _curNode => _drillPath.isEmpty ? _curRoot : _drillPath.last;
+  bool get _isLeafReached => _drillPath.isNotEmpty && _curNode.children.isEmpty;
 
   void _selectTab(int idx) {
     setState(() {
-      _tabIndex = idx;
-      _l1Index = null;
-      _l2Index = null;
-      _stage = null;
+      _tabIndex = idx.clamp(0, _rootTabs.length - 1);
+      _drillPath = [];
     });
   }
 
@@ -166,7 +192,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
                 ),
                 Text(
-                  t('3-Level Exam & Class Folder Explorer', '3-स्तरीय परीक्षा और कक्षा फ़ोल्डर एक्सप्लोरर'),
+                  t('Exam & Class Folder Explorer', 'परीक्षा और कक्षा फ़ोल्डर एक्सप्लोरर'),
                   style: const TextStyle(fontSize: 11, color: Colors.white70),
                 ),
               ],
@@ -187,42 +213,29 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
             child: ListView(
               padding: const EdgeInsets.all(14),
               children: [
-                // 3-Segment Pill Tab Switcher
+                // Segment Pill Tab Switcher (Dynamic Root Tabs)
                 Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
                     color: isDark ? const Color(0xFF1A1D24) : const Color(0xFFE9EEF7),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Row(
-                    children: List.generate(kExamTaxonomy.length, (i) {
-                      final active = _tabIndex == i;
-                      return Expanded(
-                        child: GestureDetector(
-                          onTap: () => _selectTab(i),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-                            decoration: BoxDecoration(
-                              color: active ? TutorSetuTheme.saffronOrange : Colors.transparent,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              kExamTaxonomy[i].title,
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w800,
-                                color: active ? Colors.white : (isDark ? Colors.white70 : TutorSetuTheme.navyBlue),
+                  child: _rootTabs.length <= 3
+                      ? Row(
+                          children: List.generate(_rootTabs.length, (i) => Expanded(child: _buildRootTabChip(i, isDark))),
+                        )
+                      : SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: List.generate(
+                              _rootTabs.length,
+                              (i) => Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: _buildRootTabChip(i, isDark, fixedPadding: true),
                               ),
                             ),
                           ),
                         ),
-                      );
-                    }),
-                  ),
                 ),
                 const SizedBox(height: 12),
 
@@ -259,35 +272,42 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
     );
   }
 
+  Widget _buildRootTabChip(int i, bool isDark, {bool fixedPadding = false}) {
+    final active = _tabIndex == i;
+    return GestureDetector(
+      onTap: () => _selectTab(i),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: EdgeInsets.symmetric(vertical: 10, horizontal: fixedPadding ? 12 : 6),
+        decoration: BoxDecoration(
+          color: active ? TutorSetuTheme.saffronOrange : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          _rootTabs[i].name,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w800,
+            color: active ? Colors.white : (isDark ? Colors.white70 : TutorSetuTheme.navyBlue),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildBreadcrumbBar() {
     final crumbs = <({String label, VoidCallback onTap})>[
       (
-        label: _curTab.title,
-        onTap: () => setState(() {
-          _l1Index = null;
-          _l2Index = null;
-          _stage = null;
-        }),
+        label: _curRoot.name,
+        onTap: () => setState(() => _drillPath = []),
       ),
-      if (_curL1 != null)
+      for (int i = 0; i < _drillPath.length; i++)
         (
-          label: _curL1!.title,
-          onTap: () => setState(() {
-            _l2Index = null;
-            _stage = null;
-          }),
-        ),
-      if (_curL2 != null)
-        (
-          label: _curL2!.title,
-          onTap: () => setState(() {
-            _stage = null;
-          }),
-        ),
-      if (_stage != null)
-        (
-          label: _stage!,
-          onTap: () {},
+          label: _drillPath[i].name,
+          onTap: () => setState(() => _drillPath = _drillPath.sublist(0, i + 1)),
         ),
     ];
 
@@ -328,98 +348,92 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
     );
   }
 
+  Color _folderColorForDepth(int depth) {
+    if (depth == 0) return TutorSetuTheme.saffronOrange;
+    if (depth == 1) return const Color(0xFF1652E6);
+    return TutorSetuTheme.successGreen;
+  }
+
+  IconData _folderIconForDepth(int depth) {
+    if (depth == 0) return Icons.folder_copy_rounded;
+    if (depth == 1) return Icons.folder_rounded;
+    return Icons.layers_rounded;
+  }
+
   List<Widget> _buildFolderLevel() {
-    // Level 3: Stages inside L2
-    if (_curL2 != null && _curL2!.stages.isNotEmpty) {
-      return _curL2!.stages.map((st) {
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            leading: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: TutorSetuTheme.successGreen.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(Icons.layers_rounded, color: TutorSetuTheme.successGreen),
-            ),
-            title: Text(st, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-            subtitle: Text('${_curL2!.title} • Tap to explore', style: const TextStyle(fontSize: 12)),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => setState(() => _stage = st),
-          ),
-        );
-      }).toList();
-    }
+    final depth = _drillPath.length;
+    final children = _curNode.children;
+    final folderWidgets = children.map((node) {
+      final accent = _folderColorForDepth(depth);
+      final thumbUrl = ApiService.resolveMediaUrl(node.thumbnailUrl);
+      final subCount = node.children.length;
+      final subText = subCount > 0
+          ? '$subCount Sub-folders${node.itemCount > 0 ? ' • ${node.itemCount} items' : ''}'
+          : (node.itemCount > 0 ? '${node.itemCount} available • Tap to explore' : 'Tap to explore');
 
-    // Level 2: Sub-folders inside L1 (Blue folder icon box)
-    if (_curL1 != null) {
-      return _curL1!.subFolders.asMap().entries.map((e) {
-        final idx = e.key;
-        final f2 = e.value;
-        final subCount = f2.stages.length;
-        return Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            leading: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: const Color(0xFF1652E6).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(Icons.folder_rounded, color: Color(0xFF1652E6)),
-            ),
-            title: Text(f2.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-            subtitle: Text(
-              subCount > 0 ? '$subCount Sub-categories / Stages' : 'View Batches & Test Series',
-              style: const TextStyle(fontSize: 12),
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => setState(() {
-              _l2Index = idx;
-              _stage = null;
-            }),
-          ),
-        );
-      }).toList();
-    }
-
-    // Level 1: Top Folders inside Tab (Orange folder icon box)
-    return _curTab.folders.asMap().entries.map((e) {
-      final idx = e.key;
-      final f1 = e.value;
       return Card(
         margin: const EdgeInsets.only(bottom: 10),
         child: ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          leading: Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: TutorSetuTheme.saffronOrange.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(Icons.folder_copy_rounded, color: TutorSetuTheme.saffronOrange),
-          ),
-          title: Text(f1.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
-          subtitle: Text('${f1.subFolders.length} Exam Folders', style: const TextStyle(fontSize: 12)),
+          leading: thumbUrl.isNotEmpty
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.network(
+                    thumbUrl,
+                    width: 46,
+                    height: 46,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => _defaultFolderAvatar(accent, depth),
+                  ),
+                )
+              : _defaultFolderAvatar(accent, depth),
+          title: Text(node.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+          subtitle: Text(subText, style: const TextStyle(fontSize: 12)),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => setState(() {
-            _l1Index = idx;
-            _l2Index = null;
-            _stage = null;
-          }),
+          onTap: () => setState(() => _drillPath = [..._drillPath, node]),
         ),
       );
     }).toList();
+
+    // Also surface any items directly assigned to an intermediate folder if present
+    final directMatches = _drillPath.isEmpty
+        ? const <Map<String, dynamic>>[]
+        : (widget.isTestSeries ? _allTests : _allBatches)
+            .where((it) => (it['taxonomyPath'] ?? '').toString().trim().toLowerCase() == _curNode.fullPath.trim().toLowerCase())
+            .toList();
+
+    if (folderWidgets.isEmpty && directMatches.isEmpty) {
+      return _buildLeafListings();
+    }
+
+    return [
+      ...folderWidgets,
+      if (directMatches.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Text(
+          'Direct ${widget.isTestSeries ? 'Test Series' : 'Batches'} in ${_curNode.name}',
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5),
+        ),
+        const SizedBox(height: 8),
+        ...directMatches.map((it) => widget.isTestSeries ? _buildTestCard(it) : _buildBatchCard(it)),
+      ],
+    ];
+  }
+
+  Widget _defaultFolderAvatar(Color accent, int depth) {
+    return Container(
+      width: 46,
+      height: 46,
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(_folderIconForDepth(depth), color: accent),
+    );
   }
 
   List<Widget> _buildSearchResults(String q) {
-    final hits = searchExamTaxonomy(q);
+    final hits = searchDynamicTaxonomy(_rootTabs, q);
     final ql = q.toLowerCase();
     final matchingItems = (widget.isTestSeries ? _allTests : _allBatches).where((it) {
       final hay = '${it['title'] ?? ''} ${it['subject'] ?? ''} ${it['classGrade'] ?? ''} ${it['categoryName'] ?? ''} ${it['subCategoryName'] ?? ''} ${it['taxonomyPath'] ?? ''} ${it['teacherName'] ?? ''}'.toLowerCase();
@@ -442,10 +456,8 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => setState(() {
                   _searchCtrl.clear();
-                  _tabIndex = h.tabIndex;
-                  _l1Index = h.l1Index;
-                  _l2Index = h.l2Index;
-                  _stage = h.stage;
+                  _tabIndex = h.rootIndex;
+                  _drillPath = List<DynamicTaxonomyNode>.from(h.drillPath);
                 }),
               ),
             )),
@@ -471,13 +483,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
     }
 
     final list = (widget.isTestSeries ? _allTests : _allBatches)
-        .where((it) => itemMatchesTaxonomySelection(
-              it,
-              tabTitle: _curTab.title,
-              l1Title: _curL1?.title,
-              l2Title: _curL2?.title,
-              stageTitle: _stage,
-            ))
+        .where((it) => itemMatchesDynamicPath(it, _curRoot, _drillPath))
         .toList();
 
     if (list.isEmpty) {
@@ -485,7 +491,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
         EmptyStateIllustration(
           icon: widget.isTestSeries ? Icons.quiz_outlined : Icons.live_tv_outlined,
           title: 'No ${widget.isTestSeries ? 'Test Series' : 'Batches'} Here Yet',
-          subtitle: 'Check again soon for new courses under ${_stage ?? _curL2?.title ?? _curTab.title}.',
+          subtitle: 'Check again soon for new courses under ${_curNode.name}.',
         ),
       ];
     }
@@ -496,6 +502,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
   Widget _buildBatchCard(Map<String, dynamic> b) {
     final bid = ((b['id'] ?? 0) as num).toInt();
     final fee = ((b['monthlyFee'] ?? 0) as num).toDouble();
+    final origPrice = (b['originalPrice'] as num?)?.toDouble();
     final isFree = fee <= 0 || b['isFree'] == true;
     final unlocked = isFree || _enrolledBatchIds.contains(bid) || _unlockedKeys.contains('Batch_$bid');
     final customThumb = ApiService.resolveMediaUrl(b['thumbnailUrl']?.toString());
@@ -533,7 +540,10 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(color: isFree ? TutorSetuTheme.successGreen : TutorSetuTheme.saffronOrange, borderRadius: BorderRadius.circular(8)),
-                    child: Text(isFree ? 'FREE' : '₹${fee.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w900)),
+                    child: Text(
+                      isFree ? 'FREE' : '₹${fee.toStringAsFixed(0)}',
+                      style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w900),
+                    ),
                   ),
                 ),
               ],
@@ -559,6 +569,13 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                     ),
                   ],
                 ),
+                if (!isFree && origPrice != null && origPrice > fee) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'MRP ₹${origPrice.toStringAsFixed(0)}  ->  ₹${fee.toStringAsFixed(0)}',
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TutorSetuTheme.successGreen),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -591,6 +608,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
   Widget _buildTestCard(Map<String, dynamic> t) {
     final tid = ((t['id'] ?? 0) as num).toInt();
     final price = ((t['price'] ?? 0) as num).toDouble();
+    final origPrice = (t['originalPrice'] as num?)?.toDouble();
     final isFree = t['isFree'] == true || price <= 0;
     final unlocked = isFree || _unlockedKeys.contains('MockTest_$tid');
     final thumbUrl = ApiService.resolveMediaUrl(t['thumbnailUrl']?.toString());
@@ -665,6 +683,11 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                       : '$mcqCnt MCQs • ${t['durationMinutes'] ?? 30} mins',
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1652E6)),
                 ),
+                if (!isFree && origPrice != null && origPrice > price)
+                  Text(
+                    'MRP ₹${origPrice.toStringAsFixed(0)}  ->  ₹${price.toStringAsFixed(0)}',
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TutorSetuTheme.successGreen),
+                  ),
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -707,7 +730,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                             if (ok) _loadData();
                           }
                         },
-                        child: Text(unlocked ? (hasFolders ? 'Open Series' : 'Start Test') : 'Buy ₹${price.toStringAsFixed(0)}'),
+                        child: Text(unlocked ? (hasFolders ? 'Open Free' : 'Start Test') : 'Buy ₹${price.toStringAsFixed(0)}'),
                       ),
                     ),
                   ],

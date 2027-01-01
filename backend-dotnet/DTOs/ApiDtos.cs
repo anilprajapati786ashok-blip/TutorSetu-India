@@ -44,7 +44,9 @@ public record CreateBatchRequest(
     bool IsPrivateHomeTuition = false,
     string? AssignedStudentIdsCsv = null,
     string? TaxonomyPath = null,
-    bool RequestPremium = false
+    bool RequestPremium = false,
+    bool IsFree = false,
+    decimal? OriginalPrice = null
 );
 
 public record CreateLiveSessionRequest(
@@ -195,6 +197,19 @@ public record PublishStudyMaterialRequest(
 
 public record CreateTestSeriesFolderRequest(string FolderName, string? Description, int SortOrder = 0, string? ThumbnailUrl = null);
 
+public record CatalogTaxonomyNodeUpsertRequest(
+    ulong? ParentId,
+    string Name,
+    string Scope = "BOTH",
+    string? ThumbnailUrl = null,
+    string? AccentColor = null,
+    int SortOrder = 0,
+    bool IsActive = true
+);
+
+public record TaxonomyReorderItem(ulong Id, int SortOrder);
+public record TaxonomyReorderRequest(List<TaxonomyReorderItem> Items);
+
 public record CreateMockTestRequest(
     string Title,
     string Subject,
@@ -216,7 +231,8 @@ public record CreateMockTestRequest(
     ulong? FolderId = null,
     int ValidityDays = 180,
     string? LanguageLabel = null,
-    bool IsFreePreview = false
+    bool IsFreePreview = false,
+    string? TestType = null
 );
 
 public record AddTestQuestionRequest(

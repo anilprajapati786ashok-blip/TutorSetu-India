@@ -60,6 +60,7 @@ public class TutorSetuDbContext : DbContext
     public DbSet<AdminMessageTemplate> AdminMessageTemplates => Set<AdminMessageTemplate>();
     public DbSet<AppNotification> Notifications => Set<AppNotification>();
     public DbSet<TestSeriesFolder> TestSeriesFolders => Set<TestSeriesFolder>();
+    public DbSet<CatalogTaxonomyNode> CatalogTaxonomyNodes => Set<CatalogTaxonomyNode>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -73,5 +74,6 @@ public class TutorSetuDbContext : DbContext
         modelBuilder.Entity<StudyMaterial>().HasQueryFilter(m => !m.IsDeleted);
         modelBuilder.Entity<WeeklyMockTest>().HasQueryFilter(t => !t.IsDeleted);
         modelBuilder.Entity<TestSeriesFolder>().HasQueryFilter(f => !f.IsDeleted);
+        modelBuilder.Entity<CatalogTaxonomyNode>().HasQueryFilter(n => !n.IsDeleted);
     }
 }

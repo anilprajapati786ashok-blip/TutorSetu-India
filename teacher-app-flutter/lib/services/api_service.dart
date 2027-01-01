@@ -1264,4 +1264,18 @@ class TeacherApiService {
       await http.post(Uri.parse('$baseUrl/notifications/mark-read'), headers: await _headers());
     } catch (_) {}
   }
+
+  static Future<List<dynamic>> getCatalogTaxonomyTree({String scope = 'BOTH'}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/catalog/taxonomy-tree').replace(queryParameters: {'scope': scope});
+      final res = await http.get(uri, headers: await _headers());
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['tree'] is List) {
+          return decoded['tree'] as List<dynamic>;
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
 }

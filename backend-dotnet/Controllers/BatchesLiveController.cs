@@ -79,6 +79,8 @@ public class BatchesLiveController : ControllerBase
                 b.ClassGrade,
                 b.Description,
                 b.MonthlyFee,
+                b.OriginalPrice,
+                isFree = b.IsFree || b.MonthlyFee <= 0,
                 b.ScheduleText,
                 b.MaxStudents,
                 teacherId = b.TeacherId,
@@ -113,6 +115,7 @@ public class BatchesLiveController : ControllerBase
     [HttpPost("batches")]
     public async Task<IActionResult> CreateBatch([FromBody] CreateBatchRequest dto)
     {
+        var isFree = dto.IsFree || dto.MonthlyFee <= 0;
         var batch = new CourseBatch
         {
             TeacherId = CurrentUserId,
@@ -120,7 +123,9 @@ public class BatchesLiveController : ControllerBase
             Subject = dto.Subject,
             ClassGrade = dto.ClassGrade,
             Description = dto.Description,
-            MonthlyFee = dto.MonthlyFee < 0 ? 0m : dto.MonthlyFee,
+            MonthlyFee = isFree ? 0m : dto.MonthlyFee,
+            OriginalPrice = dto.OriginalPrice,
+            IsFree = isFree,
             ScheduleText = dto.ScheduleText,
             MaxStudents = dto.MaxStudents,
             ThumbnailUrl = dto.ThumbnailUrl,
@@ -160,6 +165,8 @@ public class BatchesLiveController : ControllerBase
             b.ClassGrade,
             b.Description,
             b.MonthlyFee,
+            b.OriginalPrice,
+            isFree = b.IsFree || b.MonthlyFee <= 0,
             b.ScheduleText,
             b.MaxStudents,
             b.ThumbnailUrl,
@@ -227,11 +234,14 @@ public class BatchesLiveController : ControllerBase
         var batch = await _db.CourseBatches.FirstOrDefaultAsync(b => b.Id == batchId && (isAdmin || b.TeacherId == CurrentUserId));
         if (batch == null) return NotFound(new { message = "Batch not found." });
 
+        var isFree = dto.IsFree || dto.MonthlyFee <= 0;
         batch.Title = dto.Title.Trim();
         batch.Subject = dto.Subject.Trim();
         batch.ClassGrade = dto.ClassGrade.Trim();
         batch.Description = dto.Description;
-        batch.MonthlyFee = dto.MonthlyFee < 0 ? 0m : dto.MonthlyFee;
+        batch.MonthlyFee = isFree ? 0m : dto.MonthlyFee;
+        batch.OriginalPrice = dto.OriginalPrice;
+        batch.IsFree = isFree;
         batch.ScheduleText = dto.ScheduleText;
         batch.MaxStudents = dto.MaxStudents > 0 ? dto.MaxStudents : batch.MaxStudents;
         if (dto.ThumbnailUrl != null) batch.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
@@ -293,14 +303,25 @@ public class BatchesLiveController : ControllerBase
     [HttpPost("batches/{batchId}/enroll")]
     public async Task<IActionResult> EnrollStudent(ulong batchId)
     {
+        var batch = await _db.CourseBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == batchId && b.IsActive);
+        if (batch == null) return NotFound(new { message = "Batch not found." });
+
         var exists = await _db.BatchEnrollments.AnyAsync(e => e.BatchId == batchId && e.StudentId == CurrentUserId);
         if (exists) return Ok(new { message = "Already enrolled in this batch." });
+
+        var isFreeBatch = batch.IsFree || batch.MonthlyFee <= 0;
+        if (!isFreeBatch)
+        {
+            var hasSub = await _db.StudentSubscriptions.AnyAsync(s => s.StudentId == CurrentUserId && s.ItemType == "Batch" && s.ItemId == batchId && s.IsActive);
+            if (!hasSub)
+                return BadRequest(new { message = "This is a paid batch. Complete payment to enroll." });
+        }
 
         _db.BatchEnrollments.Add(new BatchEnrollment
         {
             BatchId = batchId,
             StudentId = CurrentUserId,
-            PaymentStatus = "Paid"
+            PaymentStatus = isFreeBatch ? "Free" : "Paid"
         });
         await _db.SaveChangesAsync();
         return Ok(new { message = "Enrolled in batch successfully! You can now join Unlisted YouTube Live classes." });
@@ -362,6 +383,8 @@ public class BatchesLiveController : ControllerBase
                 b.ClassGrade,
                 b.Description,
                 b.MonthlyFee,
+                b.OriginalPrice,
+                isFree = b.IsFree || b.MonthlyFee <= 0,
                 b.ScheduleText,
                 b.MaxStudents,
                 b.ThumbnailUrl,
@@ -377,8 +400,9 @@ public class BatchesLiveController : ControllerBase
         if (batch == null) return NotFound(new { message = "Batch not found." });
 
         var hasAuth = ulong.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid);
-        var isEnrolled = hasAuth && (batch.MonthlyFee <= 0 || batch.teacherId == uid ||
-            await _db.BatchEnrollments.AnyAsync(e => e.BatchId == batchId && e.StudentId == uid));
+        var isEnrolled = hasAuth && (batch.isFree || batch.MonthlyFee <= 0 || batch.teacherId == uid ||
+            await _db.BatchEnrollments.AnyAsync(e => e.BatchId == batchId && e.StudentId == uid) ||
+            await _db.StudentSubscriptions.AnyAsync(s => s.StudentId == uid && s.ItemType == "Batch" && s.ItemId == batchId && s.IsActive));
 
         var folders = await _db.BatchSubjectFolders.AsNoTracking()
             .Where(f => f.BatchId == batchId)
@@ -480,6 +504,8 @@ public class BatchesLiveController : ControllerBase
             b.ClassGrade,
             b.Description,
             b.MonthlyFee,
+            b.OriginalPrice,
+            isFree = b.IsFree || b.MonthlyFee <= 0,
             b.ScheduleText,
             b.ThumbnailUrl,
             b.CategoryName,

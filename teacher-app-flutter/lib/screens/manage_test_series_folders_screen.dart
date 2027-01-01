@@ -149,6 +149,8 @@ class _ManageTestSeriesFoldersScreenState extends State<ManageTestSeriesFoldersS
     String? pdfUrl = existingTest?['testPdfUrl']?.toString();
     String? pdfName;
     String? thumbName;
+    String testType = (existingTest?['testType'] ?? 'FULL_LENGTH_MOCK').toString();
+    if (!['FULL_LENGTH_MOCK', 'CHAPTER_WISE', 'PYQ', 'WEEKLY_TEST'].contains(testType)) testType = 'FULL_LENGTH_MOCK';
     bool isFreePreview = existingTest?['isFreePreview'] == true;
     bool autoExtract = true;
 
@@ -168,6 +170,18 @@ class _ManageTestSeriesFoldersScreenState extends State<ManageTestSeriesFoldersS
                   Text(isEdit ? 'Edit Mock Test' : 'Add Mock Test to Folder', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                   const SizedBox(height: 12),
                   TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Test Title (e.g. Mock Test #1 - Full Syllabus) *')),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: testType,
+                    decoration: const InputDecoration(labelText: 'Test Type'),
+                    items: const [
+                      DropdownMenuItem(value: 'FULL_LENGTH_MOCK', child: Text('Full-Length Mock Test')),
+                      DropdownMenuItem(value: 'CHAPTER_WISE', child: Text('Chapter-wise Test')),
+                      DropdownMenuItem(value: 'PYQ', child: Text('Previous Year (PYQ)')),
+                      DropdownMenuItem(value: 'WEEKLY_TEST', child: Text('Weekly Test')),
+                    ],
+                    onChanged: (v) => setModalState(() => testType = v ?? 'FULL_LENGTH_MOCK'),
+                  ),
                   const SizedBox(height: 10),
                   TextField(controller: subjCtrl, decoration: const InputDecoration(labelText: 'Subject')),
                   const SizedBox(height: 10),
@@ -240,6 +254,7 @@ class _ManageTestSeriesFoldersScreenState extends State<ManageTestSeriesFoldersS
                         'categoryName': _series['categoryName'],
                         'subCategoryName': _series['subCategoryName'],
                         'taxonomyPath': _series['taxonomyPath'],
+                        'testType': testType,
                         'durationMinutes': int.tryParse(durCtrl.text) ?? 30,
                         'totalMarks': double.tryParse(marksCtrl.text) ?? 50,
                         'thumbnailUrl': thumbCtrl.text.trim().isNotEmpty ? thumbCtrl.text.trim() : null,

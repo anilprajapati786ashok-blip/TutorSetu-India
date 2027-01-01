@@ -235,12 +235,15 @@ class ApiService {
   }
 
   // 6. Weekly Mock Tests & MCQs
-  static Future<List<dynamic>> getMockTests({String? subject, String? classGrade, String? category, String? subCategory, bool freeOnly = false}) async {
+  static Future<List<dynamic>> getMockTests({String? subject, String? classGrade, String? category, String? subCategory, String? taxonomyPath, String? testType, bool? isFree, bool freeOnly = false}) async {
     final q = <String, String>{};
     if (subject != null && subject.isNotEmpty) q['subject'] = subject;
     if (classGrade != null && classGrade.isNotEmpty) q['classGrade'] = classGrade;
     if (category != null && category.isNotEmpty) q['category'] = category;
     if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
+    if (taxonomyPath != null && taxonomyPath.isNotEmpty) q['taxonomyPath'] = taxonomyPath;
+    if (testType != null && testType.isNotEmpty) q['testType'] = testType;
+    if (isFree != null) q['isFree'] = isFree ? 'true' : 'false';
     if (freeOnly) q['freeOnly'] = 'true';
 
     final uri = Uri.parse('$baseUrl/student/mock-tests').replace(queryParameters: q);
@@ -996,5 +999,19 @@ class ApiService {
     try {
       await http.post(Uri.parse('$baseUrl/notifications/mark-read'), headers: await _headers());
     } catch (_) {}
+  }
+
+  static Future<List<dynamic>> getCatalogTaxonomyTree({String scope = 'BOTH'}) async {
+    try {
+      final uri = Uri.parse('$baseUrl/catalog/taxonomy-tree').replace(queryParameters: {'scope': scope});
+      final res = await http.get(uri, headers: await _headers());
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['tree'] is List) {
+          return decoded['tree'] as List<dynamic>;
+        }
+      }
+    } catch (_) {}
+    return [];
   }
 }

@@ -213,7 +213,23 @@ export default function App() {
     premiumTests: [],
     teacherTests: [],
     pendingTests: [],
+    deletedBatches: [],
+    deletedTests: [],
   });
+  const [taxonomyData, setTaxonomyData] = useState({ nodes: [], tree: [], deletedNodes: [] });
+  const [expandedTreeIds, setExpandedTreeIds] = useState({});
+  const [showDeletedTaxNodes, setShowDeletedTaxNodes] = useState(false);
+  const [taxNodeForm, setTaxNodeForm] = useState({
+    id: null,
+    parentId: '',
+    name: '',
+    scope: 'BOTH',
+    thumbnailUrl: '',
+    accentColor: '#FF6B00',
+    sortOrder: 0,
+    isActive: true,
+  });
+  const [savingTaxNode, setSavingTaxNode] = useState(false);
   const [payoutsQueue, setPayoutsQueue] = useState([]);
   const [newPremBatch, setNewPremBatch] = useState({
     title: '',
@@ -221,6 +237,9 @@ export default function App() {
     ...getTaxonomyState('Academic & Entrance', 'Secondary School (Class 9 & 10)', 'Class 10 (Board)', 'CBSE Board'),
     thumbnailUrl: '',
     monthlyFee: 499,
+    originalPrice: '',
+    isFree: false,
+    isActive: true,
     scheduleText: 'Recorded + Live',
     targetAudience: 'student',
     commissionPercent: 10,
@@ -229,19 +248,25 @@ export default function App() {
     title: '',
     subject: 'General',
     ...getTaxonomyState('One-Day Exams', 'SSC Exams', 'SSC CGL', 'SSC CGL'),
+    testType: 'FULL_LENGTH_MOCK',
     thumbnailUrl: '',
     durationMinutes: 30,
     totalMarks: 50,
     validityDays: 180,
     languageLabel: 'Bilingual (EN/HI)',
     price: 99,
+    originalPrice: '',
     isFree: false,
+    isActive: true,
     targetAudience: 'student',
     commissionPercent: 10,
   });
   const [premTestPdfFile, setPremTestPdfFile] = useState(null);
-  const [tsFolderForm, setTsFolderForm] = useState({ folderName: '', description: '', thumbnailUrl: '' });
-  const [tsChildTestForm, setTsChildTestForm] = useState({ folderId: null, title: '', subject: 'General', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
+  const [tsFolderForm, setTsFolderForm] = useState({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 });
+  const [tsChildTestForm, setTsChildTestForm] = useState({ id: null, folderId: null, title: '', subject: 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
+  const [batchFolderForm, setBatchFolderForm] = useState({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 });
+  const [batchItemForm, setBatchItemForm] = useState({ id: null, folderId: null, title: '', itemType: 'Video', youtubeUrl: '', fileUrl: '', durationMinutes: 45, isFreePreview: false, thumbnailUrl: '' });
+  const [savingBatchItem, setSavingBatchItem] = useState(false);
   const [savingTsItem, setSavingTsItem] = useState(false);
   const [uploadingThumb, setUploadingThumb] = useState(false);
   const [creatingPremTest, setCreatingPremTest] = useState(false);
@@ -503,8 +528,30 @@ export default function App() {
       fetchPaymentProofs(),
       fetchAiStudio(),
       fetchPremiumCatalog(),
+      fetchTaxonomyTree(),
       fetchPayoutsQueue(),
     ]);
+  };
+
+  const fetchTaxonomyTree = async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/catalog/taxonomy-nodes?includeDeleted=true`);
+      if (res.ok) {
+        const d = await res.json();
+        setTaxonomyData({
+          nodes: d.nodes || [],
+          tree: d.tree || [],
+          deletedNodes: d.deletedNodes || [],
+        });
+      }
+    } catch (_) {}
+  };
+
+  const resolveMediaUrl = (u) => {
+    if (!u) return '';
+    const s = String(u).trim();
+    if (s.startsWith('/uploads')) return `https://api.tutorsetuindia.online${s}`;
+    return s;
   };
 
   const fetchPremiumCatalog = async () => {
@@ -512,6 +559,16 @@ export default function App() {
       const res = await authFetch(`${API_BASE}/premium-catalog`);
       if (res.ok) setPremiumCatalog(await res.json());
     } catch (_) {}
+  };
+
+  const refreshAndSyncModalBatch = async (batchId) => {
+    const catRes = await authFetch(`${API_BASE}/premium-catalog`);
+    if (catRes.ok) {
+      const catJson = await catRes.json();
+      setPremiumCatalog(catJson);
+      const refreshed = [...(catJson.premiumBatches || []), ...(catJson.teacherBatches || [])].find((x) => x.id === batchId);
+      if (refreshed) setModalData(refreshed);
+    }
   };
 
   const fetchPayoutsQueue = async () => {
@@ -546,24 +603,388 @@ export default function App() {
     }
   };
 
-  const renderTaxonomySelects = (obj, setter) => {
-    const cur = getTaxonomyState(obj.taxTab, obj.categoryName, obj.subCategoryName, obj.taxStage || obj.classGrade);
+  const renderTaxonomySelects = (obj, setter, scopeFilter = 'BOTH') => {
+    const filterTreeByScope = (nodes) => {
+      if (!Array.isArray(nodes)) return [];
+      return nodes
+        .filter((n) => n.isActive !== false && (scopeFilter === 'BOTH' || n.scope === 'BOTH' || n.scope === scopeFilter))
+        .map((n) => ({ ...n, children: filterTreeByScope(n.children || []) }));
+    };
+
+    const liveRoots = filterTreeByScope(taxonomyData.tree);
+    if (liveRoots.length === 0) {
+      const cur = getTaxonomyState(obj.taxTab, obj.categoryName, obj.subCategoryName, obj.taxStage || obj.classGrade);
+      return (
+        <>
+          <select className="input-control" value={cur.taxTab} onChange={(e) => setter({ ...obj, ...getTaxonomyState(e.target.value) })}>
+            {Object.keys(EXAM_TAXONOMY).map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+          <select className="input-control" value={cur.categoryName} onChange={(e) => setter({ ...obj, ...getTaxonomyState(cur.taxTab, e.target.value) })}>
+            {cur.l1List.map((l1) => <option key={l1} value={l1}>{l1}</option>)}
+          </select>
+          <select className="input-control" value={cur.subCategoryName} onChange={(e) => setter({ ...obj, ...getTaxonomyState(cur.taxTab, cur.categoryName, e.target.value) })}>
+            {cur.l2List.map((l2) => <option key={l2} value={l2}>{l2}</option>)}
+          </select>
+          <select className="input-control" value={cur.taxStage} onChange={(e) => setter({ ...obj, ...getTaxonomyState(cur.taxTab, cur.categoryName, cur.subCategoryName, e.target.value) })}>
+            {cur.l3List.map((l3) => <option key={l3} value={l3}>{l3}</option>)}
+          </select>
+        </>
+      );
+    }
+
+    const parts = String(obj.taxonomyPath || '').split('>').map((s) => s.trim()).filter(Boolean);
+    const levels = [];
+    let currentOptions = liveRoots;
+    let depth = 0;
+    while (currentOptions.length > 0 && depth < 8) {
+      const targetName = parts[depth] || (depth === 1 ? obj.categoryName : depth === 2 ? obj.subCategoryName : depth === 3 ? obj.classGrade : '');
+      const selected = currentOptions.find((n) => n.name.toLowerCase() === String(targetName || '').toLowerCase()) || currentOptions[0];
+      levels.push({ options: currentOptions, selected });
+      currentOptions = selected.children || [];
+      depth += 1;
+    }
+
+    const applyPathFromChain = (chainNodes) => {
+      const names = chainNodes.map((n) => n.name);
+      setter({
+        ...obj,
+        taxTab: names[0] || '',
+        categoryName: names[1] || names[0] || '',
+        subCategoryName: names[2] || names[1] || names[0] || '',
+        classGrade: names[names.length - 1] || '',
+        taxStage: names[names.length - 1] || '',
+        taxonomyPath: names.join(' > '),
+      });
+    };
+
+    const handleSelectAtDepth = (lvlIdx, chosenId) => {
+      const chosen = levels[lvlIdx].options.find((n) => String(n.id) === String(chosenId));
+      if (!chosen) return;
+      const newChain = [...levels.slice(0, lvlIdx).map((l) => l.selected), chosen];
+      let cursor = chosen;
+      let guard = 0;
+      while (cursor.children && cursor.children.length > 0 && guard++ < 8) {
+        cursor = cursor.children[0];
+        newChain.push(cursor);
+      }
+      applyPathFromChain(newChain);
+    };
+
     return (
       <>
-        <select className="input-control" value={cur.taxTab} onChange={(e) => setter({ ...obj, ...getTaxonomyState(e.target.value) })}>
-          {Object.keys(EXAM_TAXONOMY).map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <select className="input-control" value={cur.categoryName} onChange={(e) => setter({ ...obj, ...getTaxonomyState(cur.taxTab, e.target.value) })}>
-          {cur.l1List.map((l1) => <option key={l1} value={l1}>{l1}</option>)}
-        </select>
-        <select className="input-control" value={cur.subCategoryName} onChange={(e) => setter({ ...obj, ...getTaxonomyState(cur.taxTab, cur.categoryName, e.target.value) })}>
-          {cur.l2List.map((l2) => <option key={l2} value={l2}>{l2}</option>)}
-        </select>
-        <select className="input-control" value={cur.taxStage} onChange={(e) => setter({ ...obj, ...getTaxonomyState(cur.taxTab, cur.categoryName, cur.subCategoryName, e.target.value) })}>
-          {cur.l3List.map((l3) => <option key={l3} value={l3}>{l3}</option>)}
-        </select>
+        {levels.map((lvl, idx) => (
+          <select
+            key={`dyn-tax-${idx}`}
+            className="input-control"
+            value={lvl.selected.id}
+            onChange={(e) => handleSelectAtDepth(idx, e.target.value)}
+          >
+            {lvl.options.map((n) => (
+              <option key={n.id} value={n.id}>{n.name}</option>
+            ))}
+          </select>
+        ))}
       </>
     );
+  };
+
+  const handleSaveTaxNode = async (e) => {
+    e.preventDefault();
+    if (!taxNodeForm.name.trim()) return;
+    setSavingTaxNode(true);
+    try {
+      const payload = {
+        parentId: taxNodeForm.parentId ? Number(taxNodeForm.parentId) : null,
+        name: taxNodeForm.name.trim(),
+        scope: taxNodeForm.scope || 'BOTH',
+        thumbnailUrl: taxNodeForm.thumbnailUrl.trim() || null,
+        accentColor: taxNodeForm.accentColor || '#FF6B00',
+        sortOrder: Number(taxNodeForm.sortOrder || 0),
+        isActive: taxNodeForm.isActive !== false,
+      };
+      const url = taxNodeForm.id
+        ? `${API_BASE}/catalog/taxonomy-nodes/${taxNodeForm.id}/update`
+        : `${API_BASE}/catalog/taxonomy-nodes`;
+      const res = await authFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showNotification(data.message || 'Folder saved!');
+        setActiveModal(null);
+        fetchTaxonomyTree();
+      } else {
+        showNotification(data.message || 'Failed to save folder.');
+      }
+    } finally {
+      setSavingTaxNode(false);
+    }
+  };
+
+  const handleToggleTaxNodeActive = async (node) => {
+    const res = await authFetch(`${API_BASE}/catalog/taxonomy-nodes/${node.id}/update`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        parentId: node.parentId,
+        name: node.name,
+        scope: node.scope,
+        thumbnailUrl: node.thumbnailUrl,
+        accentColor: node.accentColor,
+        sortOrder: node.sortOrder,
+        isActive: !node.isActive,
+      }),
+    });
+    if (res.ok) {
+      showNotification(`Folder ${!node.isActive ? 'enabled' : 'disabled'}.`);
+      fetchTaxonomyTree();
+    }
+  };
+
+  const handleMoveTaxNode = async (siblings, index, dir) => {
+    const targetIdx = index + dir;
+    if (targetIdx < 0 || targetIdx >= siblings.length) return;
+    const reordered = [...siblings];
+    const tmp = reordered[index];
+    reordered[index] = reordered[targetIdx];
+    reordered[targetIdx] = tmp;
+    const items = reordered.map((n, i) => ({ id: n.id, sortOrder: i + 1 }));
+    const res = await authFetch(`${API_BASE}/catalog/taxonomy-nodes/reorder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items }),
+    });
+    if (res.ok) fetchTaxonomyTree();
+  };
+
+  const handleDeleteTaxNode = async (node) => {
+    if (!window.confirm(`Delete folder "${node.name}"?`)) return;
+    let res = await authFetch(`${API_BASE}/catalog/taxonomy-nodes/${node.id}/delete`, { method: 'POST' });
+    if (res.status === 409) {
+      const warn = await res.json().catch(() => ({}));
+      if (!window.confirm(`${warn.message || 'This folder has sub-folders.'}\n\nDelete this folder AND all its sub-folders?`)) return;
+      res = await authFetch(`${API_BASE}/catalog/taxonomy-nodes/${node.id}/delete?cascade=true`, { method: 'POST' });
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      showNotification(data.message || 'Folder deleted.');
+      fetchTaxonomyTree();
+    } else {
+      showNotification(data.message || 'Delete failed.');
+    }
+  };
+
+  const handleRestoreTaxNode = async (nodeId) => {
+    const res = await authFetch(`${API_BASE}/catalog/taxonomy-nodes/${nodeId}/restore`, { method: 'POST' });
+    if (res.ok) {
+      showNotification('Folder restored!');
+      fetchTaxonomyTree();
+    }
+  };
+
+  const renderTaxonomyTreeNode = (node, siblings, idx, depth = 0) => {
+    const children = node.children || [];
+    const hasChildren = children.length > 0;
+    const isExpanded = expandedTreeIds[node.id] ?? depth === 0;
+    const scopeBadge = node.scope === 'BATCH' ? 'Batches Only' : node.scope === 'TEST_SERIES' ? 'Test Series Only' : 'Both';
+    const thumb = resolveMediaUrl(node.thumbnailUrl);
+
+    return (
+      <div key={`tn-${node.id}`} style={{ marginLeft: depth > 0 ? '20px' : 0, borderLeft: depth > 0 ? '2px solid #e2e8f0' : 'none', paddingLeft: depth > 0 ? '10px' : 0, marginTop: '6px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '8px 10px', borderRadius: '8px', background: node.isActive ? (depth === 0 ? '#eff6ff' : '#f8fafc') : '#fef2f2', border: '1px solid #e2e8f0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={{ padding: '2px 7px', minWidth: '28px' }}
+              onClick={() => setExpandedTreeIds((p) => ({ ...p, [node.id]: !isExpanded }))}
+              title={hasChildren ? (isExpanded ? 'Collapse' : 'Expand') : 'No sub-folders'}
+            >
+              {hasChildren ? (isExpanded ? '▾' : '▸') : '•'}
+            </button>
+            {thumb ? (
+              <img src={thumb} alt="" style={{ width: '26px', height: '26px', borderRadius: '6px', objectFit: 'cover' }} />
+            ) : (
+              <span>{depth === 0 ? '🗂️' : depth === 1 ? '📁' : '📂'}</span>
+            )}
+            <strong style={{ color: '#0a1f5c', fontSize: '13.5px' }}>{node.name}</strong>
+            <span className="badge badge-blue" style={{ fontSize: '10.5px' }}>{scopeBadge}</span>
+            {!node.isActive && <span className="badge badge-red" style={{ fontSize: '10.5px' }}>Hidden</span>}
+            <small style={{ color: '#64748b' }}>({children.length} sub)</small>
+          </div>
+          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-orange btn-sm"
+              onClick={() => {
+                setTaxNodeForm({ id: null, parentId: String(node.id), name: '', scope: node.scope || 'BOTH', thumbnailUrl: '', accentColor: '#1652E6', sortOrder: children.length + 1, isActive: true });
+                openModal('taxNodeModal', node);
+              }}
+            >
+              + Sub-Folder
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                setTaxNodeForm({ id: node.id, parentId: node.parentId ? String(node.parentId) : '', name: node.name, scope: node.scope || 'BOTH', thumbnailUrl: node.thumbnailUrl || '', accentColor: node.accentColor || '#FF6B00', sortOrder: node.sortOrder || 0, isActive: node.isActive !== false });
+                openModal('taxNodeModal', node);
+              }}
+            >
+              Edit
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" disabled={idx === 0} onClick={() => handleMoveTaxNode(siblings, idx, -1)} title="Move Up">↑</button>
+            <button type="button" className="btn btn-outline btn-sm" disabled={idx === siblings.length - 1} onClick={() => handleMoveTaxNode(siblings, idx, 1)} title="Move Down">↓</button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => handleToggleTaxNodeActive(node)}>{node.isActive ? 'Disable' : 'Enable'}</button>
+            <button type="button" className="btn btn-reject btn-sm" onClick={() => handleDeleteTaxNode(node)}>Delete</button>
+          </div>
+        </div>
+        {hasChildren && isExpanded && (
+          <div>
+            {children.map((ch, cIdx) => renderTaxonomyTreeNode(ch, children, cIdx, depth + 1))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const handleSaveBatchFolder = async (batchId, e) => {
+    e.preventDefault();
+    if (!batchFolderForm.folderName.trim()) return;
+    setSavingBatchItem(true);
+    try {
+      const url = batchFolderForm.id
+        ? `${API_BASE}/premium-catalog/batches/folders/${batchFolderForm.id}/update`
+        : `${API_BASE}/premium-catalog/batches/${batchId}/folders`;
+      const res = await authFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          folderName: batchFolderForm.folderName.trim(),
+          description: batchFolderForm.description.trim() || null,
+          thumbnailUrl: batchFolderForm.thumbnailUrl.trim() || null,
+          sortOrder: Number(batchFolderForm.sortOrder || 0),
+        }),
+      });
+      if (res.ok) {
+        showNotification(batchFolderForm.id ? 'Subject folder updated!' : 'Subject folder created!');
+        setBatchFolderForm({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 });
+        await refreshAndSyncModalBatch(batchId);
+      }
+    } finally {
+      setSavingBatchItem(false);
+    }
+  };
+
+  const handleMoveBatchFolder = async (batchId, folders, index, dir) => {
+    const targetIdx = index + dir;
+    if (targetIdx < 0 || targetIdx >= folders.length) return;
+    const reordered = [...folders];
+    const tmp = reordered[index];
+    reordered[index] = reordered[targetIdx];
+    reordered[targetIdx] = tmp;
+    const res = await authFetch(`${API_BASE}/premium-catalog/batches/folders/reorder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: reordered.map((f, i) => ({ id: f.id, sortOrder: i + 1 })) }),
+    });
+    if (res.ok) await refreshAndSyncModalBatch(batchId);
+  };
+
+  const handleDeleteBatchFolder = async (batchId, folderId) => {
+    if (!window.confirm('Delete this subject folder and its classes/items?')) return;
+    const res = await authFetch(`${API_BASE}/premium-catalog/batches/folders/${folderId}/delete`, { method: 'POST' });
+    if (res.ok) {
+      showNotification('Batch folder deleted.');
+      await refreshAndSyncModalBatch(batchId);
+    }
+  };
+
+  const handleSaveBatchItem = async (batchId, e) => {
+    e.preventDefault();
+    if (!batchItemForm.title.trim() || !batchItemForm.folderId) return;
+    setSavingBatchItem(true);
+    try {
+      const url = batchItemForm.id
+        ? `${API_BASE}/premium-catalog/items/${batchItemForm.id}/update`
+        : `${API_BASE}/premium-catalog/folders/${batchItemForm.folderId}/items`;
+      const res = await authFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: batchItemForm.title.trim(),
+          itemType: batchItemForm.itemType || 'Video',
+          youtubeUrl: batchItemForm.youtubeUrl.trim() || null,
+          fileUrl: batchItemForm.fileUrl.trim() || null,
+          durationMinutes: Number(batchItemForm.durationMinutes || 45),
+          isFreePreview: Boolean(batchItemForm.isFreePreview),
+          thumbnailUrl: batchItemForm.thumbnailUrl.trim() || null,
+        }),
+      });
+      if (res.ok) {
+        showNotification(batchItemForm.id ? 'Lecture/item updated!' : 'Lecture/item added!');
+        setBatchItemForm({ id: null, folderId: null, title: '', itemType: 'Video', youtubeUrl: '', fileUrl: '', durationMinutes: 45, isFreePreview: false, thumbnailUrl: '' });
+        await refreshAndSyncModalBatch(batchId);
+      }
+    } finally {
+      setSavingBatchItem(false);
+    }
+  };
+
+  const handleDeleteBatchItem = async (batchId, itemId) => {
+    if (!window.confirm('Delete this lecture / item?')) return;
+    const res = await authFetch(`${API_BASE}/premium-catalog/items/${itemId}/delete`, { method: 'POST' });
+    if (res.ok) {
+      showNotification('Item deleted.');
+      await refreshAndSyncModalBatch(batchId);
+    }
+  };
+
+  const handleTogglePremActive = async (kind, id) => {
+    const endpoint = kind === 'batch'
+      ? `${API_BASE}/premium-catalog/batches/${id}/toggle-active`
+      : `${API_BASE}/premium-catalog/mock-tests/${id}/toggle-active`;
+    const res = await authFetch(endpoint, { method: 'POST' });
+    if (res.ok) {
+      const d = await res.json().catch(() => ({}));
+      showNotification(d.message || 'Status updated.');
+      fetchPremiumCatalog();
+    }
+  };
+
+  const handleDeletePremItem = async (kind, id) => {
+    if (!window.confirm(`Delete this ${kind === 'batch' ? 'Batch' : 'Test Series'}? You can restore it from the Deleted Archive.`)) return;
+    const endpoint = kind === 'batch'
+      ? `${API_BASE}/premium-catalog/batches/${id}/delete`
+      : `${API_BASE}/premium-catalog/mock-tests/${id}/delete`;
+    const res = await authFetch(endpoint, { method: 'POST' });
+    if (res.ok) {
+      showNotification('Moved to deleted archive.');
+      fetchPremiumCatalog();
+    }
+  };
+
+  const handleRestorePremItem = async (kind, id) => {
+    const endpoint = kind === 'batch'
+      ? `${API_BASE}/premium-catalog/batches/${id}/restore`
+      : `${API_BASE}/premium-catalog/mock-tests/${id}/restore`;
+    const res = await authFetch(endpoint, { method: 'POST' });
+    if (res.ok) {
+      showNotification('Restored!');
+      fetchPremiumCatalog();
+    }
+  };
+
+  const refreshAndSyncModalSeries = async (seriesId) => {
+    const catRes = await authFetch(`${API_BASE}/premium-catalog`);
+    if (catRes.ok) {
+      const catJson = await catRes.json();
+      setPremiumCatalog(catJson);
+      const refreshed = [...(catJson.premiumTests || []), ...(catJson.teacherTests || [])].find((x) => x.id === seriesId);
+      if (refreshed) setModalData(refreshed);
+    }
   };
 
   const handleCreateTsFolder = async (seriesId, e) => {
@@ -571,25 +992,42 @@ export default function App() {
     if (!tsFolderForm.folderName.trim()) return;
     setSavingTsItem(true);
     try {
-      const res = await authFetch(`${API_BASE}/premium-catalog/test-series/${seriesId}/folders`, {
+      const url = tsFolderForm.id
+        ? `${API_BASE}/premium-catalog/test-series/folders/${tsFolderForm.id}/update`
+        : `${API_BASE}/premium-catalog/test-series/${seriesId}/folders`;
+      const res = await authFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(tsFolderForm),
+        body: JSON.stringify({
+          folderName: tsFolderForm.folderName.trim(),
+          description: (tsFolderForm.description || '').trim() || null,
+          thumbnailUrl: (tsFolderForm.thumbnailUrl || '').trim() || null,
+          sortOrder: Number(tsFolderForm.sortOrder || 0),
+        }),
       });
       if (res.ok) {
-        showNotification('Test Series folder created!');
-        setTsFolderForm({ folderName: '', description: '', thumbnailUrl: '' });
-        const catRes = await authFetch(`${API_BASE}/premium-catalog`);
-        if (catRes.ok) {
-          const catJson = await catRes.json();
-          setPremiumCatalog(catJson);
-          const refreshed = [...(catJson.premiumTests || []), ...(catJson.teacherTests || [])].find((x) => x.id === seriesId);
-          if (refreshed) setModalData(refreshed);
-        }
+        showNotification(tsFolderForm.id ? 'Test Series folder updated!' : 'Test Series folder created!');
+        setTsFolderForm({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 });
+        await refreshAndSyncModalSeries(seriesId);
       }
     } finally {
       setSavingTsItem(false);
     }
+  };
+
+  const handleMoveTsFolder = async (seriesId, folders, index, dir) => {
+    const targetIdx = index + dir;
+    if (targetIdx < 0 || targetIdx >= folders.length) return;
+    const reordered = [...folders];
+    const tmp = reordered[index];
+    reordered[index] = reordered[targetIdx];
+    reordered[targetIdx] = tmp;
+    const res = await authFetch(`${API_BASE}/premium-catalog/test-series/folders/reorder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: reordered.map((f, i) => ({ id: f.id, sortOrder: i + 1 })) }),
+    });
+    if (res.ok) await refreshAndSyncModalSeries(seriesId);
   };
 
   const handleDeleteTsFolder = async (seriesId, folderId) => {
@@ -597,13 +1035,7 @@ export default function App() {
     const res = await authFetch(`${API_BASE}/premium-catalog/test-series/folders/${folderId}/delete`, { method: 'POST' });
     if (res.ok) {
       showNotification('Folder deleted.');
-      const catRes = await authFetch(`${API_BASE}/premium-catalog`);
-      if (catRes.ok) {
-        const catJson = await catRes.json();
-        setPremiumCatalog(catJson);
-        const refreshed = [...(catJson.premiumTests || []), ...(catJson.teacherTests || [])].find((x) => x.id === seriesId);
-        if (refreshed) setModalData(refreshed);
-      }
+      await refreshAndSyncModalSeries(seriesId);
     }
   };
 
@@ -612,7 +1044,10 @@ export default function App() {
     if (!tsChildTestForm.title.trim() || !tsChildTestForm.folderId) return;
     setSavingTsItem(true);
     try {
-      const res = await authFetch(`${API_BASE}/premium-catalog/mock-tests`, {
+      const url = tsChildTestForm.id
+        ? `${API_BASE}/premium-catalog/mock-tests/${tsChildTestForm.id}/update`
+        : `${API_BASE}/premium-catalog/mock-tests`;
+      const res = await authFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -624,34 +1059,39 @@ export default function App() {
           taxonomyPath: series.taxonomyPath,
           durationMinutes: Number(tsChildTestForm.durationMinutes || 30),
           totalMarks: Number(tsChildTestForm.totalMarks || 50),
+          testType: tsChildTestForm.testType || 'FULL_LENGTH_MOCK',
           price: 0,
           isFree: series.isFree,
-          isFreePreview: tsChildTestForm.isFreePreview,
-          thumbnailUrl: tsChildTestForm.thumbnailUrl || null,
+          isFreePreview: Boolean(tsChildTestForm.isFreePreview),
+          thumbnailUrl: tsChildTestForm.thumbnailUrl || '',
           testSeriesId: series.id,
           folderId: tsChildTestForm.folderId,
           targetAudience: series.targetAudience || 'student',
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.test?.id) {
+      const savedId = data?.test?.id || tsChildTestForm.id;
+      if (res.ok && savedId) {
         if (tsChildTestForm.pdfFile) {
-          showNotification('Test added! Extracting up to 200 questions from PDF via AI...');
-          await handleExtractPdfForTest(data.test.id, tsChildTestForm.pdfFile, true);
+          showNotification('Test saved! Extracting up to 200 questions from PDF via AI...');
+          await handleExtractPdfForTest(savedId, tsChildTestForm.pdfFile, true);
         } else {
-          showNotification('Mock test added to folder!');
+          showNotification(tsChildTestForm.id ? 'Mock test updated!' : 'Mock test added to folder!');
         }
-        setTsChildTestForm({ folderId: null, title: '', subject: series.subject || 'General', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
-        const catRes = await authFetch(`${API_BASE}/premium-catalog`);
-        if (catRes.ok) {
-          const catJson = await catRes.json();
-          setPremiumCatalog(catJson);
-          const refreshed = [...(catJson.premiumTests || []), ...(catJson.teacherTests || [])].find((x) => x.id === series.id);
-          if (refreshed) setModalData(refreshed);
-        }
+        setTsChildTestForm({ id: null, folderId: null, title: '', subject: series.subject || 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
+        await refreshAndSyncModalSeries(series.id);
       }
     } finally {
       setSavingTsItem(false);
+    }
+  };
+
+  const handleDeleteChildTestInFolder = async (seriesId, testId) => {
+    if (!window.confirm('Delete this test?')) return;
+    const res = await authFetch(`${API_BASE}/premium-catalog/mock-tests/${testId}/delete`, { method: 'POST' });
+    if (res.ok) {
+      showNotification('Test deleted.');
+      await refreshAndSyncModalSeries(seriesId);
     }
   };
 
@@ -674,15 +1114,24 @@ export default function App() {
   const handleCreatePremBatch = async (e) => {
     e.preventDefault();
     try {
+      const payload = {
+        ...newPremBatch,
+        monthlyFee: newPremBatch.isFree ? 0 : Number(newPremBatch.monthlyFee || 0),
+        originalPrice: newPremBatch.originalPrice ? Number(newPremBatch.originalPrice) : null,
+        isFree: Boolean(newPremBatch.isFree || Number(newPremBatch.monthlyFee || 0) <= 0),
+        isActive: newPremBatch.isActive !== false,
+        classGrade: newPremBatch.subCategoryName || newPremBatch.classGrade,
+      };
       const res = await authFetch(`${API_BASE}/premium-catalog/batches`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...newPremBatch, classGrade: newPremBatch.subCategoryName || newPremBatch.classGrade }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         showNotification('Premium Batch created!');
-        setNewPremBatch({ ...newPremBatch, title: '', thumbnailUrl: '' });
+        setNewPremBatch({ ...newPremBatch, title: '', thumbnailUrl: '', originalPrice: '' });
         fetchPremiumCatalog();
+        fetchTaxonomyTree();
       }
     } catch (_) {}
   };
@@ -691,10 +1140,18 @@ export default function App() {
     e.preventDefault();
     setCreatingPremTest(true);
     try {
+      const payload = {
+        ...newPremTest,
+        price: newPremTest.isFree ? 0 : Number(newPremTest.price || 0),
+        originalPrice: newPremTest.originalPrice ? Number(newPremTest.originalPrice) : null,
+        isFree: Boolean(newPremTest.isFree || Number(newPremTest.price || 0) <= 0),
+        isActive: newPremTest.isActive !== false,
+        classGrade: newPremTest.subCategoryName || newPremTest.classGrade,
+      };
       const res = await authFetch(`${API_BASE}/premium-catalog/mock-tests`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...newPremTest, classGrade: newPremTest.subCategoryName || newPremTest.classGrade }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.test?.id) {
@@ -706,7 +1163,8 @@ export default function App() {
           showNotification('Premium Test Series created!');
           fetchPremiumCatalog();
         }
-        setNewPremTest({ ...newPremTest, title: '', thumbnailUrl: '' });
+        setNewPremTest({ ...newPremTest, title: '', thumbnailUrl: '', originalPrice: '' });
+        fetchTaxonomyTree();
       } else {
         showNotification(data.message || 'Failed to create test series.');
       }
@@ -1575,7 +2033,10 @@ export default function App() {
     if (nextTab === 'users') fetchUsers();
     if (nextTab === 'docs') fetchDocuments();
     if (nextTab === 'batches') fetchBatches();
-    if (nextTab === 'premiumCatalog') fetchPremiumCatalog();
+    if (nextTab === 'premiumCatalog') {
+      fetchPremiumCatalog();
+      fetchTaxonomyTree();
+    }
     if (nextTab === 'notifications') fetchNotificationsAdmin();
     if (nextTab === 'payouts') {
       fetchAdminPaySettings();
@@ -3051,14 +3512,77 @@ export default function App() {
         {tab === 'premiumCatalog' && (
           <div>
             <div className="panel">
+              <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>🗂 Manage Folder Tree (Batches & Test Series)</h3>
+                  <small style={{ color: '#64748b' }}>Create unlimited nested folders/classes, thumbnails, visibility scope (Both / Batches Only / Test Series Only), and sort order.</small>
+                </div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-orange btn-sm"
+                    onClick={() => {
+                      setTaxNodeForm({ id: null, parentId: '', name: '', scope: 'BOTH', thumbnailUrl: '', accentColor: '#0A1F5C', sortOrder: (taxonomyData.tree || []).length + 1, isActive: true });
+                      openModal('taxNodeModal', {});
+                    }}
+                  >
+                    + Add Root Tab
+                  </button>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => setShowDeletedTaxNodes((s) => !s)}>
+                    {showDeletedTaxNodes ? 'Hide Deleted Folders' : `Deleted Archive (${(taxonomyData.deletedNodes || []).length})`}
+                  </button>
+                  <button type="button" className="btn btn-navy btn-sm" onClick={fetchTaxonomyTree}>↻ Refresh Tree</button>
+                </div>
+              </div>
+
+              {(taxonomyData.tree || []).length === 0 ? (
+                <p style={{ color: '#64748b', margin: '10px 0' }}>Loading folder tree from database...</p>
+              ) : (
+                <div style={{ maxHeight: '420px', overflowY: 'auto', paddingRight: '4px' }}>
+                  {(taxonomyData.tree || []).map((rootNode, rIdx, arr) => renderTaxonomyTreeNode(rootNode, arr, rIdx, 0))}
+                </div>
+              )}
+
+              {showDeletedTaxNodes && (
+                <div style={{ marginTop: '12px', padding: '10px', background: '#fef2f2', borderRadius: '8px' }}>
+                  <strong style={{ fontSize: '13px', color: '#991b1b' }}>Deleted Taxonomy Folders ({(taxonomyData.deletedNodes || []).length})</strong>
+                  {(taxonomyData.deletedNodes || []).length === 0 ? (
+                    <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px' }}>No deleted folders.</div>
+                  ) : (
+                    <div style={{ display: 'grid', gap: '6px', marginTop: '8px' }}>
+                      {(taxonomyData.deletedNodes || []).map((dn) => (
+                        <div key={`del-tn-${dn.id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff', padding: '6px 10px', borderRadius: '6px' }}>
+                          <span style={{ fontSize: '12.5px' }}><strong>{dn.name}</strong> <small style={{ color: '#64748b' }}>({dn.fullPath})</small></span>
+                          <button type="button" className="btn btn-approve btn-sm" onClick={() => handleRestoreTaxNode(dn.id)}>Restore</button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="panel">
               <div className="panel-header">
                 <h3>Create Admin Premium Batch / Course</h3>
               </div>
               <form onSubmit={handleCreatePremBatch} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                 <input className="input-control" placeholder="Batch Title *" required value={newPremBatch.title} onChange={(e) => setNewPremBatch({ ...newPremBatch, title: e.target.value })} />
                 <input className="input-control" placeholder="Subject" value={newPremBatch.subject} onChange={(e) => setNewPremBatch({ ...newPremBatch, subject: e.target.value })} style={{ width: '130px' }} />
-                {renderTaxonomySelects(newPremBatch, setNewPremBatch)}
-                <input className="input-control" type="number" placeholder="Fee ₹" value={newPremBatch.monthlyFee} onChange={(e) => setNewPremBatch({ ...newPremBatch, monthlyFee: Number(e.target.value) })} style={{ width: '95px' }} />
+                {renderTaxonomySelects(newPremBatch, setNewPremBatch, 'BATCH')}
+                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12.5px', fontWeight: 700, padding: '6px 10px', background: '#ecfdf5', borderRadius: '8px', color: '#065f46' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(newPremBatch.isFree)}
+                    onChange={(e) => setNewPremBatch({ ...newPremBatch, isFree: e.target.checked, monthlyFee: e.target.checked ? 0 : (newPremBatch.monthlyFee || 499) })}
+                  />
+                  Offer FREE (₹0)
+                </label>
+                {!newPremBatch.isFree && (
+                  <input className="input-control" type="number" placeholder="Fee ₹" value={newPremBatch.monthlyFee} onChange={(e) => setNewPremBatch({ ...newPremBatch, monthlyFee: Number(e.target.value) })} style={{ width: '95px' }} />
+                )}
+                <input className="input-control" type="number" placeholder="MRP ₹ (opt)" value={newPremBatch.originalPrice} onChange={(e) => setNewPremBatch({ ...newPremBatch, originalPrice: e.target.value })} style={{ width: '105px' }} />
+                <input className="input-control" placeholder="Schedule / Timing" value={newPremBatch.scheduleText} onChange={(e) => setNewPremBatch({ ...newPremBatch, scheduleText: e.target.value })} style={{ width: '150px' }} />
                 <select className="input-control" value={newPremBatch.targetAudience} onChange={(e) => setNewPremBatch({ ...newPremBatch, targetAudience: e.target.value })}>
                   <option value="student">Students Only</option>
                   <option value="teacher">Teachers Only</option>
@@ -3081,8 +3605,25 @@ export default function App() {
               <form onSubmit={handleCreatePremTest} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                 <input className="input-control" placeholder="Test Series Title *" required value={newPremTest.title} onChange={(e) => setNewPremTest({ ...newPremTest, title: e.target.value })} />
                 <input className="input-control" placeholder="Subject" value={newPremTest.subject} onChange={(e) => setNewPremTest({ ...newPremTest, subject: e.target.value })} style={{ width: '125px' }} />
-                {renderTaxonomySelects(newPremTest, setNewPremTest)}
-                <input className="input-control" type="number" placeholder="Price ₹ (0=Free)" value={newPremTest.price} onChange={(e) => setNewPremTest({ ...newPremTest, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })} style={{ width: '105px' }} />
+                <select className="input-control" value={newPremTest.testType || 'FULL_LENGTH_MOCK'} onChange={(e) => setNewPremTest({ ...newPremTest, testType: e.target.value })}>
+                  <option value="FULL_LENGTH_MOCK">Full-Length Mock</option>
+                  <option value="CHAPTER_WISE">Chapter-wise Test</option>
+                  <option value="PYQ">Previous Year (PYQ)</option>
+                  <option value="WEEKLY_TEST">Weekly Test</option>
+                </select>
+                {renderTaxonomySelects(newPremTest, setNewPremTest, 'TEST_SERIES')}
+                <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12.5px', fontWeight: 700, padding: '6px 10px', background: '#ecfdf5', borderRadius: '8px', color: '#065f46' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(newPremTest.isFree)}
+                    onChange={(e) => setNewPremTest({ ...newPremTest, isFree: e.target.checked, price: e.target.checked ? 0 : (newPremTest.price || 99) })}
+                  />
+                  Offer FREE (₹0)
+                </label>
+                {!newPremTest.isFree && (
+                  <input className="input-control" type="number" placeholder="Price ₹" value={newPremTest.price} onChange={(e) => setNewPremTest({ ...newPremTest, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })} style={{ width: '95px' }} />
+                )}
+                <input className="input-control" type="number" placeholder="MRP ₹ (opt)" value={newPremTest.originalPrice} onChange={(e) => setNewPremTest({ ...newPremTest, originalPrice: e.target.value })} style={{ width: '105px' }} />
                 <input className="input-control" type="number" placeholder="Validity (Days)" value={newPremTest.validityDays} onChange={(e) => setNewPremTest({ ...newPremTest, validityDays: Number(e.target.value) })} style={{ width: '110px' }} />
                 <input className="input-control" placeholder="Language (e.g. Bilingual)" value={newPremTest.languageLabel} onChange={(e) => setNewPremTest({ ...newPremTest, languageLabel: e.target.value })} style={{ width: '150px' }} />
                 <input className="input-control" type="number" placeholder="Comm %" value={newPremTest.commissionPercent} onChange={(e) => setNewPremTest({ ...newPremTest, commissionPercent: Number(e.target.value) })} style={{ width: '85px' }} />
@@ -3115,7 +3656,7 @@ export default function App() {
                 <tbody>
                   {(premiumCatalog.pendingBatches || []).map((b) => (
                     <tr key={`pb-${b.id}`}>
-                      <td>Batch</td><td><strong>{b.title}</strong></td><td>{b.teacherName}</td><td>₹{b.monthlyFee}</td>
+                      <td>Batch</td><td><strong>{b.title}</strong></td><td>{b.teacherName}</td><td>{b.isFree || Number(b.monthlyFee || 0) <= 0 ? 'FREE' : `₹${b.monthlyFee}`}</td>
                       <td>
                         <button className="btn btn-approve btn-sm" onClick={() => openModal('promoteContent', { itemType: 'batch', ...b })}>Approve / Configure</button>
                         <button className="btn btn-reject btn-sm" style={{ marginLeft: '6px' }} onClick={() => handlePromoteContent('batch', b.id, 'Reject', 'student', null)}>Reject</button>
@@ -3124,7 +3665,7 @@ export default function App() {
                   ))}
                   {(premiumCatalog.pendingTests || []).map((t) => (
                     <tr key={`pt-${t.id}`}>
-                      <td>Test Series</td><td><strong>{t.title}</strong><br /><small>{t.taxonomyPath || t.categoryName || ''}</small></td><td>{t.teacherName}</td><td>{t.isFree ? 'FREE' : `₹${t.price}`}</td>
+                      <td>Test Series</td><td><strong>{t.title}</strong><br /><small>{t.taxonomyPath || t.categoryName || ''}</small></td><td>{t.teacherName}</td><td>{t.isFree || Number(t.price || 0) <= 0 ? 'FREE' : `₹${t.price}`}</td>
                       <td>
                         <button className="btn btn-approve btn-sm" onClick={() => openModal('promoteContent', { itemType: 'mocktest', ...t })}>Approve / Configure</button>
                         <button className="btn btn-reject btn-sm" style={{ marginLeft: '6px' }} onClick={() => handlePromoteContent('mocktest', t.id, 'Reject', 'student', null)}>Reject</button>
@@ -3139,11 +3680,13 @@ export default function App() {
             </div>
 
             <div className="panel">
-              <div className="panel-header"><h3>Active Premium Batches & Teacher Batches (1-Click Transfer)</h3></div>
+              <div className="panel-header"><h3>Active Premium Batches & Teacher Batches (Folders, Free/Paid & Publish Control)</h3></div>
               <div className="table-wrap"><table>
-                <thead><tr><th>Title</th><th>Teacher</th><th>Audience</th><th>Fee</th><th>Comm %</th><th>Status</th><th>Action</th></tr></thead>
+                <thead><tr><th>Title</th><th>Teacher</th><th>Audience</th><th>Fee / Price</th><th>Comm %</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
-                  {[...(premiumCatalog.premiumBatches || []), ...(premiumCatalog.teacherBatches || [])].map((b) => (
+                  {[...(premiumCatalog.premiumBatches || []), ...(premiumCatalog.teacherBatches || [])].map((b) => {
+                    const isFreeB = b.isFree || Number(b.monthlyFee || 0) <= 0;
+                    return (
                     <tr key={b.id}>
                       <td>
                         <strong>{b.title}</strong>
@@ -3153,17 +3696,28 @@ export default function App() {
                       </td>
                       <td>{b.teacherName}</td>
                       <td>{b.targetAudience || 'student'}</td>
-                      <td>₹{b.monthlyFee}</td>
+                      <td>
+                        <span className={`badge ${isFreeB ? 'badge-green' : 'badge-blue'}`}>{isFreeB ? 'FREE' : `₹${b.monthlyFee}`}</span>
+                        {b.originalPrice && Number(b.originalPrice) > Number(b.monthlyFee || 0) && (
+                          <div style={{ fontSize: '11px', color: '#94a3b8', textDecoration: 'line-through' }}>₹{b.originalPrice}</div>
+                        )}
+                      </td>
                       <td>{b.commissionPercent != null ? `${b.commissionPercent}%` : 'Global'}</td>
-                      <td><span className={`badge ${b.isPremium ? 'badge-green' : ''}`}>{b.isPremium ? 'PREMIUM ✓' : 'Standard'}</span></td>
+                      <td>
+                        <span className={`badge ${b.isPremium ? 'badge-green' : ''}`}>{b.isPremium ? 'PREMIUM ✓' : 'Standard'}</span>
+                        {b.isActive === false && <div style={{ fontSize: '11px', color: '#dc2626', fontWeight: 700 }}>Hidden</div>}
+                      </td>
                       <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'batch', ...b, ...parseTaxonomyToState(b) })}>Edit</button>
+                        <button className="btn btn-navy btn-sm" onClick={() => { setBatchFolderForm({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 }); setBatchItemForm({ id: null, folderId: null, title: '', itemType: 'Video', youtubeUrl: '', fileUrl: '', durationMinutes: 45, isFreePreview: false, thumbnailUrl: '' }); openModal('manageBatchFolders', b); }}>📁 Folders & Classes</button>
+                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'batch', ...b, isFree: isFreeB, ...parseTaxonomyToState(b) })}>Edit</button>
+                        <button className="btn btn-outline btn-sm" onClick={() => handleTogglePremActive('batch', b.id)}>{b.isActive === false ? 'Publish' : 'Hide'}</button>
                         {!b.isPremium && (
                           <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'batch', ...b })}>Transfer to Premium</button>
                         )}
+                        <button className="btn btn-reject btn-sm" onClick={() => handleDeletePremItem('batch', b.id)}>Delete</button>
                       </td>
                     </tr>
-                  ))}
+                  );})}
                 </tbody>
               </table></div>
             </div>
@@ -3173,26 +3727,38 @@ export default function App() {
               <div className="table-wrap"><table>
                 <thead><tr><th>Title</th><th>Teacher</th><th>Audience</th><th>Price</th><th>Live Questions</th><th>Status</th><th>Action</th></tr></thead>
                 <tbody>
-                  {[...(premiumCatalog.premiumTests || []), ...(premiumCatalog.teacherTests || [])].map((t) => (
+                  {[...(premiumCatalog.premiumTests || []), ...(premiumCatalog.teacherTests || [])].map((t) => {
+                    const isFreeT = t.isFree || Number(t.price || 0) <= 0;
+                    return (
                     <tr key={`ptbl-${t.id}`}>
                       <td>
                         <strong>{t.title}</strong>
+                        <span className="badge badge-blue" style={{ marginLeft: '6px', fontSize: '10px' }}>{t.testType || 'FULL_LENGTH_MOCK'}</span>
                         <br />
                         <small>{t.taxonomyPath || `${t.categoryName || 'General'}${t.subCategoryName ? ` → ${t.subCategoryName}` : ''}`} • {t.subject} • {t.validityDays || 180}d • {t.languageLabel || 'Bilingual'}</small>
                         {t.thumbnailUrl && <div style={{ fontSize: '11px', color: '#15803d' }}>🖼️ Thumbnail Set</div>}
                       </td>
                       <td>{t.teacherName}</td>
                       <td>{t.targetAudience || 'student'}</td>
-                      <td>{t.isFree || Number(t.price || 0) <= 0 ? 'FREE' : `₹${t.price}`}</td>
+                      <td>
+                        <span className={`badge ${isFreeT ? 'badge-green' : 'badge-blue'}`}>{isFreeT ? 'FREE' : `₹${t.price}`}</span>
+                        {t.originalPrice && Number(t.originalPrice) > Number(t.price || 0) && (
+                          <div style={{ fontSize: '11px', color: '#94a3b8', textDecoration: 'line-through' }}>₹{t.originalPrice}</div>
+                        )}
+                      </td>
                       <td>
                         <span className="badge badge-blue">{t.folderCount ?? 0} Folders • {t.testCount ?? 0} Tests</span>
                         <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>{t.questionCount ?? 0} Standalone MCQs</div>
                         {t.testPdfUrl && <div style={{ fontSize: '11px', color: '#15803d', marginTop: '2px' }}>PDF Attached</div>}
                       </td>
-                      <td><span className={`badge ${t.isPremium ? 'badge-green' : ''}`}>{t.isPremium ? 'PREMIUM ✓' : 'Standard'}</span></td>
+                      <td>
+                        <span className={`badge ${t.isPremium ? 'badge-green' : ''}`}>{t.isPremium ? 'PREMIUM ✓' : 'Standard'}</span>
+                        {t.isActive === false && <div style={{ fontSize: '11px', color: '#dc2626', fontWeight: 700 }}>Hidden</div>}
+                      </td>
                       <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        <button className="btn btn-navy btn-sm" onClick={() => { setTsFolderForm({ folderName: '', description: '', thumbnailUrl: '' }); openModal('manageTestSeriesFolders', t); }}>📁 Folders & Tests</button>
-                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'mocktest', ...t, ...parseTaxonomyToState(t) })}>Edit</button>
+                        <button className="btn btn-navy btn-sm" onClick={() => { setTsFolderForm({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 }); setTsChildTestForm({ id: null, folderId: null, title: '', subject: t.subject || 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null }); openModal('manageTestSeriesFolders', t); }}>📁 Folders & Tests</button>
+                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'mocktest', ...t, isFree: isFreeT, ...parseTaxonomyToState(t) })}>Edit</button>
+                        <button className="btn btn-outline btn-sm" onClick={() => handleTogglePremActive('mocktest', t.id)}>{t.isActive === false ? 'Publish' : 'Hide'}</button>
                         {!t.isPremium && (
                           <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'mocktest', ...t })}>Transfer to Premium</button>
                         )}
@@ -3210,16 +3776,201 @@ export default function App() {
                             }}
                           />
                         </label>
+                        <button className="btn btn-reject btn-sm" onClick={() => handleDeletePremItem('mocktest', t.id)}>Delete</button>
                       </td>
                     </tr>
-                  ))}
+                  );})}
                 </tbody>
               </table></div>
             </div>
+
+            {((premiumCatalog.deletedBatches || []).length > 0 || (premiumCatalog.deletedTests || []).length > 0) && (
+              <div className="panel" style={{ background: '#fff5f5' }}>
+                <div className="panel-header"><h3>Deleted Batches & Test Series Archive (1-Click Restore)</h3></div>
+                <div style={{ display: 'grid', gap: '8px' }}>
+                  {(premiumCatalog.deletedBatches || []).map((db) => (
+                    <div key={`db-${db.id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff', padding: '8px 12px', borderRadius: '8px' }}>
+                      <span><strong>[Batch]</strong> {db.title} <small>({db.subject})</small></span>
+                      <button type="button" className="btn btn-approve btn-sm" onClick={() => handleRestorePremItem('batch', db.id)}>Restore Batch</button>
+                    </div>
+                  ))}
+                  {(premiumCatalog.deletedTests || []).map((dt) => (
+                    <div key={`dt-${dt.id}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff', padding: '8px 12px', borderRadius: '8px' }}>
+                      <span><strong>[Test Series]</strong> {dt.title} <small>({dt.subject})</small></span>
+                      <button type="button" className="btn btn-approve btn-sm" onClick={() => handleRestorePremItem('mocktest', dt.id)}>Restore Test Series</button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
         {/* MODALS */}
+        {activeModal === 'taxNodeModal' && (
+          <div className="modal-overlay">
+            <div className="modal-box" style={{ maxWidth: '520px', width: '95vw' }}>
+              <h3>{taxNodeForm.id ? `Edit Folder: ${taxNodeForm.name}` : 'Create Taxonomy Folder'}</h3>
+              <form onSubmit={handleSaveTaxNode} style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700 }}>
+                  Parent Folder
+                  <select className="input-control" style={{ marginTop: '4px', width: '100%' }} value={taxNodeForm.parentId} onChange={(e) => setTaxNodeForm({ ...taxNodeForm, parentId: e.target.value })}>
+                    <option value="">-- Root Tab (Top Level) --</option>
+                    {(taxonomyData.nodes || []).filter((n) => n.id !== taxNodeForm.id).map((n) => (
+                      <option key={`p-${n.id}`} value={n.id}>{n.fullPath || n.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <input className="input-control" required placeholder="Folder Name *" value={taxNodeForm.name} onChange={(e) => setTaxNodeForm({ ...taxNodeForm, name: e.target.value })} />
+                <select className="input-control" value={taxNodeForm.scope} onChange={(e) => setTaxNodeForm({ ...taxNodeForm, scope: e.target.value })}>
+                  <option value="BOTH">Scope: Both (Batches & Test Series)</option>
+                  <option value="BATCH">Scope: Batches Only</option>
+                  <option value="TEST_SERIES">Scope: Test Series Only</option>
+                </select>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input className="input-control" type="number" placeholder="Sort Order" value={taxNodeForm.sortOrder} onChange={(e) => setTaxNodeForm({ ...taxNodeForm, sortOrder: Number(e.target.value) })} style={{ width: '120px' }} />
+                  <input className="input-control" placeholder="Accent Hex (e.g. #FF6B00)" value={taxNodeForm.accentColor} onChange={(e) => setTaxNodeForm({ ...taxNodeForm, accentColor: e.target.value })} style={{ flex: 1 }} />
+                </div>
+                <input className="input-control" placeholder="Folder Thumbnail URL (optional)" value={taxNodeForm.thumbnailUrl} onChange={(e) => setTaxNodeForm({ ...taxNodeForm, thumbnailUrl: e.target.value })} />
+                <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer', textAlign: 'center' }}>
+                  {uploadingThumb ? 'Uploading Thumbnail...' : '🖼️ Upload Folder Thumbnail'}
+                  <input type="file" accept="image/*" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setTaxNodeForm((f) => ({ ...f, thumbnailUrl: u })))} />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+                  <input type="checkbox" checked={taxNodeForm.isActive !== false} onChange={(e) => setTaxNodeForm({ ...taxNodeForm, isActive: e.target.checked })} />
+                  Active (Visible in Student & Teacher Apps)
+                </label>
+                <div className="modal-actions">
+                  <button type="button" className="btn btn-outline" onClick={() => setActiveModal(null)}>Cancel</button>
+                  <button type="submit" className="btn btn-approve" disabled={savingTaxNode}>{savingTaxNode ? 'Saving...' : 'Save Folder'}</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {activeModal === 'manageBatchFolders' && (
+          <div className="modal-overlay">
+            <div className="modal-box" style={{ maxWidth: '900px', width: '95vw', maxHeight: '88vh', overflowY: 'auto' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                <div>
+                  <h3 style={{ margin: 0 }}>📁 Batch Folders & Classes: {modalData.title}</h3>
+                  <small style={{ color: '#64748b' }}>{modalData.taxonomyPath || modalData.categoryName || 'General'}</small>
+                </div>
+                <button className="btn btn-outline btn-sm" onClick={() => setActiveModal(null)}>✕ Close</button>
+              </div>
+
+              <form onSubmit={(e) => handleSaveBatchFolder(modalData.id, e)} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '12px', background: '#f8fafc', borderRadius: '10px', marginBottom: '14px' }}>
+                <input className="input-control" required placeholder="Subject Folder Name *" value={batchFolderForm.folderName} onChange={(e) => setBatchFolderForm({ ...batchFolderForm, folderName: e.target.value })} style={{ flex: 2, minWidth: '180px' }} />
+                <input className="input-control" placeholder="Description (optional)" value={batchFolderForm.description} onChange={(e) => setBatchFolderForm({ ...batchFolderForm, description: e.target.value })} style={{ flex: 2, minWidth: '150px' }} />
+                <input className="input-control" placeholder="Thumb URL" value={batchFolderForm.thumbnailUrl} onChange={(e) => setBatchFolderForm({ ...batchFolderForm, thumbnailUrl: e.target.value })} style={{ width: '130px' }} />
+                <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                  {uploadingThumb ? '...' : '🖼️ Thumb'}
+                  <input type="file" accept="image/*" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setBatchFolderForm((f) => ({ ...f, thumbnailUrl: u })))} />
+                </label>
+                <button type="submit" className="btn btn-orange btn-sm" disabled={savingBatchItem}>{batchFolderForm.id ? 'Update Folder' : '+ Add Folder'}</button>
+                {batchFolderForm.id && (
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => setBatchFolderForm({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 })}>Cancel Edit</button>
+                )}
+              </form>
+
+              {(modalData.folders || []).length === 0 ? (
+                <p style={{ color: '#64748b', textAlign: 'center', padding: '16px' }}>No subject folders inside this batch yet. Add one above!</p>
+              ) : (modalData.folders || []).map((f, fIdx, fArr) => (
+                <div key={f.id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', marginBottom: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      {f.thumbnailUrl && <img src={resolveMediaUrl(f.thumbnailUrl)} alt="" style={{ width: '48px', height: '27px', borderRadius: '6px', objectFit: 'cover' }} />}
+                      <div>
+                        <strong>📁 {f.folderName}</strong> <span className="badge badge-blue">{(f.items || []).length} Classes/Items</span>
+                        {f.description && <div style={{ fontSize: '12px', color: '#64748b' }}>{f.description}</div>}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-outline btn-sm" disabled={fIdx === 0} onClick={() => handleMoveBatchFolder(modalData.id, fArr, fIdx, -1)}>↑</button>
+                      <button type="button" className="btn btn-outline btn-sm" disabled={fIdx === fArr.length - 1} onClick={() => handleMoveBatchFolder(modalData.id, fArr, fIdx, 1)}>↓</button>
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => setBatchFolderForm({ id: f.id, folderName: f.folderName, description: f.description || '', thumbnailUrl: f.thumbnailUrl || '', sortOrder: f.sortOrder || 0 })}>Edit Folder</button>
+                      <button
+                        type="button"
+                        className="btn btn-navy btn-sm"
+                        onClick={() => setBatchItemForm({ id: null, folderId: f.id, title: '', itemType: 'Video', youtubeUrl: '', fileUrl: '', durationMinutes: 45, isFreePreview: false, thumbnailUrl: '' })}
+                      >
+                        + Add Class / PDF
+                      </button>
+                      <button type="button" className="btn btn-reject btn-sm" onClick={() => handleDeleteBatchFolder(modalData.id, f.id)}>Delete Folder</button>
+                    </div>
+                  </div>
+
+                  {batchItemForm.folderId === f.id && (
+                    <form onSubmit={(e) => handleSaveBatchItem(modalData.id, e)} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px', padding: '10px', background: '#fff7ed', borderRadius: '8px' }}>
+                      <input className="input-control" required placeholder="Lecture / Material Title *" value={batchItemForm.title} onChange={(e) => setBatchItemForm({ ...batchItemForm, title: e.target.value })} />
+                      <select className="input-control" value={batchItemForm.itemType} onChange={(e) => setBatchItemForm({ ...batchItemForm, itemType: e.target.value })}>
+                        <option value="Video">Video Lecture</option>
+                        <option value="PDF">Notes / PDF</option>
+                        <option value="MockTest">Test Link</option>
+                      </select>
+                      <input className="input-control" placeholder="YouTube URL (optional)" value={batchItemForm.youtubeUrl} onChange={(e) => setBatchItemForm({ ...batchItemForm, youtubeUrl: e.target.value })} style={{ minWidth: '170px' }} />
+                      <input className="input-control" placeholder="File / PDF URL (optional)" value={batchItemForm.fileUrl} onChange={(e) => setBatchItemForm({ ...batchItemForm, fileUrl: e.target.value })} style={{ minWidth: '150px' }} />
+                      <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                        📄 Upload PDF/File
+                        <input type="file" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setBatchItemForm((it) => ({ ...it, fileUrl: u })))} />
+                      </label>
+                      <input className="input-control" type="number" placeholder="Mins" value={batchItemForm.durationMinutes} onChange={(e) => setBatchItemForm({ ...batchItemForm, durationMinutes: Number(e.target.value) })} style={{ width: '75px' }} />
+                      <input className="input-control" placeholder="Thumb URL" value={batchItemForm.thumbnailUrl} onChange={(e) => setBatchItemForm({ ...batchItemForm, thumbnailUrl: e.target.value })} style={{ width: '130px' }} />
+                      <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                        🖼️ Thumb
+                        <input type="file" accept="image/*" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setBatchItemForm((it) => ({ ...it, thumbnailUrl: u })))} />
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', fontWeight: 700 }}>
+                        <input type="checkbox" checked={Boolean(batchItemForm.isFreePreview)} onChange={(e) => setBatchItemForm({ ...batchItemForm, isFreePreview: e.target.checked })} />
+                        Free Preview
+                      </label>
+                      <button type="submit" className="btn btn-approve btn-sm" disabled={savingBatchItem}>{savingBatchItem ? 'Saving...' : (batchItemForm.id ? 'Update Item' : 'Save Item')}</button>
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => setBatchItemForm({ id: null, folderId: null, title: '', itemType: 'Video', youtubeUrl: '', fileUrl: '', durationMinutes: 45, isFreePreview: false, thumbnailUrl: '' })}>Cancel</button>
+                    </form>
+                  )}
+
+                  {(f.items || []).length > 0 && (
+                    <div style={{ marginTop: '8px', display: 'grid', gap: '6px' }}>
+                      {(f.items || []).map((it) => (
+                        <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: '#f8fafc', borderRadius: '8px', fontSize: '12.5px', flexWrap: 'wrap', gap: '6px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            {it.thumbnailUrl && <img src={resolveMediaUrl(it.thumbnailUrl)} alt="" style={{ width: '44px', height: '25px', borderRadius: '5px', objectFit: 'cover' }} />}
+                            <div>
+                              <strong>{it.itemType === 'PDF' ? '📄' : '🎬'} {it.title}</strong> • {it.itemType} • {it.durationMinutes || 45}m
+                              {it.isFreePreview ? <span className="badge badge-green" style={{ marginLeft: '6px' }}>Free Preview</span> : <span className="badge" style={{ marginLeft: '6px' }}>Paid Locked</span>}
+                            </div>
+                          </div>
+                          <div style={{ display: 'flex', gap: '6px' }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => setBatchItemForm({
+                                id: it.id,
+                                folderId: f.id,
+                                title: it.title || '',
+                                itemType: it.itemType || 'Video',
+                                youtubeUrl: it.youtubeUrl || '',
+                                fileUrl: it.fileUrl || '',
+                                durationMinutes: it.durationMinutes || 45,
+                                isFreePreview: Boolean(it.isFreePreview),
+                                thumbnailUrl: it.thumbnailUrl || '',
+                              })}
+                            >
+                              Edit
+                            </button>
+                            <button type="button" className="btn btn-reject btn-sm" onClick={() => handleDeleteBatchItem(modalData.id, it.id)}>Delete</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {activeModal === 'editPremItem' && (
           <div className="modal-overlay">
             <div className="modal-box">
@@ -3227,20 +3978,54 @@ export default function App() {
               <div style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
                 <input className="input-control" placeholder="Title" value={modalData.title || ''} onChange={(e) => setModalData({ ...modalData, title: e.target.value })} />
                 <input className="input-control" placeholder="Subject" value={modalData.subject || ''} onChange={(e) => setModalData({ ...modalData, subject: e.target.value })} />
-                {renderTaxonomySelects(modalData, setModalData)}
+                {renderTaxonomySelects(modalData, setModalData, modalData.kind === 'batch' ? 'BATCH' : 'TEST_SERIES')}
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 700, color: '#065f46' }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(modalData.isFree)}
+                    onChange={(e) => setModalData(modalData.kind === 'batch'
+                      ? { ...modalData, isFree: e.target.checked, monthlyFee: e.target.checked ? 0 : (modalData.monthlyFee || 499) }
+                      : { ...modalData, isFree: e.target.checked, price: e.target.checked ? 0 : (modalData.price || 99) })}
+                  />
+                  Offer for FREE (₹0)
+                </label>
+                {!modalData.isFree && (
+                  <input
+                    className="input-control"
+                    type="number"
+                    placeholder={modalData.kind === 'batch' ? 'Fee ₹' : 'Price ₹'}
+                    value={modalData.kind === 'batch' ? (modalData.monthlyFee ?? 0) : (modalData.price ?? 0)}
+                    onChange={(e) => setModalData(modalData.kind === 'batch' ? { ...modalData, monthlyFee: Number(e.target.value) } : { ...modalData, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })}
+                  />
+                )}
                 <input
                   className="input-control"
                   type="number"
-                  placeholder={modalData.kind === 'batch' ? 'Fee ₹' : 'Price ₹'}
-                  value={modalData.kind === 'batch' ? (modalData.monthlyFee ?? 0) : (modalData.price ?? 0)}
-                  onChange={(e) => setModalData(modalData.kind === 'batch' ? { ...modalData, monthlyFee: Number(e.target.value) } : { ...modalData, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })}
+                  placeholder="Original Price / MRP ₹ (optional)"
+                  value={modalData.originalPrice ?? ''}
+                  onChange={(e) => setModalData({ ...modalData, originalPrice: e.target.value ? Number(e.target.value) : null })}
                 />
                 {modalData.kind === 'mocktest' && (
                   <>
+                    <select className="input-control" value={modalData.testType || 'FULL_LENGTH_MOCK'} onChange={(e) => setModalData({ ...modalData, testType: e.target.value })}>
+                      <option value="FULL_LENGTH_MOCK">Full-Length Mock</option>
+                      <option value="CHAPTER_WISE">Chapter-wise Test</option>
+                      <option value="PYQ">Previous Year (PYQ)</option>
+                      <option value="WEEKLY_TEST">Weekly Test</option>
+                    </select>
                     <input className="input-control" type="number" placeholder="Validity (Days)" value={modalData.validityDays ?? 180} onChange={(e) => setModalData({ ...modalData, validityDays: Number(e.target.value) })} />
                     <input className="input-control" placeholder="Language (e.g. Bilingual EN/HI)" value={modalData.languageLabel || ''} onChange={(e) => setModalData({ ...modalData, languageLabel: e.target.value })} />
                   </>
                 )}
+                <select className="input-control" value={modalData.targetAudience || 'student'} onChange={(e) => setModalData({ ...modalData, targetAudience: e.target.value })}>
+                  <option value="student">Students Only</option>
+                  <option value="teacher">Teachers Only</option>
+                  <option value="both">Both (Students & Teachers)</option>
+                </select>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+                  <input type="checkbox" checked={modalData.isActive !== false} onChange={(e) => setModalData({ ...modalData, isActive: e.target.checked })} />
+                  Active / Published in Apps
+                </label>
                 <input className="input-control" placeholder="Thumbnail URL" value={modalData.thumbnailUrl || ''} onChange={(e) => setModalData({ ...modalData, thumbnailUrl: e.target.value })} />
                 <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer', textAlign: 'center' }}>
                   {uploadingThumb ? 'Uploading Thumbnail...' : '🖼️ Upload Custom Thumbnail Image'}
@@ -3256,14 +4041,17 @@ export default function App() {
                   categoryName: modalData.categoryName,
                   subCategoryName: modalData.subCategoryName,
                   taxonomyPath: modalData.taxonomyPath,
-                  monthlyFee: modalData.monthlyFee ?? 0,
+                  monthlyFee: modalData.isFree ? 0 : (modalData.monthlyFee ?? 0),
                   scheduleText: modalData.scheduleText || 'Recorded + Live',
                   durationMinutes: modalData.durationMinutes || 30,
                   totalMarks: modalData.totalMarks || 50,
+                  testType: modalData.testType || 'FULL_LENGTH_MOCK',
                   validityDays: modalData.validityDays || 180,
                   languageLabel: modalData.languageLabel || 'Bilingual (EN/HI)',
-                  price: modalData.price ?? 0,
-                  isFree: (modalData.price ?? 0) <= 0,
+                  price: modalData.isFree ? 0 : (modalData.price ?? 0),
+                  originalPrice: modalData.originalPrice ?? null,
+                  isFree: Boolean(modalData.isFree || (modalData.kind === 'batch' ? (modalData.monthlyFee ?? 0) <= 0 : (modalData.price ?? 0) <= 0)),
+                  isActive: modalData.isActive !== false,
                   thumbnailUrl: modalData.thumbnailUrl || '',
                   targetAudience: modalData.targetAudience || 'student',
                   commissionPercent: modalData.commissionPercent ?? null,
@@ -3292,23 +4080,32 @@ export default function App() {
                   {uploadingThumb ? '...' : '🖼️ Thumb'}
                   <input type="file" accept="image/*" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setTsFolderForm((f) => ({ ...f, thumbnailUrl: u })))} />
                 </label>
-                <button type="submit" className="btn btn-orange btn-sm" disabled={savingTsItem}>+ Add Folder</button>
+                <button type="submit" className="btn btn-orange btn-sm" disabled={savingTsItem}>{tsFolderForm.id ? 'Update Folder' : '+ Add Folder'}</button>
+                {tsFolderForm.id && (
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => setTsFolderForm({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 })}>Cancel Edit</button>
+                )}
               </form>
 
               {(modalData.folders || []).length === 0 ? (
                 <p style={{ color: '#64748b', textAlign: 'center', padding: '16px' }}>No folders inside this Test Series yet. Add one above!</p>
-              ) : (modalData.folders || []).map((f) => (
+              ) : (modalData.folders || []).map((f, fIdx, fArr) => (
                 <div key={f.id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px', marginBottom: '12px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                    <div>
-                      <strong>📁 {f.folderName}</strong> <span className="badge badge-blue">{(f.tests || []).length} Tests</span>
-                      {f.description && <div style={{ fontSize: '12px', color: '#64748b' }}>{f.description}</div>}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      {f.thumbnailUrl && <img src={resolveMediaUrl(f.thumbnailUrl)} alt="" style={{ width: '48px', height: '27px', borderRadius: '6px', objectFit: 'cover' }} />}
+                      <div>
+                        <strong>📁 {f.folderName}</strong> <span className="badge badge-blue">{(f.tests || []).length} Tests</span>
+                        {f.description && <div style={{ fontSize: '12px', color: '#64748b' }}>{f.description}</div>}
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', gap: '6px' }}>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-outline btn-sm" disabled={fIdx === 0} onClick={() => handleMoveTsFolder(modalData.id, fArr, fIdx, -1)}>↑</button>
+                      <button type="button" className="btn btn-outline btn-sm" disabled={fIdx === fArr.length - 1} onClick={() => handleMoveTsFolder(modalData.id, fArr, fIdx, 1)}>↓</button>
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => setTsFolderForm({ id: f.id, folderName: f.folderName, description: f.description || '', thumbnailUrl: f.thumbnailUrl || '', sortOrder: f.sortOrder || 0 })}>Edit Folder</button>
                       <button
                         type="button"
                         className="btn btn-navy btn-sm"
-                        onClick={() => setTsChildTestForm({ folderId: f.id, title: '', subject: modalData.subject || 'General', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null })}
+                        onClick={() => setTsChildTestForm({ id: null, folderId: f.id, title: '', subject: modalData.subject || 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null })}
                       >
                         + Add Test in Folder
                       </button>
@@ -3320,8 +4117,19 @@ export default function App() {
                     <form onSubmit={(e) => handleAddChildTestInFolder(modalData, e)} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px', padding: '10px', background: '#fff7ed', borderRadius: '8px' }}>
                       <input className="input-control" required placeholder="Test Name *" value={tsChildTestForm.title} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, title: e.target.value })} />
                       <input className="input-control" placeholder="Subject" value={tsChildTestForm.subject} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, subject: e.target.value })} style={{ width: '120px' }} />
+                      <select className="input-control" value={tsChildTestForm.testType || 'FULL_LENGTH_MOCK'} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, testType: e.target.value })}>
+                        <option value="FULL_LENGTH_MOCK">Full-Length Mock</option>
+                        <option value="CHAPTER_WISE">Chapter-wise Test</option>
+                        <option value="PYQ">Previous Year (PYQ)</option>
+                        <option value="WEEKLY_TEST">Weekly Test</option>
+                      </select>
                       <input className="input-control" type="number" placeholder="Mins" value={tsChildTestForm.durationMinutes} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, durationMinutes: Number(e.target.value) })} style={{ width: '75px' }} />
                       <input className="input-control" type="number" placeholder="Marks" value={tsChildTestForm.totalMarks} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, totalMarks: Number(e.target.value) })} style={{ width: '80px' }} />
+                      <input className="input-control" placeholder="Thumb URL" value={tsChildTestForm.thumbnailUrl} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, thumbnailUrl: e.target.value })} style={{ width: '130px' }} />
+                      <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                        {uploadingThumb ? '...' : '🖼️ Thumb'}
+                        <input type="file" accept="image/*" hidden onChange={(e) => handleUploadThumbnailFile(e.target.files?.[0], (u) => setTsChildTestForm((it) => ({ ...it, thumbnailUrl: u })))} />
+                      </label>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}>
                         <input type="checkbox" checked={tsChildTestForm.isFreePreview} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, isFreePreview: e.target.checked })} />
                         Free Preview
@@ -3330,7 +4138,8 @@ export default function App() {
                         {tsChildTestForm.pdfFile ? `📄 ${tsChildTestForm.pdfFile.name}` : '📄 PDF (AI 200 MCQs)'}
                         <input type="file" accept=".pdf" hidden onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, pdfFile: e.target.files?.[0] || null })} />
                       </label>
-                      <button type="submit" className="btn btn-approve btn-sm" disabled={savingTsItem}>{savingTsItem ? 'Saving...' : 'Save Test'}</button>
+                      <button type="submit" className="btn btn-approve btn-sm" disabled={savingTsItem}>{savingTsItem ? 'Saving...' : (tsChildTestForm.id ? 'Update Test' : 'Save Test')}</button>
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => setTsChildTestForm({ id: null, folderId: null, title: '', subject: modalData.subject || 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null })}>Cancel</button>
                     </form>
                   )}
 
@@ -3338,24 +4147,55 @@ export default function App() {
                     <div style={{ marginTop: '8px', display: 'grid', gap: '6px' }}>
                       {(f.tests || []).map((ct) => (
                         <div key={ct.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: '#f8fafc', borderRadius: '8px', fontSize: '12.5px', flexWrap: 'wrap', gap: '6px' }}>
-                          <div>
-                            <strong>📝 {ct.title}</strong> • {ct.durationMinutes}m • {ct.questionCount ?? 0} MCQs
-                            {ct.isFreePreview && <span className="badge badge-green" style={{ marginLeft: '6px' }}>Free Preview</span>}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            {ct.thumbnailUrl && <img src={resolveMediaUrl(ct.thumbnailUrl)} alt="" style={{ width: '44px', height: '25px', borderRadius: '5px', objectFit: 'cover' }} />}
+                            <div>
+                              <strong>📝 {ct.title}</strong> • {ct.durationMinutes}m • {ct.questionCount ?? 0} MCQs
+                              <span className="badge badge-blue" style={{ marginLeft: '6px', fontSize: '10px' }}>{ct.testType || 'FULL_LENGTH_MOCK'}</span>
+                              {ct.isFree || modalData.isFree ? (
+                                <span className="badge badge-green" style={{ marginLeft: '6px' }}>FREE</span>
+                              ) : ct.isFreePreview ? (
+                                <span className="badge badge-green" style={{ marginLeft: '6px' }}>Free Preview</span>
+                              ) : (
+                                <span className="badge" style={{ marginLeft: '6px' }}>Paid</span>
+                              )}
+                            </div>
                           </div>
-                          <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
-                            {extractingTestId === ct.id ? 'Extracting...' : '⚡ Upload PDF -> 200 MCQs'}
-                            <input
-                              type="file"
-                              accept=".pdf"
-                              hidden
-                              disabled={extractingTestId === ct.id}
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (file) handleExtractPdfForTest(ct.id, file);
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => setTsChildTestForm({
+                                id: ct.id,
+                                folderId: f.id,
+                                title: ct.title || '',
+                                subject: ct.subject || modalData.subject || 'General',
+                                testType: ct.testType || 'FULL_LENGTH_MOCK',
+                                durationMinutes: ct.durationMinutes || 30,
+                                totalMarks: ct.totalMarks || 50,
+                                isFreePreview: Boolean(ct.isFreePreview),
+                                thumbnailUrl: ct.thumbnailUrl || '',
+                                pdfFile: null,
+                              })}
+                            >
+                              Edit
+                            </button>
+                            <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+                              {extractingTestId === ct.id ? 'Extracting...' : '⚡ Upload PDF -> 200 MCQs'}
+                              <input
+                                type="file"
+                                accept=".pdf"
+                                hidden
+                                disabled={extractingTestId === ct.id}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) handleExtractPdfForTest(ct.id, file);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
+                            <button type="button" className="btn btn-reject btn-sm" onClick={() => handleDeleteChildTestInFolder(modalData.id, ct.id)}>Delete</button>
+                          </div>
                         </div>
                       ))}
                     </div>

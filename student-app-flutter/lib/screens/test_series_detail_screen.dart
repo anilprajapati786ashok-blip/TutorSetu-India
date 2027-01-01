@@ -341,7 +341,7 @@ class _TestSeriesDetailScreenState extends State<TestSeriesDetailScreen> {
                   Text((it['title'] ?? 'Mock Test').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                   const SizedBox(height: 4),
                   Text(
-                    '$mcqs MCQs${hasPdf ? ' • PDF' : ''} • ${unlocked ? 'Tap to Start Test' : 'Subscribe to Unlock 🔒'}',
+                    '$mcqs MCQs${hasPdf ? ' • PDF' : ''} • ${it['isFree'] == true || parentFree ? 'FREE' : (it['isFreePreview'] == true ? 'FREE PREVIEW' : (unlocked ? 'Unlocked ✓' : 'Paid 🔒'))}',
                     style: TextStyle(fontSize: 11.5, color: unlocked ? TutorSetuTheme.successGreen : TutorSetuTheme.saffronOrange, fontWeight: FontWeight.w600),
                   ),
                 ],
