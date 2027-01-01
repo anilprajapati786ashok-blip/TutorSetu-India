@@ -10,8 +10,8 @@ import 'learning_hub_screen.dart';
 import 'parent_dashboard_screen.dart';
 import 'nearby_tutors_map_screen.dart';
 import 'student_profile_screen.dart';
-import 'premium_catalog_screen.dart';
 import 'category_browse_screen.dart';
+import 'premium_catalog_explorer_screen.dart';
 
 class StudentHomeScreen extends StatefulWidget {
   const StudentHomeScreen({super.key});
@@ -705,7 +705,7 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                           badge: t('All Exams', 'सभी परीक्षाएं'),
                           icon: Icons.workspace_premium_rounded,
                           colors: const [Color(0xFF0B2D7A), Color(0xFF1652E6)],
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PremiumCatalogScreen(initialTab: 0))),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PremiumCatalogExplorerScreen(isTestSeries: false))),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -715,7 +715,7 @@ class _DiscoverTutorsTabState extends State<_DiscoverTutorsTab> {
                           badge: t('Mock Tests & PYQs', 'मॉक टेस्ट और PYQs'),
                           icon: Icons.quiz_rounded,
                           colors: const [Color(0xFFFF6B00), Color(0xFFE04D00)],
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PremiumCatalogScreen(initialTab: 1))),
+                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PremiumCatalogExplorerScreen(isTestSeries: true))),
                         ),
                       ),
                     ],

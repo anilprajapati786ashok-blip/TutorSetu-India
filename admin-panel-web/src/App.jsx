@@ -5,12 +5,105 @@ const AUTH_BASE = 'https://api.tutorsetuindia.online/api/auth';
 const ROOT_API = 'https://api.tutorsetuindia.online/api';
 const developerLinkedInUrl = '';
 
-const EXAM_CATEGORY_MAP = {
-  'School Classes': ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10', 'Class 11', 'Class 12', 'Class 1-5'],
-  JEE: ['JEE Main', 'JEE Advanced'],
-  NEET: ['NEET'],
-  UPSC: ['UPSC'],
-  'One Day Exams': ['SSC CGL', 'SSC CHSL', 'SSC MTS', 'UP Police', 'Delhi Police', 'Railway NTPC', 'Banking', 'UPSSSC PET'],
+const EXAM_TAXONOMY = {
+  'Academic & Entrance': {
+    'School Academics (Class 1 to 8)': {
+      'Class 1 to 5': ['All Subjects', 'Maths & Science', 'English & Hindi'],
+      'Class 6': ['All Subjects', 'Maths', 'Science', 'English & Social'],
+      'Class 7': ['All Subjects', 'Maths', 'Science', 'English & Social'],
+      'Class 8': ['All Subjects', 'Maths', 'Science', 'Olympiad Foundation'],
+    },
+    'Secondary School (Class 9 & 10)': {
+      'Class 9': ['All Subjects', 'Maths & Science', 'Foundation (JEE/NEET)'],
+      'Class 10 (Board)': ['CBSE Board', 'UP / State Board', 'ICSE Board', 'Foundation'],
+    },
+    'Senior Secondary (Class 11 & 12)': {
+      'Class 11 — Science': ['PCM (Physics, Chemistry, Maths)', 'PCB (Physics, Chemistry, Biology)', 'PCMB'],
+      'Class 11 — Commerce': ['Accountancy & Business', 'Economics & Maths', 'Complete Commerce'],
+      'Class 11 — Arts / Humanities': ['History & Polity', 'Geography & Economics', 'Complete Arts'],
+      'Class 12 (Board) — Science': ['PCM (Physics, Chemistry, Maths)', 'PCB (Physics, Chemistry, Biology)', 'PCMB'],
+      'Class 12 (Board) — Commerce': ['Accountancy & Business', 'Economics & Maths', 'Complete Commerce'],
+      'Class 12 (Board) — Arts / Humanities': ['History & Polity', 'Geography & Economics', 'Complete Arts'],
+    },
+    'Engineering Entrance (JEE)': {
+      'JEE Main': ['Class 11 Batch', 'Class 12 Batch', 'Dropper / Target', 'Crash Course'],
+      'JEE Advanced': ['Class 11 + 12 Integrated', 'Dropper / Target', 'Rank Booster'],
+    },
+    'Medical Entrance (NEET)': {
+      'NEET UG': ['Class 11 Batch', 'Class 12 Batch', 'Dropper / Target', 'NCERT Booster'],
+    },
+    'CUET & University Entrance': {
+      'CUET UG': ['Science Domain', 'Commerce Domain', 'Humanities Domain', 'General Test & Language'],
+    },
+  },
+  'UPSC & State PCS': {
+    'UPSC Civil Services (IAS/IPS)': {
+      Prelims: ['Prelims'],
+      'Mains (GS 1-4)': ['Mains (GS 1-4)'],
+      CSAT: ['CSAT'],
+      'Optional Subjects': ['Optional Subjects'],
+      'Foundation Batch': ['Foundation Batch'],
+    },
+    UPPCS: { Prelims: ['Prelims'], Mains: ['Mains'], 'UP Special': ['UP Special'] },
+    BPSC: { Prelims: ['Prelims'], Mains: ['Mains'], 'Bihar Special': ['Bihar Special'] },
+    MPPSC: { Prelims: ['Prelims'], Mains: ['Mains'] },
+    'RPSC / RAS': { Prelims: ['Prelims'], Mains: ['Mains'] },
+    'NDA / CDS / CAPF': {
+      'NDA Written': ['NDA Written'],
+      CDS: ['CDS'],
+      'CAPF AC': ['CAPF AC'],
+      'SSB Interview': ['SSB Interview'],
+    },
+  },
+  'One-Day Exams': {
+    'SSC Exams': { 'SSC CGL': ['SSC CGL'], 'SSC CHSL': ['SSC CHSL'], 'SSC MTS': ['SSC MTS'], 'SSC GD': ['SSC GD'], 'SSC CPO': ['SSC CPO'] },
+    'Police & Defence': { 'UP Police Constable': ['UP Police Constable'], 'UP Police SI': ['UP Police SI'], 'Delhi Police': ['Delhi Police'], 'Bihar Police': ['Bihar Police'], Agniveer: ['Agniveer'] },
+    'Railways (RRB)': { 'RRB NTPC': ['RRB NTPC'], 'RRB Group D': ['RRB Group D'], 'RRB ALP': ['RRB ALP'], 'RRB JE': ['RRB JE'] },
+    'Banking & Insurance': { 'IBPS PO / Clerk': ['IBPS PO / Clerk'], 'SBI PO / Clerk': ['SBI PO / Clerk'], 'RRB PO / Clerk': ['RRB PO / Clerk'], 'LIC AAO': ['LIC AAO'] },
+    'Teaching Exams (TET/CTET)': { 'CTET Paper 1 & 2': ['CTET Paper 1 & 2'], UPTET: ['UPTET'], 'Super TET': ['Super TET'], 'KVS / NVS / DSSSB': ['KVS / NVS / DSSSB'] },
+    'State UPSSSC / Others': { 'UPSSSC PET': ['UPSSSC PET'], 'UP Lekhpal': ['UP Lekhpal'], VDO: ['VDO'], 'RO / ARO': ['RO / ARO'] },
+  },
+};
+
+const getTaxonomyState = (tabName, l1Name, l2Name, l3Name) => {
+  const tabs = Object.keys(EXAM_TAXONOMY);
+  const t = tabs.includes(tabName) ? tabName : tabs[0];
+  const l1List = Object.keys(EXAM_TAXONOMY[t]);
+  const l1 = l1List.includes(l1Name) ? l1Name : l1List[0];
+  const l2List = Object.keys(EXAM_TAXONOMY[t][l1]);
+  const l2 = l2List.includes(l2Name) ? l2Name : l2List[0];
+  const l3List = EXAM_TAXONOMY[t][l1][l2] || [l2];
+  const l3 = l3List.includes(l3Name) ? l3Name : l3List[0];
+  return {
+    taxTab: t,
+    categoryName: l1,
+    subCategoryName: l2,
+    classGrade: l3 || l2,
+    taxonomyPath: `${t} > ${l1} > ${l2}${l3 && l3 !== l2 ? ` > ${l3}` : ''}`,
+    taxStage: l3,
+    l1List,
+    l2List,
+    l3List,
+  };
+};
+
+const parseTaxonomyToState = (item) => {
+  if (item?.taxonomyPath && item.taxonomyPath.includes('>')) {
+    const parts = item.taxonomyPath.split('>').map((s) => s.trim()).filter(Boolean);
+    return getTaxonomyState(parts[0], parts[1], parts[2], parts[3] || parts[2]);
+  }
+  const tabs = Object.keys(EXAM_TAXONOMY);
+  for (const t of tabs) {
+    for (const l1 of Object.keys(EXAM_TAXONOMY[t])) {
+      for (const l2 of Object.keys(EXAM_TAXONOMY[t][l1])) {
+        if (l2.toLowerCase() === String(item?.subCategoryName || item?.classGrade || '').toLowerCase() ||
+            l1.toLowerCase() === String(item?.categoryName || '').toLowerCase()) {
+          return getTaxonomyState(t, l1, l2, item?.classGrade);
+        }
+      }
+    }
+  }
+  return getTaxonomyState('Academic & Entrance');
 };
 
 const ROLE_TABS = {
@@ -122,8 +215,28 @@ export default function App() {
     pendingTests: [],
   });
   const [payoutsQueue, setPayoutsQueue] = useState([]);
-  const [newPremBatch, setNewPremBatch] = useState({ title: '', subject: 'Mathematics', classGrade: 'Class 10', categoryName: 'School Classes', subCategoryName: 'Class 10', thumbnailUrl: '', monthlyFee: 499, scheduleText: 'Recorded + Live', targetAudience: 'student', commissionPercent: 10 });
-  const [newPremTest, setNewPremTest] = useState({ title: '', subject: 'General', classGrade: 'SSC CGL', categoryName: 'One Day Exams', subCategoryName: 'SSC CGL', thumbnailUrl: '', durationMinutes: 30, totalMarks: 50, price: 99, isFree: false, targetAudience: 'student', commissionPercent: 10 });
+  const [newPremBatch, setNewPremBatch] = useState({
+    title: '',
+    subject: 'Mathematics',
+    ...getTaxonomyState('Academic & Entrance', 'Secondary School (Class 9 & 10)', 'Class 10 (Board)', 'CBSE Board'),
+    thumbnailUrl: '',
+    monthlyFee: 499,
+    scheduleText: 'Recorded + Live',
+    targetAudience: 'student',
+    commissionPercent: 10,
+  });
+  const [newPremTest, setNewPremTest] = useState({
+    title: '',
+    subject: 'General',
+    ...getTaxonomyState('One-Day Exams', 'SSC Exams', 'SSC CGL', 'SSC CGL'),
+    thumbnailUrl: '',
+    durationMinutes: 30,
+    totalMarks: 50,
+    price: 99,
+    isFree: false,
+    targetAudience: 'student',
+    commissionPercent: 10,
+  });
   const [premTestPdfFile, setPremTestPdfFile] = useState(null);
   const [uploadingThumb, setUploadingThumb] = useState(false);
   const [creatingPremTest, setCreatingPremTest] = useState(false);
@@ -426,6 +539,26 @@ export default function App() {
     } finally {
       setUploadingThumb(false);
     }
+  };
+
+  const renderTaxonomySelects = (obj, setter) => {
+    const cur = getTaxonomyState(obj.taxTab, obj.categoryName, obj.subCategoryName, obj.taxStage || obj.classGrade);
+    return (
+      <>
+        <select className="input-control" value={cur.taxTab} onChange={(e) => setter({ ...obj, ...getTaxonomyState(e.target.value) })}>
+          {Object.keys(EXAM_TAXONOMY).map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <select className="input-control" value={cur.categoryName} onChange={(e) => setter({ ...obj, ...getTaxonomyState(cur.taxTab, e.target.value) })}>
+          {cur.l1List.map((l1) => <option key={l1} value={l1}>{l1}</option>)}
+        </select>
+        <select className="input-control" value={cur.subCategoryName} onChange={(e) => setter({ ...obj, ...getTaxonomyState(cur.taxTab, cur.categoryName, e.target.value) })}>
+          {cur.l2List.map((l2) => <option key={l2} value={l2}>{l2}</option>)}
+        </select>
+        <select className="input-control" value={cur.taxStage} onChange={(e) => setter({ ...obj, ...getTaxonomyState(cur.taxTab, cur.categoryName, cur.subCategoryName, e.target.value) })}>
+          {cur.l3List.map((l3) => <option key={l3} value={l3}>{l3}</option>)}
+        </select>
+      </>
+    );
   };
 
   const handleSavePremEdit = async (kind, id, payload) => {
@@ -2830,24 +2963,7 @@ export default function App() {
               <form onSubmit={handleCreatePremBatch} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                 <input className="input-control" placeholder="Batch Title *" required value={newPremBatch.title} onChange={(e) => setNewPremBatch({ ...newPremBatch, title: e.target.value })} />
                 <input className="input-control" placeholder="Subject" value={newPremBatch.subject} onChange={(e) => setNewPremBatch({ ...newPremBatch, subject: e.target.value })} style={{ width: '130px' }} />
-                <select
-                  className="input-control"
-                  value={newPremBatch.categoryName}
-                  onChange={(e) => {
-                    const cat = e.target.value;
-                    const firstSub = (EXAM_CATEGORY_MAP[cat] || [cat])[0];
-                    setNewPremBatch({ ...newPremBatch, categoryName: cat, subCategoryName: firstSub, classGrade: firstSub });
-                  }}
-                >
-                  {Object.keys(EXAM_CATEGORY_MAP).map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <select
-                  className="input-control"
-                  value={newPremBatch.subCategoryName}
-                  onChange={(e) => setNewPremBatch({ ...newPremBatch, subCategoryName: e.target.value, classGrade: e.target.value })}
-                >
-                  {(EXAM_CATEGORY_MAP[newPremBatch.categoryName] || [newPremBatch.categoryName]).map((sc) => <option key={sc} value={sc}>{sc}</option>)}
-                </select>
+                {renderTaxonomySelects(newPremBatch, setNewPremBatch)}
                 <input className="input-control" type="number" placeholder="Fee ₹" value={newPremBatch.monthlyFee} onChange={(e) => setNewPremBatch({ ...newPremBatch, monthlyFee: Number(e.target.value) })} style={{ width: '95px' }} />
                 <select className="input-control" value={newPremBatch.targetAudience} onChange={(e) => setNewPremBatch({ ...newPremBatch, targetAudience: e.target.value })}>
                   <option value="student">Students Only</option>
@@ -2871,24 +2987,7 @@ export default function App() {
               <form onSubmit={handleCreatePremTest} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                 <input className="input-control" placeholder="Test Series Title *" required value={newPremTest.title} onChange={(e) => setNewPremTest({ ...newPremTest, title: e.target.value })} />
                 <input className="input-control" placeholder="Subject" value={newPremTest.subject} onChange={(e) => setNewPremTest({ ...newPremTest, subject: e.target.value })} style={{ width: '125px' }} />
-                <select
-                  className="input-control"
-                  value={newPremTest.categoryName}
-                  onChange={(e) => {
-                    const cat = e.target.value;
-                    const firstSub = (EXAM_CATEGORY_MAP[cat] || [cat])[0];
-                    setNewPremTest({ ...newPremTest, categoryName: cat, subCategoryName: firstSub, classGrade: firstSub });
-                  }}
-                >
-                  {Object.keys(EXAM_CATEGORY_MAP).map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <select
-                  className="input-control"
-                  value={newPremTest.subCategoryName}
-                  onChange={(e) => setNewPremTest({ ...newPremTest, subCategoryName: e.target.value, classGrade: e.target.value })}
-                >
-                  {(EXAM_CATEGORY_MAP[newPremTest.categoryName] || [newPremTest.categoryName]).map((sc) => <option key={sc} value={sc}>{sc}</option>)}
-                </select>
+                {renderTaxonomySelects(newPremTest, setNewPremTest)}
                 <input className="input-control" type="number" placeholder="Price ₹ (0=Free)" value={newPremTest.price} onChange={(e) => setNewPremTest({ ...newPremTest, price: Number(e.target.value), isFree: Number(e.target.value) <= 0 })} style={{ width: '105px' }} />
                 <input className="input-control" type="number" placeholder="Comm %" value={newPremTest.commissionPercent} onChange={(e) => setNewPremTest({ ...newPremTest, commissionPercent: Number(e.target.value) })} style={{ width: '85px' }} />
                 <select className="input-control" value={newPremTest.targetAudience} onChange={(e) => setNewPremTest({ ...newPremTest, targetAudience: e.target.value })}>
@@ -2953,7 +3052,7 @@ export default function App() {
                       <td>
                         <strong>{b.title}</strong>
                         <br />
-                        <small>{b.categoryName || 'General'}{b.subCategoryName ? ` → ${b.subCategoryName}` : ''} • {b.subject} • {(b.folders || []).length} folders</small>
+                        <small>{b.taxonomyPath || `${b.categoryName || 'General'}${b.subCategoryName ? ` → ${b.subCategoryName}` : ''}`} • {b.subject} • {(b.folders || []).length} folders</small>
                         {b.thumbnailUrl && <div style={{ fontSize: '11px', color: '#15803d' }}>🖼️ Thumbnail Set</div>}
                       </td>
                       <td>{b.teacherName}</td>
@@ -2962,7 +3061,7 @@ export default function App() {
                       <td>{b.commissionPercent != null ? `${b.commissionPercent}%` : 'Global'}</td>
                       <td><span className={`badge ${b.isPremium ? 'badge-green' : ''}`}>{b.isPremium ? 'PREMIUM ✓' : 'Standard'}</span></td>
                       <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'batch', ...b, categoryName: b.categoryName || 'School Classes', subCategoryName: b.subCategoryName || b.classGrade || 'Class 10' })}>Edit</button>
+                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'batch', ...b, ...parseTaxonomyToState(b) })}>Edit</button>
                         {!b.isPremium && (
                           <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'batch', ...b })}>Transfer to Premium</button>
                         )}
@@ -2983,7 +3082,7 @@ export default function App() {
                       <td>
                         <strong>{t.title}</strong>
                         <br />
-                        <small>{t.categoryName || 'General'}{t.subCategoryName ? ` → ${t.subCategoryName}` : ''} • {t.subject}</small>
+                        <small>{t.taxonomyPath || `${t.categoryName || 'General'}${t.subCategoryName ? ` → ${t.subCategoryName}` : ''}`} • {t.subject}</small>
                         {t.thumbnailUrl && <div style={{ fontSize: '11px', color: '#15803d' }}>🖼️ Thumbnail Set</div>}
                       </td>
                       <td>{t.teacherName}</td>
@@ -2995,7 +3094,7 @@ export default function App() {
                       </td>
                       <td><span className={`badge ${t.isPremium ? 'badge-green' : ''}`}>{t.isPremium ? 'PREMIUM ✓' : 'Standard'}</span></td>
                       <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'mocktest', ...t, categoryName: t.categoryName || 'One Day Exams', subCategoryName: t.subCategoryName || t.classGrade || 'SSC CGL' })}>Edit</button>
+                        <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'mocktest', ...t, ...parseTaxonomyToState(t) })}>Edit</button>
                         {!t.isPremium && (
                           <button className="btn btn-orange btn-sm" onClick={() => openModal('promoteContent', { itemType: 'mocktest', ...t })}>Transfer to Premium</button>
                         )}
@@ -3030,24 +3129,7 @@ export default function App() {
               <div style={{ display: 'grid', gap: '10px', marginTop: '10px' }}>
                 <input className="input-control" placeholder="Title" value={modalData.title || ''} onChange={(e) => setModalData({ ...modalData, title: e.target.value })} />
                 <input className="input-control" placeholder="Subject" value={modalData.subject || ''} onChange={(e) => setModalData({ ...modalData, subject: e.target.value })} />
-                <select
-                  className="input-control"
-                  value={modalData.categoryName || 'School Classes'}
-                  onChange={(e) => {
-                    const c = e.target.value;
-                    const first = (EXAM_CATEGORY_MAP[c] || [c])[0];
-                    setModalData({ ...modalData, categoryName: c, subCategoryName: first, classGrade: first });
-                  }}
-                >
-                  {Object.keys(EXAM_CATEGORY_MAP).map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-                <select
-                  className="input-control"
-                  value={modalData.subCategoryName || ''}
-                  onChange={(e) => setModalData({ ...modalData, subCategoryName: e.target.value, classGrade: e.target.value })}
-                >
-                  {(EXAM_CATEGORY_MAP[modalData.categoryName || 'School Classes'] || [modalData.subCategoryName || '']).map((sc) => <option key={sc} value={sc}>{sc}</option>)}
-                </select>
+                {renderTaxonomySelects(modalData, setModalData)}
                 <input
                   className="input-control"
                   type="number"
@@ -3066,9 +3148,10 @@ export default function App() {
                 <button className="btn btn-approve" onClick={() => handleSavePremEdit(modalData.kind, modalData.id, {
                   title: modalData.title,
                   subject: modalData.subject,
-                  classGrade: modalData.subCategoryName || modalData.classGrade || 'All',
+                  classGrade: modalData.classGrade || modalData.subCategoryName || 'All',
                   categoryName: modalData.categoryName,
                   subCategoryName: modalData.subCategoryName,
+                  taxonomyPath: modalData.taxonomyPath,
                   monthlyFee: modalData.monthlyFee ?? 0,
                   scheduleText: modalData.scheduleText || 'Recorded + Live',
                   durationMinutes: modalData.durationMinutes || 30,

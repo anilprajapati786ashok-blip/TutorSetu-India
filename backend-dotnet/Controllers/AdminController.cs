@@ -1181,6 +1181,7 @@ public class AdminController : ControllerBase
             b.ThumbnailUrl,
             b.CategoryName,
             b.SubCategoryName,
+            b.TaxonomyPath,
             b.IsPremium,
             b.TargetAudience,
             b.CommissionPercent,
@@ -1208,6 +1209,7 @@ public class AdminController : ControllerBase
             t.ClassGrade,
             t.CategoryName,
             t.SubCategoryName,
+            t.TaxonomyPath,
             t.DurationMinutes,
             t.TotalMarks,
             t.Price,
@@ -1243,7 +1245,8 @@ public class AdminController : ControllerBase
         string? CategoryName,
         string TargetAudience = "student",
         decimal? CommissionPercent = null,
-        string? SubCategoryName = null
+        string? SubCategoryName = null,
+        string? TaxonomyPath = null
     );
 
     [Authorize(Roles = "Admin")]
@@ -1261,6 +1264,7 @@ public class AdminController : ControllerBase
             ThumbnailUrl = dto.ThumbnailUrl,
             CategoryName = dto.CategoryName ?? "School Classes",
             SubCategoryName = dto.SubCategoryName,
+            TaxonomyPath = dto.TaxonomyPath?.Trim(),
             IsPremium = true,
             TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? "student" : dto.TargetAudience.ToLowerInvariant(),
             CommissionPercent = dto.CommissionPercent,
@@ -1287,6 +1291,7 @@ public class AdminController : ControllerBase
         if (dto.ThumbnailUrl != null) batch.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
         batch.CategoryName = dto.CategoryName;
         batch.SubCategoryName = dto.SubCategoryName;
+        if (!string.IsNullOrWhiteSpace(dto.TaxonomyPath)) batch.TaxonomyPath = dto.TaxonomyPath.Trim();
         batch.TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? batch.TargetAudience : dto.TargetAudience.ToLowerInvariant();
         batch.CommissionPercent = dto.CommissionPercent;
         await _db.SaveChangesAsync();
@@ -1349,7 +1354,8 @@ public class AdminController : ControllerBase
         string? TestPdfUrl = null,
         string? ThumbnailUrl = null,
         string? CategoryName = null,
-        string? SubCategoryName = null
+        string? SubCategoryName = null,
+        string? TaxonomyPath = null
     );
 
     [Authorize(Roles = "Admin")]
@@ -1364,6 +1370,7 @@ public class AdminController : ControllerBase
             ClassGrade = dto.ClassGrade.Trim(),
             CategoryName = dto.CategoryName ?? "School Classes",
             SubCategoryName = dto.SubCategoryName,
+            TaxonomyPath = dto.TaxonomyPath?.Trim(),
             ExamCategory = dto.CategoryName ?? "K12",
             DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : 30,
             TotalMarks = dto.TotalMarks > 0 ? dto.TotalMarks : 50m,
@@ -1394,6 +1401,7 @@ public class AdminController : ControllerBase
         test.ClassGrade = dto.ClassGrade.Trim();
         test.CategoryName = dto.CategoryName;
         test.SubCategoryName = dto.SubCategoryName;
+        if (!string.IsNullOrWhiteSpace(dto.TaxonomyPath)) test.TaxonomyPath = dto.TaxonomyPath.Trim();
         if (!string.IsNullOrWhiteSpace(dto.CategoryName)) test.ExamCategory = dto.CategoryName;
         test.DurationMinutes = dto.DurationMinutes > 0 ? dto.DurationMinutes : test.DurationMinutes;
         test.TotalMarks = dto.TotalMarks > 0 ? dto.TotalMarks : test.TotalMarks;

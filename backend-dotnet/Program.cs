@@ -160,6 +160,7 @@ try
         ALTER TABLE course_batches
           ADD COLUMN IF NOT EXISTS category_name VARCHAR(100) NULL,
           ADD COLUMN IF NOT EXISTS sub_category_name VARCHAR(100) NULL,
+          ADD COLUMN IF NOT EXISTS taxonomy_path VARCHAR(255) NULL,
           ADD COLUMN IF NOT EXISTS thumbnail_url VARCHAR(500) NULL,
           ADD COLUMN IF NOT EXISTS is_premium BOOLEAN NOT NULL DEFAULT FALSE,
           ADD COLUMN IF NOT EXISTS target_audience VARCHAR(20) NOT NULL DEFAULT 'student',
@@ -176,6 +177,7 @@ try
         ALTER TABLE weekly_mock_tests
           ADD COLUMN IF NOT EXISTS category_name VARCHAR(100) NULL,
           ADD COLUMN IF NOT EXISTS sub_category_name VARCHAR(100) NULL,
+          ADD COLUMN IF NOT EXISTS taxonomy_path VARCHAR(255) NULL,
           ADD COLUMN IF NOT EXISTS thumbnail_url VARCHAR(500) NULL,
           ADD COLUMN IF NOT EXISTS is_private_home_tuition BOOLEAN NOT NULL DEFAULT FALSE,
           ADD COLUMN IF NOT EXISTS assigned_student_ids_csv VARCHAR(500) NULL;");

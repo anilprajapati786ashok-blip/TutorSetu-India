@@ -376,7 +376,7 @@ public class StudentController : ControllerBase
 
     // 6. Weekly Mock Tests & MCQs
     [HttpGet("mock-tests")]
-    public async Task<IActionResult> GetMockTests([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] string? subCategory, [FromQuery] bool? freeOnly = false)
+    public async Task<IActionResult> GetMockTests([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] string? subCategory, [FromQuery] string? q = null, [FromQuery] bool? freeOnly = false)
     {
         var query = _db.WeeklyMockTests.Where(t => t.IsActive);
         if (freeOnly == true) query = query.Where(t => t.IsFree || t.Price <= 0);
@@ -387,12 +387,12 @@ public class StudentController : ControllerBase
         var sid = CurrentUserId.ToString();
         bool MatchesTestCat(WeeklyMockTest t)
         {
-            var hay = $"{t.CategoryName} {t.SubCategoryName} {t.ExamCategory} {t.ClassGrade} {t.Subject} {t.Title}".ToLowerInvariant();
+            var hay = $"{t.CategoryName} {t.SubCategoryName} {t.TaxonomyPath} {t.ExamCategory} {t.ClassGrade} {t.Subject} {t.Title}".ToLowerInvariant();
             if (!string.IsNullOrWhiteSpace(category))
             {
                 var c = category.Trim().ToLowerInvariant();
                 if (c is "school classes" or "class 1-12") { if (!(hay.Contains("school") || hay.Contains("class"))) return false; }
-                else if (c is "one day exams" or "one-day exams") { if (!(hay.Contains("one day") || hay.Contains("one-day") || hay.Contains("ssc") || hay.Contains("police") || hay.Contains("railway") || hay.Contains("banking") || hay.Contains("pet"))) return false; }
+                else if (c is "one day exams" or "one-day exams") { if (!(hay.Contains("one day") || hay.Contains("one-day") || hay.Contains("ssc") || hay.Contains("police") || hay.Contains("railway") || hay.Contains("banking") || hay.Contains("pet") || hay.Contains("tet"))) return false; }
                 else if (!hay.Contains(c)) return false;
             }
             if (!string.IsNullOrWhiteSpace(subCategory))
@@ -402,6 +402,11 @@ public class StudentController : ControllerBase
                       || (t.ClassGrade ?? "").Equals(subCategory.Trim(), StringComparison.OrdinalIgnoreCase)
                       || hay.Contains(sc)))
                     return false;
+            }
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var qt = q.Trim().ToLowerInvariant();
+                if (!hay.Contains(qt)) return false;
             }
             return true;
         }
@@ -1380,7 +1385,7 @@ public class StudentController : ControllerBase
 
     [AllowAnonymous]
     [HttpGet("premium-mock-tests")]
-    public async Task<IActionResult> GetPremiumMockTests([FromQuery] string audience = "student", [FromQuery] string? category = null, [FromQuery] string? subCategory = null)
+    public async Task<IActionResult> GetPremiumMockTests([FromQuery] string audience = "student", [FromQuery] string? category = null, [FromQuery] string? subCategory = null, [FromQuery] string? q = null)
     {
         var aud = string.IsNullOrWhiteSpace(audience) ? "student" : audience.Trim().ToLowerInvariant();
         var allTests = await _db.WeeklyMockTests.AsNoTracking()
@@ -1390,12 +1395,12 @@ public class StudentController : ControllerBase
 
         var tests = allTests.Where(t =>
         {
-            var hay = $"{t.CategoryName} {t.SubCategoryName} {t.ExamCategory} {t.ClassGrade} {t.Subject} {t.Title}".ToLowerInvariant();
+            var hay = $"{t.CategoryName} {t.SubCategoryName} {t.TaxonomyPath} {t.ExamCategory} {t.ClassGrade} {t.Subject} {t.Title}".ToLowerInvariant();
             if (!string.IsNullOrWhiteSpace(category))
             {
                 var c = category.Trim().ToLowerInvariant();
                 if (c is "school classes" or "class 1-12") { if (!(hay.Contains("school") || hay.Contains("class"))) return false; }
-                else if (c is "one day exams" or "one-day exams") { if (!(hay.Contains("one day") || hay.Contains("one-day") || hay.Contains("ssc") || hay.Contains("police") || hay.Contains("railway") || hay.Contains("banking") || hay.Contains("pet"))) return false; }
+                else if (c is "one day exams" or "one-day exams") { if (!(hay.Contains("one day") || hay.Contains("one-day") || hay.Contains("ssc") || hay.Contains("police") || hay.Contains("railway") || hay.Contains("banking") || hay.Contains("pet") || hay.Contains("tet"))) return false; }
                 else if (!hay.Contains(c)) return false;
             }
             if (!string.IsNullOrWhiteSpace(subCategory))
@@ -1405,6 +1410,11 @@ public class StudentController : ControllerBase
                       || (t.ClassGrade ?? "").Equals(subCategory.Trim(), StringComparison.OrdinalIgnoreCase)
                       || hay.Contains(sc)))
                     return false;
+            }
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var qt = q.Trim().ToLowerInvariant();
+                if (!hay.Contains(qt)) return false;
             }
             return true;
         }).ToList();
@@ -1419,6 +1429,7 @@ public class StudentController : ControllerBase
             t.ExamCategory,
             t.CategoryName,
             t.SubCategoryName,
+            t.TaxonomyPath,
             t.DurationMinutes,
             t.TotalMarks,
             t.Price,

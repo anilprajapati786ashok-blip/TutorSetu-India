@@ -29,19 +29,19 @@ public class BatchesLiveController : ControllerBase
         return match.Success ? match.Groups[1].Value : url.Trim();
     }
 
-    private static bool MatchesCategoryFilter(string? catFilter, string? subFilter, string? itemCat, string? itemSubCat, string? classGrade, string? title, string? subject)
+    private static bool MatchesCategoryFilter(string? catFilter, string? subFilter, string? qFilter, string? itemCat, string? itemSubCat, string? itemTaxonomy, string? classGrade, string? title, string? subject)
     {
-        var hay = $"{itemCat} {itemSubCat} {classGrade} {subject} {title}".ToLowerInvariant();
+        var hay = $"{itemCat} {itemSubCat} {itemTaxonomy} {classGrade} {subject} {title}".ToLowerInvariant();
         if (!string.IsNullOrWhiteSpace(catFilter))
         {
             var c = catFilter.Trim().ToLowerInvariant();
-            if (c is "school classes" or "class 1-12" or "class 6-12")
+            if (c is "school classes" or "class 1-12" or "class 6-12" or "academic & entrance")
             {
-                if (!(hay.Contains("school") || hay.Contains("class"))) return false;
+                if (!(hay.Contains("school") || hay.Contains("class") || hay.Contains("academic") || hay.Contains("jee") || hay.Contains("neet") || hay.Contains("cuet"))) return false;
             }
             else if (c is "one day exams" or "one-day exams")
             {
-                if (!(hay.Contains("one day") || hay.Contains("one-day") || hay.Contains("ssc") || hay.Contains("police") || hay.Contains("railway") || hay.Contains("banking") || hay.Contains("pet"))) return false;
+                if (!(hay.Contains("one day") || hay.Contains("one-day") || hay.Contains("ssc") || hay.Contains("police") || hay.Contains("railway") || hay.Contains("banking") || hay.Contains("pet") || hay.Contains("tet"))) return false;
             }
             else
             {
@@ -56,11 +56,16 @@ public class BatchesLiveController : ControllerBase
                   || hay.Contains(sc)))
                 return false;
         }
+        if (!string.IsNullOrWhiteSpace(qFilter))
+        {
+            var qt = qFilter.Trim().ToLowerInvariant();
+            if (!hay.Contains(qt)) return false;
+        }
         return true;
     }
 
     [HttpGet("batches")]
-    public async Task<IActionResult> ListActiveBatches([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] string? subCategory)
+    public async Task<IActionResult> ListActiveBatches([FromQuery] string? subject, [FromQuery] string? classGrade, [FromQuery] string? category, [FromQuery] string? subCategory, [FromQuery] string? q = null)
     {
         var batches = await (
             from b in _db.CourseBatches
@@ -84,6 +89,9 @@ public class BatchesLiveController : ControllerBase
                 b.ThumbnailUrl,
                 b.CategoryName,
                 b.SubCategoryName,
+                b.TaxonomyPath,
+                b.IsPremium,
+                b.PromotionStatus,
                 b.IsPrivateHomeTuition,
                 b.AssignedStudentIdsCsv,
                 enrolledCount = _db.BatchEnrollments.Count(e => e.BatchId == b.Id)
@@ -95,7 +103,7 @@ public class BatchesLiveController : ControllerBase
             (!b.IsPrivateHomeTuition || (hasAuth && (b.teacherId == uid || (!string.IsNullOrWhiteSpace(b.AssignedStudentIdsCsv) && b.AssignedStudentIdsCsv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains(uid.ToString()))))) &&
             (string.IsNullOrWhiteSpace(subject) || b.Subject.Contains(subject, StringComparison.OrdinalIgnoreCase)) &&
             (string.IsNullOrWhiteSpace(classGrade) || b.ClassGrade.Equals(classGrade, StringComparison.OrdinalIgnoreCase) || (b.SubCategoryName ?? "").Equals(classGrade, StringComparison.OrdinalIgnoreCase)) &&
-            MatchesCategoryFilter(category, subCategory, b.CategoryName, b.SubCategoryName, b.ClassGrade, b.Title, b.Subject)
+            MatchesCategoryFilter(category, subCategory, q, b.CategoryName, b.SubCategoryName, b.TaxonomyPath, b.ClassGrade, b.Title, b.Subject)
         );
 
         return Ok(filtered);
@@ -118,8 +126,11 @@ public class BatchesLiveController : ControllerBase
             ThumbnailUrl = dto.ThumbnailUrl,
             CategoryName = dto.CategoryName,
             SubCategoryName = dto.SubCategoryName,
+            TaxonomyPath = dto.TaxonomyPath?.Trim(),
             IsPrivateHomeTuition = dto.IsPrivateHomeTuition,
             AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv,
+            PromotionStatus = dto.RequestPremium ? "pending" : "none",
+            PromotedFromTeacherId = dto.RequestPremium ? CurrentUserId : null,
             IsActive = true
         };
         _db.CourseBatches.Add(batch);
@@ -154,6 +165,9 @@ public class BatchesLiveController : ControllerBase
             b.ThumbnailUrl,
             b.CategoryName,
             b.SubCategoryName,
+            b.TaxonomyPath,
+            b.IsPremium,
+            b.PromotionStatus,
             enrolledCount = _db.BatchEnrollments.Count(e => e.BatchId == b.Id),
             sessions = sessions.Where(s => s.BatchId == b.Id),
             folders = folders.Where(f => f.BatchId == b.Id).Select(f => new
@@ -223,6 +237,7 @@ public class BatchesLiveController : ControllerBase
         if (dto.ThumbnailUrl != null) batch.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
         batch.CategoryName = dto.CategoryName;
         batch.SubCategoryName = dto.SubCategoryName;
+        if (!string.IsNullOrWhiteSpace(dto.TaxonomyPath)) batch.TaxonomyPath = dto.TaxonomyPath.Trim();
         batch.IsPrivateHomeTuition = dto.IsPrivateHomeTuition;
         batch.AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv;
 
@@ -427,7 +442,7 @@ public class BatchesLiveController : ControllerBase
 
     [AllowAnonymous]
     [HttpGet("premium")]
-    public async Task<IActionResult> GetPremiumBatches([FromQuery] string audience = "student", [FromQuery] string? category = null, [FromQuery] string? subCategory = null)
+    public async Task<IActionResult> GetPremiumBatches([FromQuery] string audience = "student", [FromQuery] string? category = null, [FromQuery] string? subCategory = null, [FromQuery] string? q = null)
     {
         var aud = string.IsNullOrWhiteSpace(audience) ? "student" : audience.Trim().ToLowerInvariant();
         var allBatches = await _db.CourseBatches.AsNoTracking()
@@ -435,7 +450,7 @@ public class BatchesLiveController : ControllerBase
             .OrderByDescending(b => b.CreatedAt)
             .ToListAsync();
         var batches = allBatches
-            .Where(b => MatchesCategoryFilter(category, subCategory, b.CategoryName, b.SubCategoryName, b.ClassGrade, b.Title, b.Subject))
+            .Where(b => MatchesCategoryFilter(category, subCategory, q, b.CategoryName, b.SubCategoryName, b.TaxonomyPath, b.ClassGrade, b.Title, b.Subject))
             .ToList();
 
         var batchIds = batches.Select(b => b.Id).ToList();
@@ -469,6 +484,7 @@ public class BatchesLiveController : ControllerBase
             b.ThumbnailUrl,
             b.CategoryName,
             b.SubCategoryName,
+            b.TaxonomyPath,
             b.IsPremium,
             b.TargetAudience,
             sessions = sessions.Where(s => s.BatchId == b.Id),

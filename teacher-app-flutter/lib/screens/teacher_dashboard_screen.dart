@@ -11,7 +11,7 @@ import 'teacher_calendar_screen.dart';
 import 'teacher_profile_screen.dart';
 import 'teacher_content_studio_screen.dart';
 import 'ai_studio_screen.dart';
-import 'teacher_premium_catalog_screen.dart';
+import 'premium_catalog_explorer_screen.dart';
 
 class TeacherDashboardScreen extends StatefulWidget {
   const TeacherDashboardScreen({super.key});
@@ -249,14 +249,14 @@ class _TeacherOverviewTabState extends State<_TeacherOverviewTab> {
         'sub': t('All Exams', 'सभी परीक्षाएं'),
         'icon': Icons.workspace_premium_rounded,
         'color': const Color(0xFF1652E6),
-        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherPremiumCatalogScreen(initialTab: 0))),
+        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PremiumCatalogExplorerScreen(isTestSeries: false))),
       },
       {
         'title': t('Premium Test Series', 'प्रीमियम टेस्ट सीरीज'),
         'sub': t('Mock • PYQ', 'मॉक • PYQ'),
         'icon': Icons.quiz_rounded,
         'color': TutorSetuTeacherTheme.saffronOrange,
-        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const TeacherPremiumCatalogScreen(initialTab: 1))),
+        'onTap': () => Navigator.push(context, MaterialPageRoute(builder: (_) => const PremiumCatalogExplorerScreen(isTestSeries: true))),
       },
       {
         'title': t('Student Leads', 'छात्र लीड्स'),

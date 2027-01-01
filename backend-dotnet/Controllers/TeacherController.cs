@@ -894,10 +894,13 @@ public class TeacherController : ControllerBase
                 t.TeacherId,
                 t.CategoryName,
                 t.SubCategoryName,
+                t.TaxonomyPath,
                 t.ThumbnailUrl,
                 t.TestPdfUrl,
                 t.Price,
                 t.IsFree,
+                t.IsPremium,
+                t.PromotionStatus,
                 t.SyllabusSummary,
                 t.CreatedAt,
                 questionCount = _db.TestQuestions.Count(q => q.TestId == t.Id)
@@ -918,6 +921,7 @@ public class TeacherController : ControllerBase
             ExamCategory = dto.CategoryName ?? "K12",
             CategoryName = dto.CategoryName,
             SubCategoryName = dto.SubCategoryName,
+            TaxonomyPath = dto.TaxonomyPath?.Trim(),
             DurationMinutes = dto.DurationMinutes,
             TotalMarks = dto.TotalMarks,
             ThumbnailUrl = dto.ThumbnailUrl,
@@ -927,6 +931,8 @@ public class TeacherController : ControllerBase
             SyllabusSummary = dto.SyllabusSummary,
             IsPrivateHomeTuition = dto.IsPrivateHomeTuition,
             AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv,
+            PromotionStatus = dto.RequestPremium ? "pending" : "none",
+            PromotedFromTeacherId = dto.RequestPremium ? CurrentUserId : null,
             IsActive = true
         };
         _db.WeeklyMockTests.Add(test);
@@ -947,6 +953,7 @@ public class TeacherController : ControllerBase
         test.ExamCategory = dto.CategoryName ?? test.ExamCategory;
         test.CategoryName = dto.CategoryName;
         test.SubCategoryName = dto.SubCategoryName;
+        if (!string.IsNullOrWhiteSpace(dto.TaxonomyPath)) test.TaxonomyPath = dto.TaxonomyPath.Trim();
         test.DurationMinutes = dto.DurationMinutes;
         test.TotalMarks = dto.TotalMarks;
         if (dto.ThumbnailUrl != null) test.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();

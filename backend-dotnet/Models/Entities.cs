@@ -201,6 +201,7 @@ public class CourseBatch
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("category_name")] public string? CategoryName { get; set; }
     [Column("sub_category_name")] public string? SubCategoryName { get; set; }
+    [Column("taxonomy_path")] public string? TaxonomyPath { get; set; }
     [Column("is_premium")] public bool IsPremium { get; set; }
     [Column("target_audience")] public string TargetAudience { get; set; } = "student";
     [Column("commission_percent")] public decimal? CommissionPercent { get; set; }
@@ -397,6 +398,7 @@ public class WeeklyMockTest
     [Column("teacher_id")] public ulong? TeacherId { get; set; }
     [Column("category_name")] public string? CategoryName { get; set; }
     [Column("sub_category_name")] public string? SubCategoryName { get; set; }
+    [Column("taxonomy_path")] public string? TaxonomyPath { get; set; }
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("test_pdf_url")] public string? TestPdfUrl { get; set; }
     [Column("price")] public decimal Price { get; set; }

@@ -42,7 +42,9 @@ public record CreateBatchRequest(
     string? CategoryName = null,
     string? SubCategoryName = null,
     bool IsPrivateHomeTuition = false,
-    string? AssignedStudentIdsCsv = null
+    string? AssignedStudentIdsCsv = null,
+    string? TaxonomyPath = null,
+    bool RequestPremium = false
 );
 
 public record CreateLiveSessionRequest(
@@ -205,7 +207,9 @@ public record CreateMockTestRequest(
     string? SyllabusSummary,
     string? TestPdfUrl = null,
     bool IsPrivateHomeTuition = false,
-    string? AssignedStudentIdsCsv = null
+    string? AssignedStudentIdsCsv = null,
+    string? TaxonomyPath = null,
+    bool RequestPremium = false
 );
 
 public record AddTestQuestionRequest(

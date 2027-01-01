@@ -1,7 +1,7 @@
 name: tutorsetu_student_app
 description: TutorSetu India - Student & Parent App (Smart Tutor Matching, Free Demo, Parent Dashboard & YouTube Unlisted Live Batches)
 publish_to: 'none'
-version: 1.0.2+6
+version: 1.0.3+7
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
