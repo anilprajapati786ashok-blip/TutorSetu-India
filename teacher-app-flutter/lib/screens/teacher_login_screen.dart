@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'teacher_dashboard_screen.dart';
@@ -13,6 +15,7 @@ class TeacherLoginScreen extends StatefulWidget {
 
 class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
   String _mode = 'login'; // 'login' | 'register'
+  String _loginMethod = 'email'; // 'email' | 'mobile'
   bool _obscure = true;
   bool _loading = false;
   bool _signupEmailOtpSent = false;
@@ -21,6 +24,12 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
 
   final _loginEmailCtrl = TextEditingController();
   final _loginPassCtrl = TextEditingController();
+  final _mobileLoginCtrl = TextEditingController();
+  final _mobileOtpCtrl = TextEditingController();
+  String? _mobileVerificationId;
+  bool _mobileOtpSent = false;
+  int _resendSeconds = 0;
+  Timer? _resendTimer;
 
   final _nameCtrl = TextEditingController();
   final _mobileCtrl = TextEditingController();
@@ -33,8 +42,11 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _loginEmailCtrl.dispose();
     _loginPassCtrl.dispose();
+    _mobileLoginCtrl.dispose();
+    _mobileOtpCtrl.dispose();
     _nameCtrl.dispose();
     _mobileCtrl.dispose();
     _emailCtrl.dispose();
@@ -85,6 +97,94 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
     if (verified == true && mounted) {
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const TeacherDashboardScreen()));
     }
+  }
+
+  void _startResendCountdown([int seconds = 60]) {
+    _resendTimer?.cancel();
+    setState(() => _resendSeconds = seconds);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendSeconds <= 1) {
+        timer.cancel();
+        setState(() => _resendSeconds = 0);
+      } else {
+        setState(() => _resendSeconds -= 1);
+      }
+    });
+  }
+
+  Future<void> _handleSendMobileOtp() async {
+    final mobile = _mobileLoginCtrl.text.trim();
+    if (!RegExp(r'^[6-9]\d{9}$').hasMatch(mobile)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a valid 10-digit Indian mobile number.')),
+      );
+      return;
+    }
+    setState(() => _loading = true);
+    final res = await TeacherApiService.sendMobileOtp(mobile);
+    if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (res['ok'] == true && res['verificationId'] != null) {
+      setState(() {
+        _mobileVerificationId = res['verificationId'].toString();
+        _mobileOtpSent = true;
+        _mobileOtpCtrl.clear();
+      });
+      _startResendCountdown((res['cooldownSeconds'] as num?)?.toInt() ?? 60);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text((res['message'] ?? 'OTP sent to +91 $mobile').toString())),
+      );
+      return;
+    }
+
+    if (res['retryAfterSeconds'] is num) {
+      final wait = (res['retryAfterSeconds'] as num).toInt().clamp(1, 60);
+      _startResendCountdown(wait);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text((res['error'] ?? 'Failed to send OTP.').toString())),
+    );
+  }
+
+  Future<void> _handleVerifyMobileOtp() async {
+    final mobile = _mobileLoginCtrl.text.trim();
+    final otp = _mobileOtpCtrl.text.trim();
+    final verificationId = _mobileVerificationId ?? '';
+    if (!RegExp(r'^[6-9]\d{9}$').hasMatch(mobile)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter a valid 10-digit mobile number.')),
+      );
+      return;
+    }
+    if (otp.length < 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter the OTP sent to your mobile number.')),
+      );
+      return;
+    }
+    if (verificationId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please request a new OTP first.')),
+      );
+      return;
+    }
+
+    setState(() => _loading = true);
+    final res = await TeacherApiService.verifyMobileOtp(mobile, otp, verificationId);
+    if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (res['error'] != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['error'].toString())));
+      return;
+    }
+    _resendTimer?.cancel();
+    Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const TeacherDashboardScreen()));
   }
 
   Future<void> _handleLogin() async {
@@ -191,9 +291,14 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardSurface = isDark ? const Color(0xFF1A1D24) : Colors.white;
+    final subtleBg = isDark ? const Color(0xFF232732) : TutorSetuTeacherTheme.iceBackground;
+    final inactivePillText = isDark ? Colors.white70 : TutorSetuTeacherTheme.navyBlue;
+
     return ResponsiveWebContainer(
       child: Scaffold(
-        backgroundColor: TutorSetuTeacherTheme.iceBackground,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         body: SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -208,10 +313,10 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
+                Text(
                   'TutorSetu Teacher Partner',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: TutorSetuTeacherTheme.navyBlue),
+                  style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: isDark ? Colors.white : TutorSetuTeacherTheme.navyBlue),
                 ),
                 const SizedBox(height: 4),
                 const Text(
@@ -223,7 +328,7 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                 Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: cardSurface,
                     borderRadius: BorderRadius.circular(20),
                     boxShadow: TutorSetuTeacherTheme.softShadow,
                   ),
@@ -232,7 +337,7 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                     children: [
                       Container(
                         padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(color: TutorSetuTeacherTheme.iceBackground, borderRadius: BorderRadius.circular(12)),
+                        decoration: BoxDecoration(color: subtleBg, borderRadius: BorderRadius.circular(12)),
                         child: Row(
                           children: [
                             Expanded(
@@ -247,7 +352,7 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                                   child: Text(
                                     'Sign In',
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(fontWeight: FontWeight.w800, color: _mode == 'login' ? Colors.white : TutorSetuTeacherTheme.navyBlue),
+                                    style: TextStyle(fontWeight: FontWeight.w800, color: _mode == 'login' ? Colors.white : inactivePillText),
                                   ),
                                 ),
                               ),
@@ -264,7 +369,7 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                                   child: Text(
                                     'Create Teacher Account',
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(fontWeight: FontWeight.w800, color: _mode == 'register' ? Colors.white : TutorSetuTeacherTheme.navyBlue),
+                                    style: TextStyle(fontWeight: FontWeight.w800, color: _mode == 'register' ? Colors.white : inactivePillText),
                                   ),
                                 ),
                               ),
@@ -274,38 +379,183 @@ class _TeacherLoginScreenState extends State<TeacherLoginScreen> {
                       ),
                       const SizedBox(height: 16),
                       if (_mode == 'login') ...[
-                        TextField(
-                          controller: _loginEmailCtrl,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(labelText: 'Email Address', hintText: 'e.g. educator@example.com', prefixIcon: Icon(Icons.email_outlined)),
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: subtleBg,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: TutorSetuTeacherTheme.saffronOrange.withValues(alpha: 0.25)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => setState(() => _loginMethod = 'email'),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: _loginMethod == 'email' ? TutorSetuTeacherTheme.saffronOrange : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(9),
+                                    ),
+                                    child: Text(
+                                      'Email OTP',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: _loginMethod == 'email' ? Colors.white : inactivePillText,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => setState(() => _loginMethod = 'mobile'),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: _loginMethod == 'mobile' ? TutorSetuTeacherTheme.saffronOrange : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(9),
+                                    ),
+                                    child: Text(
+                                      'Mobile OTP',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w800,
+                                        color: _loginMethod == 'mobile' ? Colors.white : inactivePillText,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _loginPassCtrl,
-                          obscureText: _obscure,
-                          decoration: InputDecoration(
-                            labelText: 'Password',
-                            hintText: 'Enter your password',
-                            prefixIcon: const Icon(Icons.lock_outline),
-                            suffixIcon: IconButton(
-                              icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),
-                              onPressed: () => setState(() => _obscure = !_obscure),
+                        const SizedBox(height: 14),
+                        if (_loginMethod == 'email') ...[
+                          TextField(
+                            controller: _loginEmailCtrl,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(labelText: 'Email Address', hintText: 'e.g. educator@example.com', prefixIcon: Icon(Icons.email_outlined)),
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _loginPassCtrl,
+                            obscureText: _obscure,
+                            decoration: InputDecoration(
+                              labelText: 'Password',
+                              hintText: 'Enter your password',
+                              prefixIcon: const Icon(Icons.lock_outline),
+                              suffixIcon: IconButton(
+                                icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),
+                                onPressed: () => setState(() => _obscure = !_obscure),
+                              ),
                             ),
                           ),
-                        ),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: _showForgotPasswordModal,
-                            child: const Text('Forgot Password?', style: TextStyle(color: TutorSetuTeacherTheme.saffronOrange, fontWeight: FontWeight.w700)),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: _showForgotPasswordModal,
+                              child: const Text('Forgot Password?', style: TextStyle(color: TutorSetuTeacherTheme.saffronOrange, fontWeight: FontWeight.w700)),
+                            ),
                           ),
-                        ),
-                        ElevatedButton(
-                          onPressed: _loading ? null : _handleLogin,
-                          child: _loading
-                              ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                              : const Text('Sign In to Teacher Hub'),
-                        ),
+                          ElevatedButton(
+                            onPressed: _loading ? null : _handleLogin,
+                            child: _loading
+                                ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                                : const Text('Sign In to Teacher Hub'),
+                          ),
+                        ] else ...[
+                          TextField(
+                            controller: _mobileLoginCtrl,
+                            keyboardType: TextInputType.phone,
+                            maxLength: 10,
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            onChanged: (_) {
+                              if (_mobileOtpSent) {
+                                setState(() {
+                                  _mobileOtpSent = false;
+                                  _mobileVerificationId = null;
+                                  _mobileOtpCtrl.clear();
+                                });
+                              }
+                            },
+                            decoration: const InputDecoration(
+                              labelText: 'Mobile Number',
+                              hintText: '10-digit Indian mobile',
+                              prefixText: '+91 ',
+                              prefixIcon: Icon(Icons.phone_android_rounded),
+                              counterText: '',
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          if (!_mobileOtpSent) ...[
+                            ElevatedButton.icon(
+                              onPressed: (_loading || _resendSeconds > 0) ? null : _handleSendMobileOtp,
+                              icon: _loading
+                                  ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                                  : const Icon(Icons.sms_outlined, size: 18),
+                              label: Text(
+                                _resendSeconds > 0 ? 'Wait ${_resendSeconds}s' : 'Send OTP',
+                              ),
+                            ),
+                          ] else ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: TutorSetuTeacherTheme.successGreen.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: TutorSetuTeacherTheme.successGreen.withValues(alpha: 0.3)),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.check_circle, size: 16, color: TutorSetuTeacherTheme.successGreen),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'OTP sent to +91 ${_mobileLoginCtrl.text.trim()}',
+                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.successGreen),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: (_loading || _resendSeconds > 0) ? null : _handleSendMobileOtp,
+                                    style: TextButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    child: Text(
+                                      _resendSeconds > 0 ? 'Resend (${_resendSeconds}s)' : 'Resend OTP',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _mobileOtpCtrl,
+                              keyboardType: TextInputType.number,
+                              maxLength: 6,
+                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                              decoration: const InputDecoration(
+                                labelText: 'Enter SMS OTP',
+                                hintText: '6-digit OTP',
+                                prefixIcon: Icon(Icons.lock_clock_outlined),
+                                counterText: '',
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton(
+                              onPressed: _loading ? null : _handleVerifyMobileOtp,
+                              child: _loading
+                                  ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                                  : const Text('Verify & Login'),
+                            ),
+                          ],
+                        ],
                       ] else ...[
                         TextField(controller: _nameCtrl, decoration: const InputDecoration(labelText: 'Educator Full Name', prefixIcon: Icon(Icons.person_outline))),
                         const SizedBox(height: 10),

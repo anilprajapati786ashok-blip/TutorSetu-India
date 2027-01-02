@@ -147,6 +147,8 @@ public record SendEmailOtpRequest(string Email, string Purpose = "Signup", strin
 public record VerifyEmailOtpRequest(string Email, string OtpCode, string Purpose = "Signup", string? Role = null);
 public record ResetPasswordWithOtpRequest(string Email, string OtpCode, string NewPassword, string? Role = null);
 public record ChangePasswordRequest(string? CurrentPassword, string? OtpCode, string NewPassword);
+public record SendMobileOtpRequest(string MobileNumber, string? Role = "Student");
+public record VerifyMobileOtpRequest(string MobileNumber, string? Otp = null, string? VerificationId = null, string? Role = "Student", string? OtpCode = null);
 
 // Teacher App v3 DTOs
 public record UpdateTeacherFullProfileRequest(

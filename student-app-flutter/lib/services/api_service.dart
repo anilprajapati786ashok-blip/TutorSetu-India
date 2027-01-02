@@ -634,6 +634,54 @@ class ApiService {
     }
   }
 
+  static Future<Map<String, dynamic>> sendMobileOtp(String mobileNumber) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/auth/send-mobile-otp'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'mobileNumber': mobileNumber, 'role': 'Student'}),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200) {
+        return {'ok': true, ...data};
+      }
+      return {
+        'ok': false,
+        'error': (data['message'] ?? 'Unable to send OTP (${res.statusCode}).').toString(),
+        if (data['retryAfterSeconds'] != null) 'retryAfterSeconds': data['retryAfterSeconds'],
+      };
+    } catch (_) {
+      return {'ok': false, 'error': 'Unable to connect to TutorSetu server. Please try again.'};
+    }
+  }
+
+  static Future<Map<String, dynamic>> verifyMobileOtp(String mobileNumber, String otp, String verificationId) async {
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$baseUrl/auth/verify-mobile-otp'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'mobileNumber': mobileNumber,
+              'otp': otp,
+              'verificationId': verificationId,
+              'role': 'Student',
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      if (res.statusCode == 200 && data['token'] != null) {
+        await saveSession(data['token'].toString(), data['user'] as Map<String, dynamic>?);
+        return data;
+      }
+      return {'error': (data['message'] ?? 'Invalid or expired OTP.').toString()};
+    } catch (_) {
+      return {'error': 'Unable to connect to TutorSetu server. Please try again.'};
+    }
+  }
+
   // 20. Student Profile (View & Edit)
   static Future<Map<String, dynamic>> getStudentProfile() async {
     try {

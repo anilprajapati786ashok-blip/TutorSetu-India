@@ -40,6 +40,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<JwtService>();
 builder.Services.AddScoped<MatchingService>();
 builder.Services.AddHttpClient<BrevoEmailService>();
+builder.Services.AddHttpClient<ISmsOtpService, SmsOtpService>();
 builder.Services.AddHttpClient<AiStudioService>();
 
 builder.Services.AddCors(options =>
@@ -87,6 +88,11 @@ try
     var db = scope.ServiceProvider.GetRequiredService<TutorSetuDbContext>();
     await db.Database.ExecuteSqlRawAsync(
         "ALTER TABLE weekly_mock_tests ADD COLUMN IF NOT EXISTS test_pdf_url VARCHAR(500) NULL;");
+    await db.Database.ExecuteSqlRawAsync(@"
+        ALTER TABLE otp_verifications
+          ADD COLUMN IF NOT EXISTS role VARCHAR(30) NULL,
+          ADD COLUMN IF NOT EXISTS verification_id VARCHAR(200) NULL,
+          ADD COLUMN IF NOT EXISTS created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP;");
     await db.Database.ExecuteSqlRawAsync(@"
         ALTER TABLE teacher_profiles
           ADD COLUMN IF NOT EXISTS payment_qr_url VARCHAR(500) NULL,

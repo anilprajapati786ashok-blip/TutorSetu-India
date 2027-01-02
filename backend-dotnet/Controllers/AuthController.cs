@@ -18,12 +18,21 @@ public class AuthController : ControllerBase
     private readonly TutorSetuDbContext _db;
     private readonly JwtService _jwt;
     private readonly BrevoEmailService _brevo;
+    private readonly ISmsOtpService _smsOtp;
+    private readonly ILogger<AuthController> _logger;
 
-    public AuthController(TutorSetuDbContext db, JwtService jwt, BrevoEmailService brevo)
+    public AuthController(
+        TutorSetuDbContext db,
+        JwtService jwt,
+        BrevoEmailService brevo,
+        ISmsOtpService smsOtp,
+        ILogger<AuthController> logger)
     {
         _db = db;
         _jwt = jwt;
         _brevo = brevo;
+        _smsOtp = smsOtp;
+        _logger = logger;
     }
 
     [HttpPost("send-otp")]
@@ -452,5 +461,198 @@ public class AuthController : ControllerBase
         user.PasswordHash = HashPassword(req.NewPassword);
         await _db.SaveChangesAsync();
         return Ok(new { message = "Password updated successfully. You can now sign in with your new password." });
+    }
+
+    [HttpPost("send-mobile-otp")]
+    public async Task<IActionResult> SendMobileOtp([FromBody] SendMobileOtpRequest req)
+    {
+        var (isValid, mobile10, e164) = SmsOtpService.NormalizeIndianMobile(req.MobileNumber);
+        if (!isValid)
+            return BadRequest(new { message = "Please enter a valid 10-digit Indian mobile number." });
+
+        var role = NormalizeRole(req.Role, "Student");
+        if (role != "Student" && role != "Teacher")
+            return BadRequest(new { message = "Mobile OTP login is available for Student and Teacher accounts only." });
+
+        var now = DateTime.UtcNow;
+
+        // 60-second resend cooldown per mobile number + role
+        var recentOtp = await _db.OtpVerifications
+            .Where(o => (o.MobileNumber == e164 || o.MobileNumber == mobile10) && o.Purpose == "Login" && (o.Role == role || o.Role == null))
+            .OrderByDescending(o => o.Id)
+            .FirstOrDefaultAsync();
+
+        if (recentOtp != null)
+        {
+            var elapsedSeconds = (now - recentOtp.CreatedAt).TotalSeconds;
+            if (elapsedSeconds >= 0 && elapsedSeconds < 60)
+            {
+                var waitSeconds = (int)Math.Ceiling(60 - elapsedSeconds);
+                return StatusCode(429, new
+                {
+                    message = $"Please wait {waitSeconds} seconds before requesting another OTP.",
+                    retryAfterSeconds = waitSeconds
+                });
+            }
+        }
+
+        // Balance protection: max 5 SMS OTP requests per mobile number in 15 minutes
+        var recentCount = await _db.OtpVerifications
+            .CountAsync(o => (o.MobileNumber == e164 || o.MobileNumber == mobile10)
+                             && o.Purpose == "Login"
+                             && o.CreatedAt >= now.AddMinutes(-15));
+        if (recentCount >= 5)
+        {
+            return StatusCode(429, new
+            {
+                message = "Too many OTP requests for this mobile number. Please wait 15 minutes or sign in with Email.",
+                retryAfterSeconds = 60
+            });
+        }
+
+        var (sent, verificationId, error) = await _smsOtp.SendOtpAsync(mobile10);
+        if (!sent || string.IsNullOrWhiteSpace(verificationId))
+            return StatusCode(502, new { message = error ?? "Failed to send SMS OTP. Please try again." });
+
+        // Invalidate previous active mobile login OTP records for this number & role
+        var staleRecords = await _db.OtpVerifications
+            .Where(o => (o.MobileNumber == e164 || o.MobileNumber == mobile10) && o.Purpose == "Login" && (o.Role == role || o.Role == null) && !o.IsUsed)
+            .ToListAsync();
+        foreach (var stale in staleRecords)
+            stale.IsUsed = true;
+
+        _db.OtpVerifications.Add(new OtpVerification
+        {
+            MobileNumber = e164,
+            Purpose = "Login",
+            Role = role,
+            VerificationId = verificationId,
+            OtpCode = "MC_OTP",
+            ExpiresAt = now.AddMinutes(5),
+            IsUsed = false,
+            CreatedAt = now
+        });
+        await _db.SaveChangesAsync();
+
+        _logger.LogInformation("Mobile login OTP initiated for {Mobile} ({Role}).", SmsOtpService.MaskMobile(mobile10), role);
+        return Ok(new
+        {
+            message = $"OTP sent to {e164}",
+            mobileNumber = e164,
+            verificationId,
+            cooldownSeconds = 60
+        });
+    }
+
+    [HttpPost("verify-mobile-otp")]
+    public async Task<IActionResult> VerifyMobileOtp([FromBody] VerifyMobileOtpRequest req)
+    {
+        var (isValid, mobile10, e164) = SmsOtpService.NormalizeIndianMobile(req.MobileNumber);
+        if (!isValid)
+            return BadRequest(new { message = "Please enter a valid 10-digit Indian mobile number." });
+
+        var otp = (req.Otp ?? req.OtpCode ?? string.Empty).Trim();
+        var verificationId = (req.VerificationId ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(otp) || otp.Length < 4 || otp.Length > 8 || !otp.All(char.IsDigit))
+            return BadRequest(new { message = "Please enter the valid numeric OTP." });
+
+        if (string.IsNullOrWhiteSpace(verificationId))
+            return BadRequest(new { message = "Missing verification session. Please request a new OTP." });
+
+        var role = NormalizeRole(req.Role, "Student");
+        if (role != "Student" && role != "Teacher")
+            return BadRequest(new { message = "Mobile OTP login is available for Student and Teacher accounts only." });
+
+        var record = await _db.OtpVerifications
+            .Where(o => (o.MobileNumber == e164 || o.MobileNumber == mobile10)
+                        && o.Purpose == "Login"
+                        && (o.Role == role || o.Role == null)
+                        && o.VerificationId == verificationId
+                        && !o.IsUsed
+                        && o.ExpiresAt > DateTime.UtcNow)
+            .OrderByDescending(o => o.Id)
+            .FirstOrDefaultAsync();
+
+        if (record == null)
+            return Unauthorized(new { message = "Invalid or expired OTP session. Please request a new OTP." });
+
+        var (verified, error) = await _smsOtp.VerifyOtpAsync(verificationId, otp);
+        if (!verified)
+            return Unauthorized(new { message = error ?? "Invalid or expired OTP." });
+
+        record.IsUsed = true;
+
+        var mobileWith91 = $"91{mobile10}";
+        var user = await _db.Users.FirstOrDefaultAsync(u =>
+            (u.MobileNumber == mobile10 || u.MobileNumber == e164 || u.MobileNumber == mobileWith91)
+            && (role == "Student" ? (u.Role == "Student" || u.Role == "Parent") : u.Role == role));
+
+        if (user == null)
+        {
+            user = new User
+            {
+                FullName = role == "Teacher" ? "TutorSetu Teacher" : "TutorSetu Student",
+                MobileNumber = mobile10,
+                Role = role,
+                City = string.Empty,
+                Locality = string.Empty,
+                IsMobileVerified = true,
+                ReferralCode = $"TS{Random.Shared.Next(10000, 99999)}"
+            };
+            _db.Users.Add(user);
+            await _db.SaveChangesAsync();
+
+            if (role == "Student")
+            {
+                _db.StudentProfiles.Add(new StudentProfile
+                {
+                    UserId = user.Id,
+                    ClassGrade = "Class 10",
+                    IsMinor = false,
+                    ParentConsentGiven = true
+                });
+                _db.StudentStreaks.Add(new StudentStreak { StudentId = user.Id, CurrentStreakDays = 1, RewardPoints = 20 });
+                await _db.SaveChangesAsync();
+            }
+            else if (role == "Teacher")
+            {
+                await EnsureTeacherProfileAsync(user);
+            }
+        }
+        else
+        {
+            if (user.IsSuspended)
+                return StatusCode(403, new { message = "Your account has been suspended. Please contact TutorSetu Support." });
+
+            user.IsMobileVerified = true;
+            await _db.SaveChangesAsync();
+            await EnsureTeacherProfileAsync(user);
+        }
+
+        var token = _jwt.GenerateToken(user);
+        return Ok(new
+        {
+            verified = true,
+            requiresEmailReverification = false,
+            message = "Mobile number verified successfully!",
+            token,
+            user = new
+            {
+                user.Id,
+                user.FullName,
+                user.MobileNumber,
+                user.Email,
+                user.Role,
+                user.State,
+                user.City,
+                user.Locality,
+                user.Pincode,
+                user.ProfilePhotoUrl,
+                user.IsMobileVerified,
+                user.IsEmailVerified,
+                user.EmailVerifiedAt,
+                user.ReferralCode
+            }
+        });
     }
 }

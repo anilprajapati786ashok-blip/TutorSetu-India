@@ -35,9 +35,12 @@ public class OtpVerification
     [Column("mobile_number")] public string MobileNumber { get; set; } = string.Empty;
     [Column("email")] public string? Email { get; set; }
     [Column("purpose")] public string Purpose { get; set; } = "Signup";
+    [Column("role")] public string? Role { get; set; }
+    [Column("verification_id")] public string? VerificationId { get; set; }
     [Column("otp_code")] public string OtpCode { get; set; } = string.Empty;
     [Column("expires_at")] public DateTime ExpiresAt { get; set; }
     [Column("is_used")] public bool IsUsed { get; set; }
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
 [Table("student_profiles")]
