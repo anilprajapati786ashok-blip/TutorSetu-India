@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../data/exam_taxonomy.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 
@@ -149,8 +150,7 @@ class _ManageTestSeriesFoldersScreenState extends State<ManageTestSeriesFoldersS
     String? pdfUrl = existingTest?['testPdfUrl']?.toString();
     String? pdfName;
     String? thumbName;
-    String testType = (existingTest?['testType'] ?? 'FULL_LENGTH_MOCK').toString();
-    if (!['FULL_LENGTH_MOCK', 'CHAPTER_WISE', 'PYQ', 'WEEKLY_TEST'].contains(testType)) testType = 'FULL_LENGTH_MOCK';
+    String testType = normalizeTestTypeCode(existingTest?['testType']?.toString());
     bool isFreePreview = existingTest?['isFreePreview'] == true;
     bool autoExtract = true;
 
@@ -173,14 +173,13 @@ class _ManageTestSeriesFoldersScreenState extends State<ManageTestSeriesFoldersS
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
                     initialValue: testType,
-                    decoration: const InputDecoration(labelText: 'Test Type'),
+                    decoration: const InputDecoration(labelText: 'Test Category'),
                     items: const [
-                      DropdownMenuItem(value: 'FULL_LENGTH_MOCK', child: Text('Full-Length Mock Test')),
-                      DropdownMenuItem(value: 'CHAPTER_WISE', child: Text('Chapter-wise Test')),
-                      DropdownMenuItem(value: 'PYQ', child: Text('Previous Year (PYQ)')),
-                      DropdownMenuItem(value: 'WEEKLY_TEST', child: Text('Weekly Test')),
+                      DropdownMenuItem(value: 'MOCK_TEST', child: Text('MOCK TEST')),
+                      DropdownMenuItem(value: 'SUBJECT_WISE_TEST', child: Text('SUBJECT WISE TEST')),
+                      DropdownMenuItem(value: 'PYQ_TEST', child: Text('PYQ TEST')),
                     ],
-                    onChanged: (v) => setModalState(() => testType = v ?? 'FULL_LENGTH_MOCK'),
+                    onChanged: (v) => setModalState(() => testType = v ?? 'MOCK_TEST'),
                   ),
                   const SizedBox(height: 10),
                   TextField(controller: subjCtrl, decoration: const InputDecoration(labelText: 'Subject')),
@@ -401,7 +400,7 @@ class _ManageTestSeriesFoldersScreenState extends State<ManageTestSeriesFoldersS
                       Text((ct['title'] ?? 'Test').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
                       const SizedBox(height: 2),
                       Text(
-                        '${ct['subject'] ?? ''} • $mcqCount MCQs${hasPdf ? ' • PDF ✓' : ''}${ct['isFreePreview'] == true ? ' • Free Preview' : ''}',
+                        '${formatTestTypeLabel(ct['testType']?.toString())} • ${ct['subject'] ?? ''} • $mcqCount MCQs${hasPdf ? ' • PDF ✓' : ''}${ct['isFreePreview'] == true ? ' • Free Preview' : ''}',
                         style: const TextStyle(fontSize: 11.5, color: TutorSetuTeacherTheme.textMuted),
                       ),
                     ],

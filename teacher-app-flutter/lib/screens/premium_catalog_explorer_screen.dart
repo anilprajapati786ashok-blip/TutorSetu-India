@@ -1,9 +1,7 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../data/exam_taxonomy.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
-import 'manage_test_series_folders_screen.dart';
 
 class PremiumCatalogExplorerScreen extends StatefulWidget {
   final bool isTestSeries;
@@ -26,6 +24,8 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
 
   final TextEditingController _searchCtrl = TextEditingController();
   bool _loading = true;
+  String? _error;
+  String _selectedTestCategory = 'All';
   List<Map<String, dynamic>> _batches = [];
   List<Map<String, dynamic>> _tests = [];
 
@@ -56,46 +56,57 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
   }
 
   Future<void> _loadData() async {
-    setState(() => _loading = true);
-    final res = await Future.wait([
-      TeacherApiService.getMyBatches(),
-      TeacherApiService.getPremiumBatches(audience: 'teacher'),
-      TeacherApiService.getMyMockTests(),
-      TeacherApiService.getPremiumMockTests(audience: 'teacher'),
-      TeacherApiService.getCatalogTaxonomyTree(scope: widget.isTestSeries ? 'TEST_SERIES' : 'BATCH'),
-    ]);
-    if (!mounted) return;
-
-    final bMap = <int, Map<String, dynamic>>{};
-    for (final raw in [...(res[1] as List), ...(res[0] as List)]) {
-      if (raw is Map) {
-        final m = Map<String, dynamic>.from(raw);
-        final id = ((m['id'] ?? 0) as num).toInt();
-        if (id > 0) bMap[id] = m;
-      }
-    }
-    final tMap = <int, Map<String, dynamic>>{};
-    for (final raw in [...(res[3] as List), ...(res[2] as List)]) {
-      if (raw is Map) {
-        final m = Map<String, dynamic>.from(raw);
-        final id = ((m['id'] ?? 0) as num).toInt();
-        if (id > 0) tMap[id] = m;
-      }
-    }
-
-    final liveTree = DynamicTaxonomyNode.fromApiTree(res[4] as List);
-    final nextRoots = liveTree.isNotEmpty ? liveTree : DynamicTaxonomyNode.fallbackTree();
-    final nextTabIdx = _tabIndex.clamp(0, nextRoots.length - 1);
-    final nextPath = _rebindDrillPath(nextRoots, nextTabIdx, _drillPath);
-
     setState(() {
-      _rootTabs = nextRoots;
-      _tabIndex = nextTabIdx;
-      _drillPath = nextPath;
-      _batches = bMap.values.toList();
-      _tests = tMap.values.toList();
-      _loading = false;
+      _loading = true;
+      _error = null;
     });
+    try {
+      // Strictly browse Admin-only official Premium Catalog (Read-Only mode in Teacher App)
+      final res = await Future.wait([
+        TeacherApiService.getPremiumBatches(audience: 'teacher'),
+        TeacherApiService.getPremiumMockTests(audience: 'teacher'),
+        TeacherApiService.getCatalogTaxonomyTree(scope: widget.isTestSeries ? 'TEST_SERIES' : 'BATCH'),
+      ]);
+      if (!mounted) return;
+
+      final bMap = <int, Map<String, dynamic>>{};
+      for (final raw in res[0]) {
+        if (raw is Map) {
+          final m = Map<String, dynamic>.from(raw);
+          final id = ((m['id'] ?? 0) as num).toInt();
+          if (id > 0) bMap[id] = m;
+        }
+      }
+      final tMap = <int, Map<String, dynamic>>{};
+      for (final raw in res[1]) {
+        if (raw is Map) {
+          final m = Map<String, dynamic>.from(raw);
+          final id = ((m['id'] ?? 0) as num).toInt();
+          if (id > 0) tMap[id] = m;
+        }
+      }
+
+      final liveTree = DynamicTaxonomyNode.fromApiTree(res[2]);
+      final nextRoots = liveTree.isNotEmpty ? liveTree : DynamicTaxonomyNode.fallbackTree();
+      final nextTabIdx = _tabIndex.clamp(0, nextRoots.length - 1);
+      final nextPath = _rebindDrillPath(nextRoots, nextTabIdx, _drillPath);
+
+      setState(() {
+        _rootTabs = nextRoots;
+        _tabIndex = nextTabIdx;
+        _drillPath = nextPath;
+        _batches = bMap.values.toList();
+        _tests = tMap.values.toList();
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Failed to load — Tap to retry');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   DynamicTaxonomyNode get _curRoot => _rootTabs[_tabIndex.clamp(0, _rootTabs.length - 1)];
@@ -104,163 +115,116 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
 
   String get _fullTaxonomyPath => [_curRoot.name, ..._drillPath.map((n) => n.name)].join(' > ');
 
-  void _openSubmitProposalModal() {
-    final l1Title = _drillPath.isNotEmpty ? _drillPath[0].name : _curRoot.name;
-    final l2Title = _drillPath.length >= 2 ? _drillPath[1].name : _curNode.name;
-    final stageTitle = _curNode.name;
-    final fullPath = _fullTaxonomyPath;
-
-    final titleCtrl = TextEditingController();
-    final subjCtrl = TextEditingController(text: 'General');
-    final feeCtrl = TextEditingController(text: widget.isTestSeries ? '199' : '499');
-    final schedCtrl = TextEditingController(text: widget.isTestSeries ? 'Bilingual (EN/HI)' : 'Daily 7 PM Live + Notes');
-    final validityCtrl = TextEditingController(text: '180');
-    final thumbCtrl = TextEditingController();
-    String testType = 'FULL_LENGTH_MOCK';
-    bool isFree = false;
-    bool submitting = false;
-    String? thumbName;
+  void _showReadOnlyStudySheet(Map<String, dynamic> it) {
+    final folders = (it['folders'] as List<dynamic>?) ?? [];
+    final fee = ((it['monthlyFee'] ?? it['price'] ?? 0) as num).toDouble();
+    final isFree = fee <= 0 || it['isFree'] == true;
+    final thumbUrl = TeacherApiService.resolveFileUrl(it['thumbnailUrl']?.toString());
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      builder: (ctx) => SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.72,
+          minChildSize: 0.45,
+          maxChildSize: 0.92,
+          builder: (_, scrollCtrl) => ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.all(18),
+            children: [
+              if (thumbUrl.isNotEmpty) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Image.network(thumbUrl, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  Text(
-                    widget.isTestSeries ? 'Submit Premium Test Series Proposal' : 'Submit Premium Batch Proposal',
-                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 6),
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(color: TutorSetuTeacherTheme.navyBlue.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(8)),
+                    child: const Text('OFFICIAL ADMIN CATALOG • READ-ONLY', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: TutorSetuTeacherTheme.navyBlue)),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(
-                      color: TutorSetuTeacherTheme.saffronOrange.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(10),
+                      color: (isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
                     ),
-                    child: Text('Folder: $fullPath', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: TutorSetuTeacherTheme.saffronOrange)),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(controller: titleCtrl, decoration: InputDecoration(labelText: widget.isTestSeries ? 'Test Series Title *' : 'Batch Title *')),
-                  const SizedBox(height: 10),
-                  if (widget.isTestSeries) ...[
-                    DropdownButtonFormField<String>(
-                      initialValue: testType,
-                      decoration: const InputDecoration(labelText: 'Test Type'),
-                      items: const [
-                        DropdownMenuItem(value: 'FULL_LENGTH_MOCK', child: Text('Full-Length Mock Test')),
-                        DropdownMenuItem(value: 'CHAPTER_WISE', child: Text('Chapter-wise Test')),
-                        DropdownMenuItem(value: 'PYQ', child: Text('Previous Year (PYQ)')),
-                        DropdownMenuItem(value: 'WEEKLY_TEST', child: Text('Weekly Test')),
-                      ],
-                      onChanged: (v) => setModalState(() => testType = v ?? 'FULL_LENGTH_MOCK'),
+                    child: Text(
+                      isFree ? 'FREE' : '₹${fee.toStringAsFixed(0)}',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: isFree ? TutorSetuTeacherTheme.successGreen : TutorSetuTeacherTheme.saffronOrange),
                     ),
-                    const SizedBox(height: 10),
-                  ],
-                  TextField(controller: subjCtrl, decoration: const InputDecoration(labelText: 'Subject *')),
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Offer for FREE (₹0)', style: TextStyle(fontWeight: FontWeight.w700)),
-                    value: isFree,
-                    activeThumbColor: TutorSetuTeacherTheme.successGreen,
-                    onChanged: (v) => setModalState(() {
-                      isFree = v;
-                      if (v) feeCtrl.text = '0';
-                    }),
                   ),
-                  if (!isFree) ...[
-                    TextField(controller: feeCtrl, keyboardType: TextInputType.number, decoration: InputDecoration(labelText: widget.isTestSeries ? 'Price (₹)' : 'Monthly Fee (₹)')),
-                    const SizedBox(height: 10),
-                  ],
-                  if (widget.isTestSeries) ...[
-                    TextField(controller: validityCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Validity (Days)')),
-                    const SizedBox(height: 10),
-                    TextField(controller: schedCtrl, decoration: const InputDecoration(labelText: 'Language (e.g. Bilingual EN/HI)')),
-                  ] else
-                    TextField(controller: schedCtrl, decoration: const InputDecoration(labelText: 'Schedule / Validity')),
-                  const SizedBox(height: 10),
-                  TextField(controller: thumbCtrl, decoration: const InputDecoration(labelText: 'Custom 16:9 Thumbnail URL (optional)')),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png'], withData: true);
-                      if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
-                      final f = picked.files.first;
-                      final res = await TeacherApiService.uploadFile(f.bytes!, f.name, 'materials');
-                      setModalState(() {
-                        thumbCtrl.text = (res['url'] ?? '').toString();
-                        thumbName = f.name;
-                      });
-                    },
-                    icon: const Icon(Icons.image_outlined),
-                    label: Text(thumbName ?? 'Upload 16:9 Thumbnail Image'),
-                  ),
-                  const SizedBox(height: 14),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.saffronOrange),
-                    onPressed: submitting
-                        ? null
-                        : () async {
-                            if (titleCtrl.text.trim().isEmpty) return;
-                            setModalState(() => submitting = true);
-                            final priceVal = isFree ? 0.0 : (double.tryParse(feeCtrl.text.trim()) ?? 0.0);
-                            if (widget.isTestSeries) {
-                              await TeacherApiService.createMockTest({
-                                'title': titleCtrl.text.trim(),
-                                'subject': subjCtrl.text.trim(),
-                                'classGrade': stageTitle,
-                                'categoryName': l1Title,
-                                'subCategoryName': l2Title,
-                                'taxonomyPath': fullPath,
-                                'testType': testType,
-                                'durationMinutes': 30,
-                                'totalMarks': 50,
-                                'validityDays': int.tryParse(validityCtrl.text.trim()) ?? 180,
-                                'languageLabel': schedCtrl.text.trim().isNotEmpty ? schedCtrl.text.trim() : 'Bilingual (EN/HI)',
-                                'price': priceVal,
-                                'isFree': isFree || priceVal <= 0,
-                                'thumbnailUrl': thumbCtrl.text.trim().isNotEmpty ? thumbCtrl.text.trim() : null,
-                                'syllabusSummary': schedCtrl.text.trim(),
-                                'requestPremium': true,
-                              });
-                            } else {
-                              await TeacherApiService.createBatch({
-                                'title': titleCtrl.text.trim(),
-                                'subject': subjCtrl.text.trim(),
-                                'classGrade': stageTitle,
-                                'categoryName': l1Title,
-                                'subCategoryName': l2Title,
-                                'taxonomyPath': fullPath,
-                                'monthlyFee': priceVal,
-                                'isFree': isFree || priceVal <= 0,
-                                'scheduleText': schedCtrl.text.trim(),
-                                'maxStudents': 100,
-                                'thumbnailUrl': thumbCtrl.text.trim().isNotEmpty ? thumbCtrl.text.trim() : null,
-                                'requestPremium': true,
-                              });
-                            }
-                            if (!ctx.mounted) return;
-                            Navigator.pop(ctx);
-                            _loadData();
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(backgroundColor: TutorSetuTeacherTheme.successGreen, content: Text('Premium proposal submitted for Admin approval!')),
-                              );
-                            }
-                          },
-                    child: Text(submitting ? 'Submitting...' : 'Submit for Admin Approval'),
-                  ),
+                  if (widget.isTestSeries)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(color: const Color(0xFF1652E6).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                      child: Text(formatTestTypeLabel(it['testType']?.toString()), style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Color(0xFF1652E6))),
+                    ),
                 ],
               ),
-            ),
+              const SizedBox(height: 10),
+              Text((it['title'] ?? '').toString(), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                '${it['subject'] ?? ''} • ${it['taxonomyPath'] ?? it['subCategoryName'] ?? it['classGrade'] ?? ''}',
+                style: const TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.textMuted),
+              ),
+              if ((it['description'] ?? it['syllabusSummary'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text((it['description'] ?? it['syllabusSummary']).toString(), style: const TextStyle(fontSize: 13)),
+              ],
+              const Divider(height: 22),
+              Text(
+                widget.isTestSeries ? 'Folders & Tests (${folders.length})' : 'Subject Folders & Syllabus (${folders.length})',
+                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+              ),
+              const SizedBox(height: 8),
+              if (folders.isEmpty)
+                const Text('Syllabus folders will appear here once published by Admin.', style: TextStyle(fontSize: 12.5, color: TutorSetuTeacherTheme.textMuted))
+              else
+                ...folders.map((raw) {
+                  final f = Map<String, dynamic>.from(raw as Map);
+                  final children = ((widget.isTestSeries ? f['tests'] : f['items']) as List<dynamic>?) ?? [];
+                  return Card(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    child: ExpansionTile(
+                      title: Text((f['folderName'] ?? 'Folder').toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                      subtitle: Text('${children.length} ${widget.isTestSeries ? 'Tests' : 'Classes / PDFs'}', style: const TextStyle(fontSize: 12)),
+                      children: children.isEmpty
+                          ? [const Padding(padding: EdgeInsets.all(10), child: Text('Empty folder'))]
+                          : children.map((c) {
+                              final cm = Map<String, dynamic>.from(c as Map);
+                              return ListTile(
+                                dense: true,
+                                leading: Icon(
+                                  widget.isTestSeries ? Icons.quiz_outlined : (cm['itemType'] == 'PDF' ? Icons.picture_as_pdf : Icons.play_circle_outline),
+                                  size: 18,
+                                  color: TutorSetuTeacherTheme.saffronOrange,
+                                ),
+                                title: Text((cm['title'] ?? '').toString(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                subtitle: Text(
+                                  widget.isTestSeries
+                                      ? '${formatTestTypeLabel(cm['testType']?.toString())} • ${cm['durationMinutes'] ?? 30}m • ${cm['questionCount'] ?? 0} MCQs'
+                                      : '${cm['itemType'] ?? 'Video'} • ${cm['durationMinutes'] ?? 45}m',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              );
+                            }).toList(),
+                    ),
+                  );
+                }),
+            ],
           ),
         ),
       ),
@@ -289,7 +253,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
                 ),
                 Text(
-                  t('Exam & Class Folder Explorer', 'परीक्षा और कक्षा फ़ोल्डर एक्सप्लोरर'),
+                  t('Official Admin Catalog (Browse & Study)', 'आधिकारिक एडमिन कैटलॉग (केवल अध्ययन हेतु)'),
                   style: const TextStyle(fontSize: 11, color: Colors.white70),
                 ),
               ],
@@ -310,7 +274,6 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
             child: ListView(
               padding: const EdgeInsets.all(14),
               children: [
-                // Segment Pill Tab Switcher (Dynamic Root Tabs)
                 Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
@@ -335,7 +298,6 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                         ),
                 ),
                 const SizedBox(height: 12),
-
                 TextField(
                   controller: _searchCtrl,
                   onChanged: (_) => setState(() {}),
@@ -349,11 +311,24 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   ),
                 ),
                 const SizedBox(height: 12),
-
                 _buildBreadcrumbBar(),
                 const SizedBox(height: 12),
-
-                if (searchQuery.isNotEmpty)
+                if (_error != null)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        children: [
+                          const Icon(Icons.wifi_off_rounded, size: 36, color: TutorSetuTeacherTheme.saffronOrange),
+                          const SizedBox(height: 8),
+                          Text(_error!, style: const TextStyle(fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 10),
+                          ElevatedButton.icon(onPressed: _loadData, icon: const Icon(Icons.refresh), label: const Text('Tap to Retry')),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (searchQuery.isNotEmpty)
                   ..._buildSearchResults(searchQuery)
                 else if (_isLeafReached)
                   ..._buildLeafListings()
@@ -373,6 +348,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
       onTap: () => setState(() {
         _tabIndex = i;
         _drillPath = [];
+        _selectedTestCategory = 'All';
       }),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
@@ -400,12 +376,18 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
     final crumbs = <({String label, VoidCallback onTap})>[
       (
         label: _curRoot.name,
-        onTap: () => setState(() => _drillPath = []),
+        onTap: () => setState(() {
+          _drillPath = [];
+          _selectedTestCategory = 'All';
+        }),
       ),
       for (int i = 0; i < _drillPath.length; i++)
         (
           label: _drillPath[i].name,
-          onTap: () => setState(() => _drillPath = _drillPath.sublist(0, i + 1)),
+          onTap: () => setState(() {
+            _drillPath = _drillPath.sublist(0, i + 1);
+            _selectedTestCategory = 'All';
+          }),
         ),
     ];
 
@@ -479,7 +461,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
       final subCount = node.children.length;
       final subText = subCount > 0
           ? '$subCount Sub-folders${node.itemCount > 0 ? ' • ${node.itemCount} items' : ''}'
-          : 'View or submit proposals';
+          : 'Browse official catalog';
 
       return Card(
         margin: const EdgeInsets.only(bottom: 10),
@@ -500,7 +482,10 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
           title: Text(node.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
           subtitle: Text(subText, style: const TextStyle(fontSize: 12)),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => setState(() => _drillPath = [..._drillPath, node]),
+          onTap: () => setState(() {
+            _drillPath = [..._drillPath, node];
+            _selectedTestCategory = 'All';
+          }),
         ),
       );
     }).toList();
@@ -537,61 +522,83 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   _searchCtrl.clear();
                   _tabIndex = h.rootIndex;
                   _drillPath = List<DynamicTaxonomyNode>.from(h.drillPath);
+                  _selectedTestCategory = 'All';
                 }),
               ),
             )),
         const SizedBox(height: 12),
       ],
-      Text('${widget.isTestSeries ? 'Test Series' : 'Batches'} (${matchingItems.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
+      Text('${widget.isTestSeries ? 'Official Test Series' : 'Official Batches'} (${matchingItems.length})', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5)),
       const SizedBox(height: 8),
-      ...matchingItems.map(_buildProposalCard),
+      if (matchingItems.isEmpty)
+        const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No matching official courses or tests found.')))
+      else
+        ...matchingItems.map(_buildReadOnlyCard),
     ];
   }
 
   List<Widget> _buildLeafListings() {
-    final matching = (widget.isTestSeries ? _tests : _batches)
+    if (_loading) {
+      return [const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))];
+    }
+    var matching = (widget.isTestSeries ? _tests : _batches)
         .where((it) => itemMatchesDynamicPath(it, _curRoot, _drillPath))
         .toList();
 
+    if (widget.isTestSeries && _selectedTestCategory != 'All') {
+      matching = matching.where((t) => normalizeTestTypeCode(t['testType']?.toString()) == _selectedTestCategory).toList();
+    }
+
+    const filterChips = [
+      (key: 'All', label: 'All'),
+      (key: 'MOCK_TEST', label: 'MOCK TEST'),
+      (key: 'SUBJECT_WISE_TEST', label: 'SUBJECT WISE TEST'),
+      (key: 'PYQ_TEST', label: 'PYQ TEST'),
+    ];
+
     return [
-      SizedBox(
-        width: double.infinity,
-        child: ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: TutorSetuTeacherTheme.saffronOrange,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-          onPressed: _openSubmitProposalModal,
-          child: Text(
-            widget.isTestSeries ? '+ Submit New Premium Test Series' : '+ Submit New Premium Batch Proposal',
-            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5),
+      if (widget.isTestSeries) ...[
+        SizedBox(
+          height: 42,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: filterChips.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, idx) {
+              final c = filterChips[idx];
+              final selected = _selectedTestCategory == c.key;
+              return ChoiceChip(
+                label: Text(c.label),
+                selected: selected,
+                selectedColor: TutorSetuTeacherTheme.navyBlue,
+                labelStyle: TextStyle(
+                  color: selected ? Colors.white : (Theme.of(context).brightness == Brightness.dark ? Colors.white70 : TutorSetuTeacherTheme.navyBlue),
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+                onSelected: (_) => setState(() => _selectedTestCategory = c.key),
+              );
+            },
           ),
         ),
-      ),
-      const SizedBox(height: 14),
-      if (_loading)
-        const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
-      else if (matching.isEmpty)
+        const SizedBox(height: 10),
+      ],
+      if (matching.isEmpty)
         Card(
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Text(
-              'No ${widget.isTestSeries ? 'test series' : 'batches'} in "$_fullTaxonomyPath" yet. Tap the orange button above to submit one!',
+              'No official ${widget.isTestSeries ? 'test series' : 'batches'} in "$_fullTaxonomyPath" yet. Check back soon or publish your own in My Batches / Content Studio.',
               style: const TextStyle(fontSize: 13),
             ),
           ),
         )
       else
-        ...matching.map(_buildProposalCard),
+        ...matching.map(_buildReadOnlyCard),
     ];
   }
 
-  Widget _buildProposalCard(Map<String, dynamic> it) {
-    final id = ((it['id'] ?? 0) as num).toInt();
-    final isApproved = it['isPremium'] == true || it['promotionStatus'] == 'approved';
-    final isPending = !isApproved && it['promotionStatus'] == 'pending';
+  Widget _buildReadOnlyCard(Map<String, dynamic> it) {
     final fee = ((it['monthlyFee'] ?? it['price'] ?? 0) as num).toDouble();
     final isFree = fee <= 0 || it['isFree'] == true;
     final thumbUrl = TeacherApiService.resolveFileUrl(it['thumbnailUrl']?.toString());
@@ -612,17 +619,18 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(color: const Color(0xFF1652E6).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(6)),
                       child: Text(
-                        widget.isTestSeries ? 'TEST SERIES' : 'PREMIUM BATCH',
+                        widget.isTestSeries ? formatTestTypeLabel(it['testType']?.toString()) : 'OFFICIAL PREMIUM BATCH',
                         style: const TextStyle(color: Color(0xFF1652E6), fontSize: 10.5, fontWeight: FontWeight.w900),
                       ),
                     ),
-                    const SizedBox(width: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
@@ -638,26 +646,6 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                         ),
                       ),
                     ),
-                    const Spacer(),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: isApproved
-                            ? TutorSetuTeacherTheme.successGreen.withValues(alpha: 0.14)
-                            : isPending
-                                ? TutorSetuTeacherTheme.saffronOrange.withValues(alpha: 0.14)
-                                : Colors.grey.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        isApproved ? 'Admin Approved ✓' : isPending ? 'Pending Review' : 'Standard',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: isApproved ? TutorSetuTeacherTheme.successGreen : isPending ? TutorSetuTeacherTheme.saffronOrange : Colors.grey,
-                        ),
-                      ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -670,36 +658,13 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   style: const TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted),
                 ),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (widget.isTestSeries && id > 0)
-                      ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: TutorSetuTeacherTheme.navyBlue),
-                        onPressed: () async {
-                          await Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => ManageTestSeriesFoldersScreen(seriesId: id, initialSeries: it)),
-                          );
-                          _loadData();
-                        },
-                        icon: const Icon(Icons.folder_copy_outlined, size: 16),
-                        label: const Text('Manage Folders & Tests', style: TextStyle(fontSize: 12.5)),
-                      ),
-                    if (!isApproved && !isPending && id > 0)
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final res = await TeacherApiService.requestPremiumListing(widget.isTestSeries ? 'mocktest' : 'batch', id);
-                          if (mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Requested!').toString())));
-                            _loadData();
-                          }
-                        },
-                        icon: const Icon(Icons.workspace_premium_outlined, size: 17),
-                        label: const Text('Submit for Admin Premium Approval'),
-                      ),
-                  ],
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _showReadOnlyStudySheet(it),
+                    icon: const Icon(Icons.visibility_outlined, size: 17),
+                    label: Text(widget.isTestSeries ? 'Browse Folders & Syllabus (Read-Only)' : 'Explore Batch Syllabus (Read-Only)'),
+                  ),
                 ),
               ],
             ),

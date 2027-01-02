@@ -116,6 +116,7 @@ public class BatchesLiveController : ControllerBase
     public async Task<IActionResult> CreateBatch([FromBody] CreateBatchRequest dto)
     {
         var isFree = dto.IsFree || dto.MonthlyFee <= 0;
+        var isAdmin = User.IsInRole("Admin");
         var batch = new CourseBatch
         {
             TeacherId = CurrentUserId,
@@ -134,8 +135,9 @@ public class BatchesLiveController : ControllerBase
             TaxonomyPath = dto.TaxonomyPath?.Trim(),
             IsPrivateHomeTuition = dto.IsPrivateHomeTuition,
             AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv,
-            PromotionStatus = dto.RequestPremium ? "pending" : "none",
-            PromotedFromTeacherId = dto.RequestPremium ? CurrentUserId : null,
+            IsPremium = isAdmin && dto.RequestPremium,
+            PromotionStatus = isAdmin && dto.RequestPremium ? "approved" : "none",
+            PromotedFromTeacherId = null,
             IsActive = true
         };
         _db.CourseBatches.Add(batch);
@@ -470,7 +472,7 @@ public class BatchesLiveController : ControllerBase
     {
         var aud = string.IsNullOrWhiteSpace(audience) ? "student" : audience.Trim().ToLowerInvariant();
         var allBatches = await _db.CourseBatches.AsNoTracking()
-            .Where(b => b.IsActive && b.IsPremium && (b.TargetAudience == "both" || b.TargetAudience == aud))
+            .Where(b => b.IsActive && b.IsPremium && b.PromotionStatus == "approved" && (b.TargetAudience == "both" || b.TargetAudience == aud))
             .OrderByDescending(b => b.CreatedAt)
             .ToListAsync();
         var batches = allBatches
@@ -478,18 +480,16 @@ public class BatchesLiveController : ControllerBase
             .ToList();
 
         var batchIds = batches.Select(b => b.Id).ToList();
-        var folders = await _db.BatchSubjectFolders.AsNoTracking()
-            .Where(f => batchIds.Contains(f.BatchId))
-            .OrderBy(f => f.SortOrder)
-            .ToListAsync();
+        var folders = batchIds.Count > 0
+            ? await _db.BatchSubjectFolders.AsNoTracking().Where(f => batchIds.Contains(f.BatchId)).OrderBy(f => f.SortOrder).ToListAsync()
+            : new List<BatchSubjectFolder>();
         var folderIds = folders.Select(f => f.Id).ToList();
-        var items = await _db.BatchPlaylistItems.AsNoTracking()
-            .Where(i => folderIds.Contains(i.FolderId))
-            .ToListAsync();
-        var sessions = await _db.BatchLiveSessions.AsNoTracking()
-            .Where(s => batchIds.Contains(s.BatchId))
-            .OrderByDescending(s => s.IsLiveNow)
-            .ToListAsync();
+        var items = folderIds.Count > 0
+            ? await _db.BatchPlaylistItems.AsNoTracking().Where(i => folderIds.Contains(i.FolderId)).ToListAsync()
+            : new List<BatchPlaylistItem>();
+        var sessions = batchIds.Count > 0
+            ? await _db.BatchLiveSessions.AsNoTracking().Where(s => batchIds.Contains(s.BatchId)).OrderByDescending(s => s.IsLiveNow).ToListAsync()
+            : new List<BatchLiveSession>();
 
         var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.FullName, u.ProfilePhotoUrl });
 

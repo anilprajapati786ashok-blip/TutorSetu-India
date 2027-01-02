@@ -373,7 +373,6 @@ class _TeachingToolsScreenState extends State<TeachingToolsScreen> with SingleTi
                 ),
                 const SizedBox(height: 4),
                 Text('Subject: ${s['subject']}  •  Fee: ₹${s['monthlyFee']}/mo', style: const TextStyle(color: TutorSetuTeacherTheme.textMuted, fontSize: 13)),
-                Text('Phone: ${s['mobileNumber']}', style: const TextStyle(fontSize: 12)),
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,

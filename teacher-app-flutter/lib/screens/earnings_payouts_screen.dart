@@ -465,7 +465,7 @@ class _EarningsPayoutsScreenState extends State<EarningsPayoutsScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text('Item: ${sp['itemTitle'] ?? ''} (${sp['itemType'] ?? ''}) • 10% Khata Fee: ₹${sp['commissionAmount'] ?? 0}', style: const TextStyle(fontSize: 12)),
-                        Text('Payer UPI: ${sp['payerUpiId'] ?? ''} • Phone: ${sp['payerPhone'] ?? ''}', style: const TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted)),
+                        Text('Payer UPI: ${sp['payerUpiId'] ?? ''}', style: const TextStyle(fontSize: 12, color: TutorSetuTeacherTheme.textMuted)),
                         const SizedBox(height: 8),
                         Wrap(
                           spacing: 8,

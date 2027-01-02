@@ -403,7 +403,7 @@ public class WeeklyMockTest
     [Column("taxonomy_path")] public string? TaxonomyPath { get; set; }
     [Column("thumbnail_url")] public string? ThumbnailUrl { get; set; }
     [Column("test_pdf_url")] public string? TestPdfUrl { get; set; }
-    [Column("test_type")] public string? TestType { get; set; } = "FULL_LENGTH_MOCK";
+    [Column("test_type")] public string? TestType { get; set; } = "MOCK_TEST";
     [Column("test_series_id")] public ulong? TestSeriesId { get; set; }
     [Column("folder_id")] public ulong? FolderId { get; set; }
     [Column("validity_days")] public int ValidityDays { get; set; } = 180;

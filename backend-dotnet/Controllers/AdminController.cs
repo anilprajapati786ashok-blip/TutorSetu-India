@@ -1174,6 +1174,11 @@ public class AdminController : ControllerBase
             ? await _db.WeeklyMockTests.AsNoTracking().Where(c => c.TestSeriesId != null && seriesIds.Contains(c.TestSeriesId.Value)).OrderBy(c => c.Id).ToListAsync()
             : new List<WeeklyMockTest>();
 
+        var allQIds = seriesIds.Concat(tsChildTests.Select(c => c.Id)).ToList();
+        var qCounts = allQIds.Count > 0
+            ? await _db.TestQuestions.AsNoTracking().Where(q => allQIds.Contains(q.TestId)).GroupBy(q => q.TestId).Select(g => new { id = g.Key, cnt = g.Count() }).ToDictionaryAsync(x => x.id, x => x.cnt)
+            : new Dictionary<ulong, int>();
+
         var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.FullName);
 
         var enrichedBatches = batches.Select(b => new
@@ -1207,9 +1212,9 @@ public class AdminController : ControllerBase
                 f.SortOrder,
                 f.ThumbnailUrl,
                 f.ParentFolderId,
-                items = items.Where(i => i.FolderId == f.Id).OrderBy(i => i.Id)
-            })
-        });
+                items = items.Where(i => i.FolderId == f.Id).OrderBy(i => i.Id).ToList()
+            }).ToList()
+        }).ToList();
 
         var enrichedTests = tests.Select(t => new
         {
@@ -1222,7 +1227,7 @@ public class AdminController : ControllerBase
             t.CategoryName,
             t.SubCategoryName,
             t.TaxonomyPath,
-            testType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType,
+            testType = CatalogTaxonomySeeder.NormalizeTestType(t.TestType),
             t.DurationMinutes,
             t.TotalMarks,
             t.ValidityDays,
@@ -1233,7 +1238,7 @@ public class AdminController : ControllerBase
             t.IsActive,
             t.TestPdfUrl,
             t.ThumbnailUrl,
-            questionCount = _db.TestQuestions.Count(q => q.TestId == t.Id),
+            questionCount = qCounts.GetValueOrDefault(t.Id, 0),
             folderCount = tsFolders.Count(f => f.TestSeriesId == t.Id),
             testCount = tsChildTests.Count(c => c.TestSeriesId == t.Id),
             t.IsPremium,
@@ -1257,14 +1262,14 @@ public class AdminController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
-                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
+                    testType = CatalogTaxonomySeeder.NormalizeTestType(c.TestType),
                     c.IsFree,
                     c.IsFreePreview,
                     c.IsActive,
-                    questionCount = _db.TestQuestions.Count(q => q.TestId == c.Id)
-                })
-            })
-        });
+                    questionCount = qCounts.GetValueOrDefault(c.Id, 0)
+                }).ToList()
+            }).ToList()
+        }).ToList();
 
         var deletedBatches = await _db.CourseBatches.IgnoreQueryFilters().AsNoTracking()
             .Where(b => b.IsDeleted).OrderByDescending(b => b.DeletedAt).Take(50)
@@ -1619,7 +1624,7 @@ public class AdminController : ControllerBase
             IsFree = isFree,
             TestPdfUrl = dto.TestPdfUrl,
             ThumbnailUrl = dto.ThumbnailUrl,
-            TestType = string.IsNullOrWhiteSpace(dto.TestType) ? "FULL_LENGTH_MOCK" : dto.TestType.Trim().ToUpperInvariant(),
+            TestType = CatalogTaxonomySeeder.NormalizeTestType(dto.TestType),
             IsPremium = true,
             TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? (parent?.TargetAudience ?? "student") : dto.TargetAudience.ToLowerInvariant(),
             CommissionPercent = dto.CommissionPercent,
@@ -1657,7 +1662,7 @@ public class AdminController : ControllerBase
         test.IsActive = dto.IsActive;
         if (dto.ThumbnailUrl != null) test.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
         if (dto.TestPdfUrl != null) test.TestPdfUrl = string.IsNullOrWhiteSpace(dto.TestPdfUrl) ? null : dto.TestPdfUrl.Trim();
-        if (!string.IsNullOrWhiteSpace(dto.TestType)) test.TestType = dto.TestType.Trim().ToUpperInvariant();
+        if (!string.IsNullOrWhiteSpace(dto.TestType)) test.TestType = CatalogTaxonomySeeder.NormalizeTestType(dto.TestType);
         test.TargetAudience = string.IsNullOrWhiteSpace(dto.TargetAudience) ? test.TargetAudience : dto.TargetAudience.ToLowerInvariant();
         test.CommissionPercent = dto.CommissionPercent;
         await _db.SaveChangesAsync();

@@ -32,6 +32,8 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
 
   final TextEditingController _searchCtrl = TextEditingController();
   bool _loading = true;
+  String? _error;
+  String _selectedTestCategory = 'All';
   List<Map<String, dynamic>> _allBatches = [];
   List<Map<String, dynamic>> _allTests = [];
   final Set<int> _enrolledBatchIds = {};
@@ -79,58 +81,69 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
   }
 
   Future<void> _loadData() async {
-    setState(() => _loading = true);
-    final res = await Future.wait([
-      ApiService.getPremiumBatches(audience: 'student'),
-      ApiService.getActiveBatches(),
-      ApiService.getPremiumMockTests(audience: 'student'),
-      ApiService.getMockTests(),
-      ApiService.getMySubscriptions(),
-      ApiService.getCatalogTaxonomyTree(scope: widget.isTestSeries ? 'TEST_SERIES' : 'BATCH'),
-    ]);
-    if (!mounted) return;
-
-    final bMap = <int, Map<String, dynamic>>{};
-    for (final raw in [...(res[0] as List), ...(res[1] as List)]) {
-      if (raw is Map) {
-        final m = Map<String, dynamic>.from(raw);
-        final id = ((m['id'] ?? 0) as num).toInt();
-        if (id > 0) bMap[id] = m;
-      }
-    }
-    final tMap = <int, Map<String, dynamic>>{};
-    for (final raw in [...(res[2] as List), ...(res[3] as List)]) {
-      if (raw is Map) {
-        final m = Map<String, dynamic>.from(raw);
-        final id = ((m['id'] ?? 0) as num).toInt();
-        if (id > 0) tMap[id] = m;
-      }
-    }
-
-    _enrolledBatchIds.clear();
-    _unlockedKeys.clear();
-    for (final s in (res[4] as List)) {
-      if (s is Map) {
-        final typ = (s['itemType'] ?? '').toString();
-        final iid = ((s['itemId'] ?? 0) as num).toInt();
-        _unlockedKeys.add('${typ}_$iid');
-        if (typ == 'Batch' && iid > 0) _enrolledBatchIds.add(iid);
-      }
-    }
-
-    final liveTree = DynamicTaxonomyNode.fromApiTree(res[5] as List);
-    final nextRoots = liveTree.isNotEmpty ? liveTree : DynamicTaxonomyNode.fallbackTree();
-    final nextTabIdx = _tabIndex.clamp(0, nextRoots.length - 1);
-    final nextPath = _rebindDrillPath(nextRoots, nextTabIdx, _drillPath);
-
     setState(() {
-      _rootTabs = nextRoots;
-      _tabIndex = nextTabIdx;
-      _drillPath = nextPath;
-      _allBatches = bMap.values.toList();
-      _allTests = tMap.values.toList();
-      _loading = false;
+      _loading = true;
+      _error = null;
     });
+    try {
+      // Strictly fetch Admin-only Official Premium Catalog (never regular teacher batches/tests)
+      final res = await Future.wait([
+        ApiService.getPremiumBatches(audience: 'student'),
+        ApiService.getPremiumMockTests(audience: 'student'),
+        ApiService.getMySubscriptions(),
+        ApiService.getCatalogTaxonomyTree(scope: widget.isTestSeries ? 'TEST_SERIES' : 'BATCH'),
+      ]);
+      if (!mounted) return;
+
+      final bMap = <int, Map<String, dynamic>>{};
+      for (final raw in res[0]) {
+        if (raw is Map) {
+          final m = Map<String, dynamic>.from(raw);
+          final id = ((m['id'] ?? 0) as num).toInt();
+          if (id > 0) bMap[id] = m;
+        }
+      }
+      final tMap = <int, Map<String, dynamic>>{};
+      for (final raw in res[1]) {
+        if (raw is Map) {
+          final m = Map<String, dynamic>.from(raw);
+          final id = ((m['id'] ?? 0) as num).toInt();
+          if (id > 0) tMap[id] = m;
+        }
+      }
+
+      _enrolledBatchIds.clear();
+      _unlockedKeys.clear();
+      for (final s in res[2]) {
+        if (s is Map) {
+          final typ = (s['itemType'] ?? '').toString();
+          final iid = ((s['itemId'] ?? 0) as num).toInt();
+          _unlockedKeys.add('${typ}_$iid');
+          if (typ == 'Batch' && iid > 0) _enrolledBatchIds.add(iid);
+        }
+      }
+
+      final liveTree = DynamicTaxonomyNode.fromApiTree(res[3]);
+      final nextRoots = liveTree.isNotEmpty ? liveTree : DynamicTaxonomyNode.fallbackTree();
+      final nextTabIdx = _tabIndex.clamp(0, nextRoots.length - 1);
+      final nextPath = _rebindDrillPath(nextRoots, nextTabIdx, _drillPath);
+
+      setState(() {
+        _rootTabs = nextRoots;
+        _tabIndex = nextTabIdx;
+        _drillPath = nextPath;
+        _allBatches = bMap.values.toList();
+        _allTests = tMap.values.toList();
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Failed to load — Tap to retry');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   DynamicTaxonomyNode get _curRoot => _rootTabs[_tabIndex.clamp(0, _rootTabs.length - 1)];
@@ -141,6 +154,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
     setState(() {
       _tabIndex = idx.clamp(0, _rootTabs.length - 1);
       _drillPath = [];
+      _selectedTestCategory = 'All';
     });
   }
 
@@ -160,7 +174,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
     }
     final ok = await showUpiPaymentSheet(
       context,
-      payeeType: b['isPremium'] == true ? 'Admin' : 'Teacher',
+      payeeType: 'Admin',
       payeeTeacherId: tid,
       itemType: 'Batch',
       itemId: bid,
@@ -168,6 +182,17 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
       amount: fee,
     );
     if (ok) _loadData();
+  }
+
+  ({String label, Color color}) _testTypeBadgeInfo(String? raw) {
+    switch (normalizeTestTypeCode(raw)) {
+      case 'SUBJECT_WISE_TEST':
+        return (label: 'SUBJECT WISE TEST', color: const Color(0xFF7C3AED));
+      case 'PYQ_TEST':
+        return (label: 'PYQ TEST', color: TutorSetuTheme.saffronOrange);
+      default:
+        return (label: 'MOCK TEST', color: const Color(0xFF1652E6));
+    }
   }
 
   @override
@@ -192,7 +217,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
                 ),
                 Text(
-                  t('Exam & Class Folder Explorer', 'परीक्षा और कक्षा फ़ोल्डर एक्सप्लोरर'),
+                  t('Official TutorSetu Catalog', 'आधिकारिक ट्यूटरसेतु कैटलॉग'),
                   style: const TextStyle(fontSize: 11, color: Colors.white70),
                 ),
               ],
@@ -213,7 +238,6 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
             child: ListView(
               padding: const EdgeInsets.all(14),
               children: [
-                // Segment Pill Tab Switcher (Dynamic Root Tabs)
                 Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
@@ -238,8 +262,6 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                         ),
                 ),
                 const SizedBox(height: 12),
-
-                // Global Search Bar
                 TextField(
                   controller: _searchCtrl,
                   onChanged: (_) => setState(() {}),
@@ -253,12 +275,24 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   ),
                 ),
                 const SizedBox(height: 12),
-
-                // Clickable Orange Breadcrumb Trail
                 _buildBreadcrumbBar(),
                 const SizedBox(height: 12),
-
-                if (searchQuery.isNotEmpty)
+                if (_error != null)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Column(
+                        children: [
+                          const Icon(Icons.wifi_off_rounded, size: 36, color: TutorSetuTheme.saffronOrange),
+                          const SizedBox(height: 8),
+                          Text(_error!, style: const TextStyle(fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 10),
+                          ElevatedButton.icon(onPressed: _loadData, icon: const Icon(Icons.refresh), label: const Text('Tap to Retry')),
+                        ],
+                      ),
+                    ),
+                  )
+                else if (searchQuery.isNotEmpty)
                   ..._buildSearchResults(searchQuery)
                 else if (_isLeafReached)
                   ..._buildLeafListings()
@@ -302,12 +336,18 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
     final crumbs = <({String label, VoidCallback onTap})>[
       (
         label: _curRoot.name,
-        onTap: () => setState(() => _drillPath = []),
+        onTap: () => setState(() {
+          _drillPath = [];
+          _selectedTestCategory = 'All';
+        }),
       ),
       for (int i = 0; i < _drillPath.length; i++)
         (
           label: _drillPath[i].name,
-          onTap: () => setState(() => _drillPath = _drillPath.sublist(0, i + 1)),
+          onTap: () => setState(() {
+            _drillPath = _drillPath.sublist(0, i + 1);
+            _selectedTestCategory = 'All';
+          }),
         ),
     ];
 
@@ -390,12 +430,14 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
           title: Text(node.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
           subtitle: Text(subText, style: const TextStyle(fontSize: 12)),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => setState(() => _drillPath = [..._drillPath, node]),
+          onTap: () => setState(() {
+            _drillPath = [..._drillPath, node];
+            _selectedTestCategory = 'All';
+          }),
         ),
       );
     }).toList();
 
-    // Also surface any items directly assigned to an intermediate folder if present
     final directMatches = _drillPath.isEmpty
         ? const <Map<String, dynamic>>[]
         : (widget.isTestSeries ? _allTests : _allBatches)
@@ -458,6 +500,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   _searchCtrl.clear();
                   _tabIndex = h.rootIndex;
                   _drillPath = List<DynamicTaxonomyNode>.from(h.drillPath);
+                  _selectedTestCategory = 'All';
                 }),
               ),
             )),
@@ -471,7 +514,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
       if (_loading)
         const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
       else if (matchingItems.isEmpty)
-        const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No matching live courses or tests found.')))
+        const Card(child: Padding(padding: EdgeInsets.all(16), child: Text('No matching official courses or tests found.')))
       else
         ...matchingItems.map((it) => widget.isTestSeries ? _buildTestCard(it) : _buildBatchCard(it)),
     ];
@@ -482,21 +525,57 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
       return [const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))];
     }
 
-    final list = (widget.isTestSeries ? _allTests : _allBatches)
+    var list = (widget.isTestSeries ? _allTests : _allBatches)
         .where((it) => itemMatchesDynamicPath(it, _curRoot, _drillPath))
         .toList();
 
-    if (list.isEmpty) {
-      return [
-        EmptyStateIllustration(
-          icon: widget.isTestSeries ? Icons.quiz_outlined : Icons.live_tv_outlined,
-          title: 'No ${widget.isTestSeries ? 'Test Series' : 'Batches'} Here Yet',
-          subtitle: 'Check again soon for new courses under ${_curNode.name}.',
-        ),
-      ];
+    if (widget.isTestSeries && _selectedTestCategory != 'All') {
+      list = list.where((t) => normalizeTestTypeCode(t['testType']?.toString()) == _selectedTestCategory).toList();
     }
 
-    return list.map((it) => widget.isTestSeries ? _buildTestCard(it) : _buildBatchCard(it)).toList();
+    const filterChips = [
+      (key: 'All', label: 'All'),
+      (key: 'MOCK_TEST', label: 'MOCK TEST'),
+      (key: 'SUBJECT_WISE_TEST', label: 'SUBJECT WISE TEST'),
+      (key: 'PYQ_TEST', label: 'PYQ TEST'),
+    ];
+
+    return [
+      if (widget.isTestSeries) ...[
+        SizedBox(
+          height: 42,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: filterChips.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, idx) {
+              final c = filterChips[idx];
+              final selected = _selectedTestCategory == c.key;
+              return ChoiceChip(
+                label: Text(c.label),
+                selected: selected,
+                selectedColor: TutorSetuTheme.navyBlue,
+                labelStyle: TextStyle(
+                  color: selected ? Colors.white : (Theme.of(context).brightness == Brightness.dark ? Colors.white70 : TutorSetuTheme.navyBlue),
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+                onSelected: (_) => setState(() => _selectedTestCategory = c.key),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+      if (list.isEmpty)
+        EmptyStateIllustration(
+          icon: widget.isTestSeries ? Icons.quiz_outlined : Icons.live_tv_outlined,
+          title: widget.isTestSeries ? 'No test series found yet' : 'No batches found yet',
+          subtitle: 'Check again soon for official courses under ${_curNode.name}.',
+        )
+      else
+        ...list.map((it) => widget.isTestSeries ? _buildTestCard(it) : _buildBatchCard(it)),
+    ];
   }
 
   Widget _buildBatchCard(Map<String, dynamic> b) {
@@ -531,7 +610,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(color: const Color(0xFF1652E6), borderRadius: BorderRadius.circular(8)),
-                    child: Text(b['isPremium'] == true ? 'PREMIUM BATCH' : 'COURSE BATCH', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900)),
+                    child: const Text('OFFICIAL PREMIUM', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900)),
                   ),
                 ),
                 Positioned(
@@ -562,7 +641,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '${b['teacherName'] ?? 'TutorSetu'} • ${b['subject'] ?? ''} • ${b['scheduleText'] ?? 'Flexible'}',
+                        '${b['teacherName'] ?? 'TutorSetu Official'} • ${b['subject'] ?? ''} • ${b['scheduleText'] ?? 'Flexible'}',
                         style: const TextStyle(fontSize: 12, color: TutorSetuTheme.textMuted),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -618,6 +697,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
     final validityDays = (t['validityDays'] ?? 180).toString();
     final langLabel = (t['languageLabel'] ?? 'Bilingual (EN/HI)').toString();
     final hasFolders = folderCnt > 0 || testCnt > 0 || mcqCnt == 0;
+    final badge = _testTypeBadgeInfo(t['testType']?.toString());
 
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
@@ -640,8 +720,8 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                   left: 10,
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(color: TutorSetuTheme.saffronOrange, borderRadius: BorderRadius.circular(8)),
-                    child: const Text('TEST SERIES', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900)),
+                    decoration: BoxDecoration(color: badge.color, borderRadius: BorderRadius.circular(8)),
+                    child: Text(badge.label, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w900)),
                   ),
                 ),
                 Positioned(
@@ -669,7 +749,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        '${t['teacherName'] ?? 'TutorSetu'} • ${t['subject'] ?? ''} • $validityDays d • $langLabel',
+                        '${t['teacherName'] ?? 'TutorSetu Official'} • ${t['subject'] ?? ''} • $validityDays d • $langLabel',
                         style: const TextStyle(fontSize: 12, color: TutorSetuTheme.textMuted),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -720,7 +800,7 @@ class _PremiumCatalogExplorerScreenState extends State<PremiumCatalogExplorerScr
                           } else {
                             final ok = await showUpiPaymentSheet(
                               context,
-                              payeeType: t['isPremium'] == true ? 'Admin' : 'Teacher',
+                              payeeType: 'Admin',
                               payeeTeacherId: (t['teacherId'] as num?)?.toInt(),
                               itemType: 'MockTest',
                               itemId: tid,

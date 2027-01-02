@@ -413,16 +413,14 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
   }
 
   ({String label, Color color}) _testTypeBadgeInfo(String? raw) {
-    final code = (raw ?? 'FULL_LENGTH_MOCK').toUpperCase();
+    final code = normalizeTestTypeCode(raw);
     switch (code) {
-      case 'CHAPTER_WISE':
-        return (label: 'CHAPTER-WISE TEST', color: const Color(0xFF7C3AED));
-      case 'PYQ':
-        return (label: 'PREVIOUS YEAR (PYQ)', color: TutorSetuTheme.saffronOrange);
-      case 'WEEKLY_TEST':
-        return (label: 'WEEKLY TEST', color: const Color(0xFF0D9488));
+      case 'SUBJECT_WISE_TEST':
+        return (label: 'SUBJECT WISE TEST', color: const Color(0xFF7C3AED));
+      case 'PYQ_TEST':
+        return (label: 'PYQ TEST', color: TutorSetuTheme.saffronOrange);
       default:
-        return (label: 'FULL-LENGTH MOCK', color: const Color(0xFF1652E6));
+        return (label: 'MOCK TEST', color: const Color(0xFF1652E6));
     }
   }
 
@@ -430,12 +428,9 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
     final price = ((t['price'] ?? 0) as num).toDouble();
     final isFree = t['isFree'] == true || price <= 0;
     if (_onlyFreeTests && !isFree) return false;
-    if (applyLeafChip) {
-      if (_leafTestTypeFilter == 'Free') return isFree;
-      if (_leafTestTypeFilter != 'All') {
-        final curType = (t['testType'] ?? 'FULL_LENGTH_MOCK').toString().toUpperCase();
-        if (curType != _leafTestTypeFilter) return false;
-      }
+    if (applyLeafChip && _leafTestTypeFilter != 'All') {
+      final curType = normalizeTestTypeCode(t['testType']?.toString());
+      if (curType != _leafTestTypeFilter) return false;
     }
     return true;
   }
@@ -731,10 +726,9 @@ class _LearningHubScreenState extends State<LearningHubScreen> with SingleTicker
   List<Widget> _buildLeafTestCards(DynamicTaxonomyNode curRoot, DynamicTaxonomyNode curNode) {
     const typeChips = [
       (key: 'All', label: 'All'),
-      (key: 'FULL_LENGTH_MOCK', label: 'Full Mock'),
-      (key: 'CHAPTER_WISE', label: 'Chapter-wise'),
-      (key: 'PYQ', label: 'PYQ'),
-      (key: 'Free', label: 'Free'),
+      (key: 'MOCK_TEST', label: 'MOCK TEST'),
+      (key: 'SUBJECT_WISE_TEST', label: 'SUBJECT WISE TEST'),
+      (key: 'PYQ_TEST', label: 'PYQ TEST'),
     ];
 
     final tests = _mockTests

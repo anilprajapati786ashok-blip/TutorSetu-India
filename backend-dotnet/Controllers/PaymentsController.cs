@@ -175,7 +175,7 @@ public class PaymentsController : ControllerBase
             merchantName = string.IsNullOrWhiteSpace(user.FullName) ? "TutorSetu Educator" : user.FullName,
             paymentQrUrl = tp.PaymentQrUrl ?? "",
             paymentUpiId = tp.PaymentUpiId ?? "",
-            paymentPhone = tp.PaymentPhone ?? "",
+            paymentPhone = (string?)null,
             paymentApprovalMessage = tp.PaymentApprovalMessage ?? ""
         });
     }

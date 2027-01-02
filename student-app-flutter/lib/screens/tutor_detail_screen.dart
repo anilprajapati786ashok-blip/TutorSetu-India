@@ -378,12 +378,16 @@ class _TutorDetailScreenState extends State<TutorDetailScreen> with SingleTicker
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          child: Row(
                             children: [
-                              Text('📞 ${_tutor['mobileNumber'] ?? '9876543210'}  •  ✉️ ${_tutor['email'] ?? 'tutor@tutorsetu.in'}', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                              const SizedBox(height: 3),
-                              Text('📍 Batch / Locality: ${_tutor['offlineBatchAddress'] ?? _tutor['locality'] ?? _tutor['city']}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                              const Icon(Icons.location_on_outlined, color: Colors.white70, size: 16),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Batch / Locality: ${_tutor['offlineBatchAddress'] ?? _tutor['locality'] ?? _tutor['city'] ?? 'Online / Verified'}',
+                                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                                ),
+                              ),
                             ],
                           ),
                         ),

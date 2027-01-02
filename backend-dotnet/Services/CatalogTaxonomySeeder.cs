@@ -19,6 +19,16 @@ public static class CatalogTaxonomySeeder
         return s is "BATCH" or "TEST_SERIES" or "BOTH" ? s : "BOTH";
     }
 
+    public static string NormalizeTestType(string? raw)
+    {
+        var s = (raw ?? "MOCK_TEST").Trim().ToUpperInvariant().Replace(' ', '_').Replace('-', '_');
+        if (s is "SUBJECT_WISE_TEST" or "CHAPTER_WISE" or "SUBJECT_WISE" or "CHAPTER_WISE_TEST")
+            return "SUBJECT_WISE_TEST";
+        if (s is "PYQ_TEST" or "PYQ" or "PREVIOUS_YEAR" or "PREVIOUS_YEAR_PYQ")
+            return "PYQ_TEST";
+        return "MOCK_TEST";
+    }
+
     public static async Task RebuildPathsAsync(TutorSetuDbContext db)
     {
         var all = await db.CatalogTaxonomyNodes.IgnoreQueryFilters().ToListAsync();

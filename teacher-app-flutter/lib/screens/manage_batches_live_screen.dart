@@ -878,14 +878,6 @@ class _ManageBatchesLiveScreenState extends State<ManageBatchesLiveScreen> {
                                     icon: const Icon(Icons.dashboard_customize_outlined, size: 15),
                                     label: const Text('Manage Batch', style: TextStyle(fontSize: 11.5)),
                                   ),
-                                  TextButton.icon(
-                                    onPressed: () async {
-                                      final res = await TeacherApiService.requestPremiumListing('batch', bid);
-                                      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Requested!').toString())));
-                                    },
-                                    icon: const Icon(Icons.workspace_premium, size: 15, color: TutorSetuTeacherTheme.saffronOrange),
-                                    label: const Text('Go Premium', style: TextStyle(fontSize: 11.5)),
-                                  ),
                                   TextButton.icon(onPressed: () => _showAddFolderDialog(bid), icon: const Icon(Icons.create_new_folder_outlined, size: 16), label: const Text('Add Folder')),
                                 ],
                               ),

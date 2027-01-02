@@ -5,6 +5,20 @@ const AUTH_BASE = 'https://api.tutorsetuindia.online/api/auth';
 const ROOT_API = 'https://api.tutorsetuindia.online/api';
 const developerLinkedInUrl = '';
 
+const normalizeTestCategory = (val) => {
+  const s = String(val || 'MOCK_TEST').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (s === 'SUBJECT_WISE_TEST' || s === 'CHAPTER_WISE' || s === 'SUBJECT_WISE') return 'SUBJECT_WISE_TEST';
+  if (s === 'PYQ_TEST' || s === 'PYQ' || s === 'PREVIOUS_YEAR') return 'PYQ_TEST';
+  return 'MOCK_TEST';
+};
+
+const formatTestCategory = (val) => {
+  const code = normalizeTestCategory(val);
+  if (code === 'SUBJECT_WISE_TEST') return 'SUBJECT WISE TEST';
+  if (code === 'PYQ_TEST') return 'PYQ TEST';
+  return 'MOCK TEST';
+};
+
 const EXAM_TAXONOMY = {
   'Academic & Entrance': {
     'School Academics (Class 1 to 8)': {
@@ -248,7 +262,7 @@ export default function App() {
     title: '',
     subject: 'General',
     ...getTaxonomyState('One-Day Exams', 'SSC Exams', 'SSC CGL', 'SSC CGL'),
-    testType: 'FULL_LENGTH_MOCK',
+    testType: 'MOCK_TEST',
     thumbnailUrl: '',
     durationMinutes: 30,
     totalMarks: 50,
@@ -263,7 +277,7 @@ export default function App() {
   });
   const [premTestPdfFile, setPremTestPdfFile] = useState(null);
   const [tsFolderForm, setTsFolderForm] = useState({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 });
-  const [tsChildTestForm, setTsChildTestForm] = useState({ id: null, folderId: null, title: '', subject: 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
+  const [tsChildTestForm, setTsChildTestForm] = useState({ id: null, folderId: null, title: '', subject: 'General', testType: 'MOCK_TEST', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
   const [batchFolderForm, setBatchFolderForm] = useState({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 });
   const [batchItemForm, setBatchItemForm] = useState({ id: null, folderId: null, title: '', itemType: 'Video', youtubeUrl: '', fileUrl: '', durationMinutes: 45, isFreePreview: false, thumbnailUrl: '' });
   const [savingBatchItem, setSavingBatchItem] = useState(false);
@@ -1059,7 +1073,7 @@ export default function App() {
           taxonomyPath: series.taxonomyPath,
           durationMinutes: Number(tsChildTestForm.durationMinutes || 30),
           totalMarks: Number(tsChildTestForm.totalMarks || 50),
-          testType: tsChildTestForm.testType || 'FULL_LENGTH_MOCK',
+          testType: normalizeTestCategory(tsChildTestForm.testType),
           price: 0,
           isFree: series.isFree,
           isFreePreview: Boolean(tsChildTestForm.isFreePreview),
@@ -1078,7 +1092,7 @@ export default function App() {
         } else {
           showNotification(tsChildTestForm.id ? 'Mock test updated!' : 'Mock test added to folder!');
         }
-        setTsChildTestForm({ id: null, folderId: null, title: '', subject: series.subject || 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
+        setTsChildTestForm({ id: null, folderId: null, title: '', subject: series.subject || 'General', testType: 'MOCK_TEST', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null });
         await refreshAndSyncModalSeries(series.id);
       }
     } finally {
@@ -3605,11 +3619,10 @@ export default function App() {
               <form onSubmit={handleCreatePremTest} style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                 <input className="input-control" placeholder="Test Series Title *" required value={newPremTest.title} onChange={(e) => setNewPremTest({ ...newPremTest, title: e.target.value })} />
                 <input className="input-control" placeholder="Subject" value={newPremTest.subject} onChange={(e) => setNewPremTest({ ...newPremTest, subject: e.target.value })} style={{ width: '125px' }} />
-                <select className="input-control" value={newPremTest.testType || 'FULL_LENGTH_MOCK'} onChange={(e) => setNewPremTest({ ...newPremTest, testType: e.target.value })}>
-                  <option value="FULL_LENGTH_MOCK">Full-Length Mock</option>
-                  <option value="CHAPTER_WISE">Chapter-wise Test</option>
-                  <option value="PYQ">Previous Year (PYQ)</option>
-                  <option value="WEEKLY_TEST">Weekly Test</option>
+                <select className="input-control" value={normalizeTestCategory(newPremTest.testType)} onChange={(e) => setNewPremTest({ ...newPremTest, testType: e.target.value })}>
+                  <option value="MOCK_TEST">MOCK TEST</option>
+                  <option value="SUBJECT_WISE_TEST">SUBJECT WISE TEST</option>
+                  <option value="PYQ_TEST">PYQ TEST</option>
                 </select>
                 {renderTaxonomySelects(newPremTest, setNewPremTest, 'TEST_SERIES')}
                 <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12.5px', fontWeight: 700, padding: '6px 10px', background: '#ecfdf5', borderRadius: '8px', color: '#065f46' }}>
@@ -3733,7 +3746,7 @@ export default function App() {
                     <tr key={`ptbl-${t.id}`}>
                       <td>
                         <strong>{t.title}</strong>
-                        <span className="badge badge-blue" style={{ marginLeft: '6px', fontSize: '10px' }}>{t.testType || 'FULL_LENGTH_MOCK'}</span>
+                        <span className="badge badge-blue" style={{ marginLeft: '6px', fontSize: '10px' }}>{formatTestCategory(t.testType)}</span>
                         <br />
                         <small>{t.taxonomyPath || `${t.categoryName || 'General'}${t.subCategoryName ? ` → ${t.subCategoryName}` : ''}`} • {t.subject} • {t.validityDays || 180}d • {t.languageLabel || 'Bilingual'}</small>
                         {t.thumbnailUrl && <div style={{ fontSize: '11px', color: '#15803d' }}>🖼️ Thumbnail Set</div>}
@@ -3756,7 +3769,7 @@ export default function App() {
                         {t.isActive === false && <div style={{ fontSize: '11px', color: '#dc2626', fontWeight: 700 }}>Hidden</div>}
                       </td>
                       <td style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        <button className="btn btn-navy btn-sm" onClick={() => { setTsFolderForm({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 }); setTsChildTestForm({ id: null, folderId: null, title: '', subject: t.subject || 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null }); openModal('manageTestSeriesFolders', t); }}>📁 Folders & Tests</button>
+                        <button className="btn btn-navy btn-sm" onClick={() => { setTsFolderForm({ id: null, folderName: '', description: '', thumbnailUrl: '', sortOrder: 0 }); setTsChildTestForm({ id: null, folderId: null, title: '', subject: t.subject || 'General', testType: 'MOCK_TEST', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null }); openModal('manageTestSeriesFolders', t); }}>📁 Folders & Tests</button>
                         <button className="btn btn-outline btn-sm" onClick={() => openModal('editPremItem', { kind: 'mocktest', ...t, isFree: isFreeT, ...parseTaxonomyToState(t) })}>Edit</button>
                         <button className="btn btn-outline btn-sm" onClick={() => handleTogglePremActive('mocktest', t.id)}>{t.isActive === false ? 'Publish' : 'Hide'}</button>
                         {!t.isPremium && (
@@ -4007,11 +4020,10 @@ export default function App() {
                 />
                 {modalData.kind === 'mocktest' && (
                   <>
-                    <select className="input-control" value={modalData.testType || 'FULL_LENGTH_MOCK'} onChange={(e) => setModalData({ ...modalData, testType: e.target.value })}>
-                      <option value="FULL_LENGTH_MOCK">Full-Length Mock</option>
-                      <option value="CHAPTER_WISE">Chapter-wise Test</option>
-                      <option value="PYQ">Previous Year (PYQ)</option>
-                      <option value="WEEKLY_TEST">Weekly Test</option>
+                    <select className="input-control" value={normalizeTestCategory(modalData.testType)} onChange={(e) => setModalData({ ...modalData, testType: e.target.value })}>
+                      <option value="MOCK_TEST">MOCK TEST</option>
+                      <option value="SUBJECT_WISE_TEST">SUBJECT WISE TEST</option>
+                      <option value="PYQ_TEST">PYQ TEST</option>
                     </select>
                     <input className="input-control" type="number" placeholder="Validity (Days)" value={modalData.validityDays ?? 180} onChange={(e) => setModalData({ ...modalData, validityDays: Number(e.target.value) })} />
                     <input className="input-control" placeholder="Language (e.g. Bilingual EN/HI)" value={modalData.languageLabel || ''} onChange={(e) => setModalData({ ...modalData, languageLabel: e.target.value })} />
@@ -4045,7 +4057,7 @@ export default function App() {
                   scheduleText: modalData.scheduleText || 'Recorded + Live',
                   durationMinutes: modalData.durationMinutes || 30,
                   totalMarks: modalData.totalMarks || 50,
-                  testType: modalData.testType || 'FULL_LENGTH_MOCK',
+                  testType: normalizeTestCategory(modalData.testType),
                   validityDays: modalData.validityDays || 180,
                   languageLabel: modalData.languageLabel || 'Bilingual (EN/HI)',
                   price: modalData.isFree ? 0 : (modalData.price ?? 0),
@@ -4105,7 +4117,7 @@ export default function App() {
                       <button
                         type="button"
                         className="btn btn-navy btn-sm"
-                        onClick={() => setTsChildTestForm({ id: null, folderId: f.id, title: '', subject: modalData.subject || 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null })}
+                        onClick={() => setTsChildTestForm({ id: null, folderId: f.id, title: '', subject: modalData.subject || 'General', testType: 'MOCK_TEST', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null })}
                       >
                         + Add Test in Folder
                       </button>
@@ -4117,11 +4129,10 @@ export default function App() {
                     <form onSubmit={(e) => handleAddChildTestInFolder(modalData, e)} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px', padding: '10px', background: '#fff7ed', borderRadius: '8px' }}>
                       <input className="input-control" required placeholder="Test Name *" value={tsChildTestForm.title} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, title: e.target.value })} />
                       <input className="input-control" placeholder="Subject" value={tsChildTestForm.subject} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, subject: e.target.value })} style={{ width: '120px' }} />
-                      <select className="input-control" value={tsChildTestForm.testType || 'FULL_LENGTH_MOCK'} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, testType: e.target.value })}>
-                        <option value="FULL_LENGTH_MOCK">Full-Length Mock</option>
-                        <option value="CHAPTER_WISE">Chapter-wise Test</option>
-                        <option value="PYQ">Previous Year (PYQ)</option>
-                        <option value="WEEKLY_TEST">Weekly Test</option>
+                      <select className="input-control" value={normalizeTestCategory(tsChildTestForm.testType)} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, testType: e.target.value })}>
+                        <option value="MOCK_TEST">MOCK TEST</option>
+                        <option value="SUBJECT_WISE_TEST">SUBJECT WISE TEST</option>
+                        <option value="PYQ_TEST">PYQ TEST</option>
                       </select>
                       <input className="input-control" type="number" placeholder="Mins" value={tsChildTestForm.durationMinutes} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, durationMinutes: Number(e.target.value) })} style={{ width: '75px' }} />
                       <input className="input-control" type="number" placeholder="Marks" value={tsChildTestForm.totalMarks} onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, totalMarks: Number(e.target.value) })} style={{ width: '80px' }} />
@@ -4139,7 +4150,7 @@ export default function App() {
                         <input type="file" accept=".pdf" hidden onChange={(e) => setTsChildTestForm({ ...tsChildTestForm, pdfFile: e.target.files?.[0] || null })} />
                       </label>
                       <button type="submit" className="btn btn-approve btn-sm" disabled={savingTsItem}>{savingTsItem ? 'Saving...' : (tsChildTestForm.id ? 'Update Test' : 'Save Test')}</button>
-                      <button type="button" className="btn btn-outline btn-sm" onClick={() => setTsChildTestForm({ id: null, folderId: null, title: '', subject: modalData.subject || 'General', testType: 'FULL_LENGTH_MOCK', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null })}>Cancel</button>
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => setTsChildTestForm({ id: null, folderId: null, title: '', subject: modalData.subject || 'General', testType: 'MOCK_TEST', durationMinutes: 30, totalMarks: 50, isFreePreview: false, thumbnailUrl: '', pdfFile: null })}>Cancel</button>
                     </form>
                   )}
 
@@ -4151,7 +4162,7 @@ export default function App() {
                             {ct.thumbnailUrl && <img src={resolveMediaUrl(ct.thumbnailUrl)} alt="" style={{ width: '44px', height: '25px', borderRadius: '5px', objectFit: 'cover' }} />}
                             <div>
                               <strong>📝 {ct.title}</strong> • {ct.durationMinutes}m • {ct.questionCount ?? 0} MCQs
-                              <span className="badge badge-blue" style={{ marginLeft: '6px', fontSize: '10px' }}>{ct.testType || 'FULL_LENGTH_MOCK'}</span>
+                              <span className="badge badge-blue" style={{ marginLeft: '6px', fontSize: '10px' }}>{formatTestCategory(ct.testType)}</span>
                               {ct.isFree || modalData.isFree ? (
                                 <span className="badge badge-green" style={{ marginLeft: '6px' }}>FREE</span>
                               ) : ct.isFreePreview ? (
@@ -4170,7 +4181,7 @@ export default function App() {
                                 folderId: f.id,
                                 title: ct.title || '',
                                 subject: ct.subject || modalData.subject || 'General',
-                                testType: ct.testType || 'FULL_LENGTH_MOCK',
+                                testType: normalizeTestCategory(ct.testType),
                                 durationMinutes: ct.durationMinutes || 30,
                                 totalMarks: ct.totalMarks || 50,
                                 isFreePreview: Boolean(ct.isFreePreview),

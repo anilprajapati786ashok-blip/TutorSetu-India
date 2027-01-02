@@ -273,8 +273,7 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
     String categoryName = prefillCategory ?? (existingTest?['categoryName'] ?? 'School Classes').toString();
     String subCategoryName = prefillSubCategory ?? (existingTest?['subCategoryName'] ?? existingTest?['classGrade'] ?? 'Class 10').toString();
     String? taxonomyPath = prefillTaxonomyPath ?? existingTest?['taxonomyPath']?.toString();
-    String testType = (existingTest?['testType'] ?? 'FULL_LENGTH_MOCK').toString();
-    if (!['FULL_LENGTH_MOCK', 'CHAPTER_WISE', 'PYQ', 'WEEKLY_TEST'].contains(testType)) testType = 'FULL_LENGTH_MOCK';
+    String testType = normalizeTestTypeCode(existingTest?['testType']?.toString());
     bool isFree = existingTest != null ? (existingTest['isFree'] == true || ((existingTest['price'] ?? 0) as num) <= 0) : true;
     String? thumbUrl = existingTest?['thumbnailUrl']?.toString();
     String? thumbName;
@@ -318,14 +317,13 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   initialValue: testType,
-                  decoration: const InputDecoration(labelText: 'Test Type'),
+                  decoration: const InputDecoration(labelText: 'Test Category'),
                   items: const [
-                    DropdownMenuItem(value: 'FULL_LENGTH_MOCK', child: Text('Full-Length Mock Test')),
-                    DropdownMenuItem(value: 'CHAPTER_WISE', child: Text('Chapter-wise Test')),
-                    DropdownMenuItem(value: 'PYQ', child: Text('Previous Year Question (PYQ)')),
-                    DropdownMenuItem(value: 'WEEKLY_TEST', child: Text('Weekly Test')),
+                    DropdownMenuItem(value: 'MOCK_TEST', child: Text('MOCK TEST')),
+                    DropdownMenuItem(value: 'SUBJECT_WISE_TEST', child: Text('SUBJECT WISE TEST')),
+                    DropdownMenuItem(value: 'PYQ_TEST', child: Text('PYQ TEST')),
                   ],
-                  onChanged: (v) => setModalState(() => testType = v ?? 'FULL_LENGTH_MOCK'),
+                  onChanged: (v) => setModalState(() => testType = v ?? 'MOCK_TEST'),
                 ),
                 const SizedBox(height: 10),
                 if (taxonomyPath == null || taxonomyPath.isEmpty) ...[
@@ -826,16 +824,14 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
   }
 
   ({String label, Color color}) _testTypeBadgeInfo(String? raw) {
-    final code = (raw ?? 'FULL_LENGTH_MOCK').toUpperCase();
+    final code = normalizeTestTypeCode(raw);
     switch (code) {
-      case 'CHAPTER_WISE':
-        return (label: 'CHAPTER-WISE', color: const Color(0xFF7C3AED));
-      case 'PYQ':
-        return (label: 'PYQ', color: TutorSetuTeacherTheme.saffronOrange);
-      case 'WEEKLY_TEST':
-        return (label: 'WEEKLY TEST', color: const Color(0xFF0D9488));
+      case 'SUBJECT_WISE_TEST':
+        return (label: 'SUBJECT WISE TEST', color: const Color(0xFF7C3AED));
+      case 'PYQ_TEST':
+        return (label: 'PYQ TEST', color: TutorSetuTeacherTheme.saffronOrange);
       default:
-        return (label: 'FULL-LENGTH MOCK', color: const Color(0xFF1652E6));
+        return (label: 'MOCK TEST', color: const Color(0xFF1652E6));
     }
   }
 
@@ -1207,14 +1203,6 @@ class _TeacherContentStudioScreenState extends State<TeacherContentStudioScreen>
                   onPressed: () => _showBulkImportMcqModal(tid, (t['title'] ?? 'Test').toString()),
                   icon: const Icon(Icons.playlist_add_check, size: 16),
                   label: const Text('Import MCQs (JSON/Text)'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final res = await TeacherApiService.requestPremiumListing('mocktest', tid);
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((res['message'] ?? 'Requested!').toString())));
-                  },
-                  icon: const Icon(Icons.workspace_premium, size: 16, color: TutorSetuTeacherTheme.saffronOrange),
-                  label: const Text('Request Premium Listing'),
                 ),
               ],
             ),

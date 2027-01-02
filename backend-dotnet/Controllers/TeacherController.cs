@@ -261,7 +261,7 @@ public class TeacherController : ControllerBase
             {
                 d.Id,
                 studentName = s.FullName,
-                studentMobile = s.MobileNumber,
+                studentMobile = (string?)null,
                 studentCity = s.City,
                 studentLocality = s.Locality,
                 d.ScheduledAt,
@@ -303,7 +303,7 @@ public class TeacherController : ControllerBase
                 c.Id,
                 studentId = s.Id,
                 studentName = s.FullName,
-                studentMobile = s.MobileNumber,
+                studentMobile = (string?)null,
                 studentCity = s.City,
                 studentLocality = s.Locality,
                 c.Subject,
@@ -911,7 +911,7 @@ public class TeacherController : ControllerBase
             t.CategoryName,
             t.SubCategoryName,
             t.TaxonomyPath,
-            testType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType,
+            testType = CatalogTaxonomySeeder.NormalizeTestType(t.TestType),
             t.ThumbnailUrl,
             t.TestPdfUrl,
             t.Price,
@@ -939,7 +939,7 @@ public class TeacherController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
-                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
+                    testType = CatalogTaxonomySeeder.NormalizeTestType(c.TestType),
                     c.IsFree,
                     c.IsFreePreview,
                     questionCount = qCounts.GetValueOrDefault(c.Id, 0)
@@ -992,7 +992,7 @@ public class TeacherController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
-                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
+                    testType = CatalogTaxonomySeeder.NormalizeTestType(c.TestType),
                     c.IsFree,
                     c.IsFreePreview,
                     c.Price,
@@ -1009,7 +1009,7 @@ public class TeacherController : ControllerBase
                 c.TotalMarks,
                 c.ThumbnailUrl,
                 c.TestPdfUrl,
-                testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
+                testType = CatalogTaxonomySeeder.NormalizeTestType(c.TestType),
                 c.IsFree,
                 c.IsFreePreview,
                 c.Price,
@@ -1107,7 +1107,7 @@ public class TeacherController : ControllerBase
             LanguageLabel = string.IsNullOrWhiteSpace(dto.LanguageLabel) ? (parent?.LanguageLabel ?? "Bilingual (EN/HI)") : dto.LanguageLabel.Trim(),
             ThumbnailUrl = dto.ThumbnailUrl,
             TestPdfUrl = dto.TestPdfUrl,
-            TestType = string.IsNullOrWhiteSpace(dto.TestType) ? "FULL_LENGTH_MOCK" : dto.TestType.Trim().ToUpperInvariant(),
+            TestType = CatalogTaxonomySeeder.NormalizeTestType(dto.TestType),
             TestSeriesId = dto.TestSeriesId,
             FolderId = dto.FolderId,
             IsFreePreview = dto.IsFreePreview,
@@ -1116,10 +1116,10 @@ public class TeacherController : ControllerBase
             SyllabusSummary = dto.SyllabusSummary,
             IsPrivateHomeTuition = dto.IsPrivateHomeTuition,
             AssignedStudentIdsCsv = dto.AssignedStudentIdsCsv,
-            IsPremium = parent?.IsPremium ?? false,
+            IsPremium = IsAdminRole ? (parent?.IsPremium ?? dto.RequestPremium) : false,
             TargetAudience = parent?.TargetAudience ?? "student",
-            PromotionStatus = parent != null ? parent.PromotionStatus : (dto.RequestPremium ? "pending" : "none"),
-            PromotedFromTeacherId = dto.RequestPremium ? CurrentUserId : parent?.PromotedFromTeacherId,
+            PromotionStatus = IsAdminRole ? (parent != null ? parent.PromotionStatus : (dto.RequestPremium ? "approved" : "none")) : "none",
+            PromotedFromTeacherId = null,
             IsActive = true
         };
         _db.WeeklyMockTests.Add(test);
@@ -1149,7 +1149,7 @@ public class TeacherController : ControllerBase
         if (dto.FolderId.HasValue) test.FolderId = dto.FolderId;
         if (dto.ThumbnailUrl != null) test.ThumbnailUrl = string.IsNullOrWhiteSpace(dto.ThumbnailUrl) ? null : dto.ThumbnailUrl.Trim();
         if (dto.TestPdfUrl != null) test.TestPdfUrl = string.IsNullOrWhiteSpace(dto.TestPdfUrl) ? null : dto.TestPdfUrl.Trim();
-        if (!string.IsNullOrWhiteSpace(dto.TestType)) test.TestType = dto.TestType.Trim().ToUpperInvariant();
+        if (!string.IsNullOrWhiteSpace(dto.TestType)) test.TestType = CatalogTaxonomySeeder.NormalizeTestType(dto.TestType);
         test.Price = dto.IsFree ? 0m : dto.Price;
         test.IsFree = dto.IsFree;
         test.SyllabusSummary = dto.SyllabusSummary;
@@ -1329,7 +1329,7 @@ public class TeacherController : ControllerBase
                 p.Id,
                 p.PayerUserId,
                 studentName = s != null ? s.FullName : $"Student #{p.PayerUserId}",
-                studentMobile = s != null ? s.MobileNumber : "",
+                studentMobile = (string?)null,
                 p.ItemType,
                 p.ItemId,
                 p.ItemTitle,
@@ -1337,7 +1337,7 @@ public class TeacherController : ControllerBase
                 p.CommissionAmount,
                 p.ScreenshotUrl,
                 p.PayerUpiId,
-                p.PayerPhone,
+                payerPhone = "",
                 p.TransactionRef,
                 p.Status,
                 p.ReviewNote,
@@ -1687,27 +1687,10 @@ public class TeacherController : ControllerBase
         return Ok(new { deleted = true, message = "Question deleted." });
     }
 
-    // 25. Teacher Request Premium Listing for Batch or Mock Test
+    // 25. Teacher Request Premium Listing for Batch or Mock Test (Disabled for Teachers: Admin-only Premium Catalog)
     [HttpPost("request-premium/{itemType}/{id}")]
-    public async Task<IActionResult> RequestPremiumListing(string itemType, ulong id)
+    public IActionResult RequestPremiumListing(string itemType, ulong id)
     {
-        if (string.Equals(itemType, "batch", StringComparison.OrdinalIgnoreCase))
-        {
-            var b = await _db.CourseBatches.FirstOrDefaultAsync(x => x.Id == id && x.TeacherId == CurrentUserId);
-            if (b == null) return NotFound(new { message = "Batch not found." });
-            b.PromotionStatus = "pending";
-            b.PromotedFromTeacherId = CurrentUserId;
-        }
-        else if (string.Equals(itemType, "mocktest", StringComparison.OrdinalIgnoreCase))
-        {
-            var t = await _db.WeeklyMockTests.FirstOrDefaultAsync(x => x.Id == id && x.TeacherId == CurrentUserId);
-            if (t == null) return NotFound(new { message = "Mock test not found." });
-            t.PromotionStatus = "pending";
-            t.PromotedFromTeacherId = CurrentUserId;
-        }
-        else return BadRequest(new { message = "Invalid item type." });
-
-        await _db.SaveChangesAsync();
-        return Ok(new { message = "Premium listing request sent to Admin!" });
+        return StatusCode(403, new { message = "Premium Catalog is exclusively managed by Admin. Publish your own batches and tests from My Batches & Content Studio." });
     }
 }

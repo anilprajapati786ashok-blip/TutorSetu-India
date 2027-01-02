@@ -205,55 +205,79 @@ class ApiService {
 
   // 5. Course Batches & Live Sessions
   static Future<List<dynamic>> getActiveBatches({String? subject, String? classGrade, String? category, String? subCategory}) async {
-    final q = <String, String>{};
-    if (subject != null && subject.isNotEmpty) q['subject'] = subject;
-    if (classGrade != null && classGrade.isNotEmpty) q['classGrade'] = classGrade;
-    if (category != null && category.isNotEmpty) q['category'] = category;
-    if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
+    try {
+      final q = <String, String>{};
+      if (subject != null && subject.isNotEmpty) q['subject'] = subject;
+      if (classGrade != null && classGrade.isNotEmpty) q['classGrade'] = classGrade;
+      if (category != null && category.isNotEmpty) q['category'] = category;
+      if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
 
-    final uri = Uri.parse('$baseUrl/batcheslive/batches').replace(queryParameters: q);
-    final res = await http.get(uri, headers: await _headers());
-    return jsonDecode(res.body) as List<dynamic>;
+      final uri = Uri.parse('$baseUrl/batcheslive/batches').replace(queryParameters: q);
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is List) return decoded;
+      }
+    } catch (_) {}
+    return [];
   }
 
   static Future<List<dynamic>> getBatchSessions(int batchId) async {
-    final res = await http.get(Uri.parse('$baseUrl/batcheslive/batches/$batchId/sessions'), headers: await _headers());
-    return jsonDecode(res.body) as List<dynamic>;
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/batcheslive/batches/$batchId/sessions'), headers: await _headers()).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is List) return decoded;
+      }
+    } catch (_) {}
+    return [];
   }
 
   static Future<Map<String, dynamic>> getBatchDetail(int batchId) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/batcheslive/batches/$batchId/detail'), headers: await _headers());
+      final res = await http.get(Uri.parse('$baseUrl/batcheslive/batches/$batchId/detail'), headers: await _headers()).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {}
     return {};
   }
 
   static Future<Map<String, dynamic>> enrollBatch(int batchId) async {
-    final res = await http.post(Uri.parse('$baseUrl/batcheslive/batches/$batchId/enroll'), headers: await _headers());
-    return jsonDecode(res.body);
+    try {
+      final res = await http.post(Uri.parse('$baseUrl/batcheslive/batches/$batchId/enroll'), headers: await _headers()).timeout(const Duration(seconds: 15));
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {'message': 'Unable to enroll right now. Please retry.'};
   }
 
   // 6. Weekly Mock Tests & MCQs
   static Future<List<dynamic>> getMockTests({String? subject, String? classGrade, String? category, String? subCategory, String? taxonomyPath, String? testType, bool? isFree, bool freeOnly = false}) async {
-    final q = <String, String>{};
-    if (subject != null && subject.isNotEmpty) q['subject'] = subject;
-    if (classGrade != null && classGrade.isNotEmpty) q['classGrade'] = classGrade;
-    if (category != null && category.isNotEmpty) q['category'] = category;
-    if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
-    if (taxonomyPath != null && taxonomyPath.isNotEmpty) q['taxonomyPath'] = taxonomyPath;
-    if (testType != null && testType.isNotEmpty) q['testType'] = testType;
-    if (isFree != null) q['isFree'] = isFree ? 'true' : 'false';
-    if (freeOnly) q['freeOnly'] = 'true';
+    try {
+      final q = <String, String>{};
+      if (subject != null && subject.isNotEmpty) q['subject'] = subject;
+      if (classGrade != null && classGrade.isNotEmpty) q['classGrade'] = classGrade;
+      if (category != null && category.isNotEmpty) q['category'] = category;
+      if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
+      if (taxonomyPath != null && taxonomyPath.isNotEmpty) q['taxonomyPath'] = taxonomyPath;
+      if (testType != null && testType.isNotEmpty) q['testType'] = testType;
+      if (isFree != null) q['isFree'] = isFree ? 'true' : 'false';
+      if (freeOnly) q['freeOnly'] = 'true';
 
-    final uri = Uri.parse('$baseUrl/student/mock-tests').replace(queryParameters: q);
-    final res = await http.get(uri, headers: await _headers());
-    return jsonDecode(res.body) as List<dynamic>;
+      final uri = Uri.parse('$baseUrl/student/mock-tests').replace(queryParameters: q);
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is List) return decoded;
+      }
+    } catch (_) {}
+    return [];
   }
 
   static Future<Map<String, dynamic>> getMockTestDetail(int id) async {
-    final res = await http.get(Uri.parse('$baseUrl/student/mock-tests/$id'), headers: await _headers());
-    return jsonDecode(res.body) as Map<String, dynamic>;
+    try {
+      final res = await http.get(Uri.parse('$baseUrl/student/mock-tests/$id'), headers: await _headers()).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) return jsonDecode(res.body) as Map<String, dynamic>;
+    } catch (_) {}
+    return {};
   }
 
   static Future<Map<String, dynamic>> submitMockTest(int id, Map<String, String> answers) async {
@@ -683,7 +707,7 @@ class ApiService {
   // 22. Subscriptions, Starred Teachers, In-App Downloads, Comments & Chat Contacts
   static Future<List<dynamic>> getMySubscriptions() async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/student/subscriptions'), headers: await _headers());
+      final res = await http.get(Uri.parse('$baseUrl/student/subscriptions'), headers: await _headers()).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
     } catch (_) {}
     return [];
@@ -908,7 +932,7 @@ class ApiService {
       if (category != null && category.isNotEmpty) q['category'] = category;
       if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
       final uri = Uri.parse('$baseUrl/batcheslive/premium').replace(queryParameters: q);
-      final res = await http.get(uri, headers: await _headers());
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
     } catch (_) {}
     return [];
@@ -920,7 +944,7 @@ class ApiService {
       if (category != null && category.isNotEmpty) q['category'] = category;
       if (subCategory != null && subCategory.isNotEmpty) q['subCategory'] = subCategory;
       final uri = Uri.parse('$baseUrl/student/premium-mock-tests').replace(queryParameters: q);
-      final res = await http.get(uri, headers: await _headers());
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
     } catch (_) {}
     return [];
@@ -1004,7 +1028,7 @@ class ApiService {
   static Future<List<dynamic>> getCatalogTaxonomyTree({String scope = 'BOTH'}) async {
     try {
       final uri = Uri.parse('$baseUrl/catalog/taxonomy-tree').replace(queryParameters: {'scope': scope});
-      final res = await http.get(uri, headers: await _headers());
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         if (decoded is Map && decoded['tree'] is List) {

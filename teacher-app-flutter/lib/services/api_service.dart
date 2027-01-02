@@ -1186,7 +1186,7 @@ class TeacherApiService {
 
   static Future<List<dynamic>> getPremiumBatches({String audience = 'teacher'}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/batcheslive/premium?audience=$audience'), headers: await _headers());
+      final res = await http.get(Uri.parse('$baseUrl/batcheslive/premium?audience=$audience'), headers: await _headers()).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
     } catch (_) {}
     return [];
@@ -1194,7 +1194,7 @@ class TeacherApiService {
 
   static Future<List<dynamic>> getPremiumMockTests({String audience = 'teacher'}) async {
     try {
-      final res = await http.get(Uri.parse('$baseUrl/student/premium-mock-tests?audience=$audience'), headers: await _headers());
+      final res = await http.get(Uri.parse('$baseUrl/student/premium-mock-tests?audience=$audience'), headers: await _headers()).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) return jsonDecode(res.body) as List<dynamic>;
     } catch (_) {}
     return [];
@@ -1268,7 +1268,7 @@ class TeacherApiService {
   static Future<List<dynamic>> getCatalogTaxonomyTree({String scope = 'BOTH'}) async {
     try {
       final uri = Uri.parse('$baseUrl/catalog/taxonomy-tree').replace(queryParameters: {'scope': scope});
-      final res = await http.get(uri, headers: await _headers());
+      final res = await http.get(uri, headers: await _headers()).timeout(const Duration(seconds: 15));
       if (res.statusCode == 200) {
         final decoded = jsonDecode(res.body);
         if (decoded is Map && decoded['tree'] is List) {

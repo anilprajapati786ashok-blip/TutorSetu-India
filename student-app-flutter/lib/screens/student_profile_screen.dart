@@ -166,6 +166,32 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
     );
   }
 
+  Future<void> _confirmAndLogout() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Log Out?'),
+        content: const Text('Are you sure you want to log out of your TutorSetu Student account?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Log Out'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    await ApiService.logout();
+    if (!mounted) return;
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const SplashLoginScreen()),
+      (_) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return ResponsiveWebContainer(
@@ -182,15 +208,7 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
             IconButton(
               icon: const Icon(Icons.logout),
               tooltip: 'Sign Out',
-              onPressed: () async {
-                await ApiService.logout();
-                if (!context.mounted) return;
-                Navigator.pushAndRemoveUntil(
-                  context,
-                  MaterialPageRoute(builder: (_) => const SplashLoginScreen()),
-                  (_) => false,
-                );
-              },
+              onPressed: _confirmAndLogout,
             ),
           ],
           bottom: TabBar(
@@ -355,6 +373,17 @@ class _StudentProfileScreenState extends State<StudentProfileScreen> with Single
                     onPressed: _shareAppInvite,
                     icon: const Icon(Icons.card_giftcard),
                     label: const Text('Refer & Share TutorSetu App with Friends'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red,
+                      side: const BorderSide(color: Colors.redAccent),
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                    ),
+                    onPressed: _confirmAndLogout,
+                    icon: const Icon(Icons.logout),
+                    label: const Text('Log Out', style: TextStyle(fontWeight: FontWeight.w800)),
                   ),
                 ],
               ),

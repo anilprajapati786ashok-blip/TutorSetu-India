@@ -387,3 +387,25 @@ bool itemMatchesDynamicPath(Map<String, dynamic> item, DynamicTaxonomyNode root,
     stageTitle: drillPath.length >= 3 ? drillPath[2].name : null,
   );
 }
+
+String normalizeTestTypeCode(String? raw) {
+  final s = (raw ?? 'MOCK_TEST').trim().toUpperCase().replaceAll(' ', '_').replaceAll('-', '_');
+  if (s == 'SUBJECT_WISE_TEST' || s == 'CHAPTER_WISE' || s == 'SUBJECT_WISE' || s == 'CHAPTER_WISE_TEST') {
+    return 'SUBJECT_WISE_TEST';
+  }
+  if (s == 'PYQ_TEST' || s == 'PYQ' || s == 'PREVIOUS_YEAR' || s == 'PREVIOUS_YEAR_PYQ') {
+    return 'PYQ_TEST';
+  }
+  return 'MOCK_TEST';
+}
+
+String formatTestTypeLabel(String? raw) {
+  switch (normalizeTestTypeCode(raw)) {
+    case 'SUBJECT_WISE_TEST':
+      return 'SUBJECT WISE TEST';
+    case 'PYQ_TEST':
+      return 'PYQ TEST';
+    default:
+      return 'MOCK TEST';
+  }
+}

@@ -210,8 +210,8 @@ public class StudentController : ControllerBase
             fullName = user.FullName,
             city = user.City,
             locality = user.Locality,
-            mobileNumber = user.MobileNumber,
-            email = user.Email,
+            mobileNumber = (string?)null,
+            email = (string?)null,
             offlineBatchAddress = profile?.OfflineBatchAddress ?? $"{user.Locality}, {user.City}",
             isStarred,
             freeChatMessageLimit = profile?.FreeChatMessageLimit ?? 5,
@@ -230,7 +230,7 @@ public class StudentController : ControllerBase
             demoAvailable = profile?.DemoAvailable ?? true,
             paymentQrUrl = profile?.PaymentQrUrl ?? "",
             paymentUpiId = profile?.PaymentUpiId ?? "",
-            paymentPhone = profile?.PaymentPhone ?? "",
+            paymentPhone = (string?)null,
             paymentApprovalMessage = string.IsNullOrWhiteSpace(profile?.PaymentApprovalMessage)
                 ? "Payment karne ke baad apna screenshot aur UPI details submit karein. Verification ke baad kuchh hi samay mein aapka access approve ho jayega."
                 : profile!.PaymentApprovalMessage,
@@ -407,8 +407,8 @@ public class StudentController : ControllerBase
             }
             if (!string.IsNullOrWhiteSpace(testType))
             {
-                var tt = testType.Trim();
-                var curType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType.Trim();
+                var tt = CatalogTaxonomySeeder.NormalizeTestType(testType);
+                var curType = CatalogTaxonomySeeder.NormalizeTestType(t.TestType);
                 if (!curType.Equals(tt, StringComparison.OrdinalIgnoreCase)) return false;
             }
             if (!string.IsNullOrWhiteSpace(category))
@@ -441,6 +441,10 @@ public class StudentController : ControllerBase
         var ids = visible.Select(t => t.Id).ToList();
         var folders = ids.Count > 0 ? await _db.TestSeriesFolders.AsNoTracking().Where(f => ids.Contains(f.TestSeriesId)).ToListAsync() : new List<TestSeriesFolder>();
         var children = ids.Count > 0 ? await _db.WeeklyMockTests.AsNoTracking().Where(c => c.IsActive && c.TestSeriesId != null && ids.Contains(c.TestSeriesId.Value)).ToListAsync() : new List<WeeklyMockTest>();
+        var allQTestIds = ids.Concat(children.Select(c => c.Id)).ToList();
+        var qCounts = allQTestIds.Count > 0
+            ? await _db.TestQuestions.AsNoTracking().Where(q2 => allQTestIds.Contains(q2.TestId)).GroupBy(q2 => q2.TestId).Select(g => new { id = g.Key, cnt = g.Count() }).ToDictionaryAsync(x => x.id, x => x.cnt)
+            : new Dictionary<ulong, int>();
         var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.FullName, u.ProfilePhotoUrl });
 
         var enriched = visible.Select(t => new
@@ -453,7 +457,7 @@ public class StudentController : ControllerBase
             t.CategoryName,
             t.SubCategoryName,
             t.TaxonomyPath,
-            testType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType,
+            testType = CatalogTaxonomySeeder.NormalizeTestType(t.TestType),
             t.DurationMinutes,
             t.TotalMarks,
             t.ValidityDays,
@@ -470,8 +474,8 @@ public class StudentController : ControllerBase
             teacherPhotoUrl = t.TeacherId.HasValue && users.TryGetValue(t.TeacherId.Value, out var u2) ? u2.ProfilePhotoUrl : null,
             folderCount = folders.Count(f => f.TestSeriesId == t.Id),
             testCount = children.Count(c => c.TestSeriesId == t.Id),
-            questionCount = _db.TestQuestions.Count(q2 => q2.TestId == t.Id)
-        });
+            questionCount = qCounts.GetValueOrDefault(t.Id, 0)
+        }).ToList();
         return Ok(enriched);
     }
 
@@ -1465,16 +1469,21 @@ public class StudentController : ControllerBase
 
     [AllowAnonymous]
     [HttpGet("premium-mock-tests")]
-    public async Task<IActionResult> GetPremiumMockTests([FromQuery] string audience = "student", [FromQuery] string? category = null, [FromQuery] string? subCategory = null, [FromQuery] string? q = null)
+    public async Task<IActionResult> GetPremiumMockTests([FromQuery] string audience = "student", [FromQuery] string? category = null, [FromQuery] string? subCategory = null, [FromQuery] string? testType = null, [FromQuery] string? q = null)
     {
         var aud = string.IsNullOrWhiteSpace(audience) ? "student" : audience.Trim().ToLowerInvariant();
         var allTests = await _db.WeeklyMockTests.AsNoTracking()
-            .Where(t => t.IsActive && t.IsPremium && t.TestSeriesId == null && (t.TargetAudience == "both" || t.TargetAudience == aud))
+            .Where(t => t.IsActive && t.IsPremium && t.PromotionStatus == "approved" && t.TestSeriesId == null && (t.TargetAudience == "both" || t.TargetAudience == aud))
             .OrderByDescending(t => t.CreatedAt)
             .ToListAsync();
 
         var tests = allTests.Where(t =>
         {
+            if (!string.IsNullOrWhiteSpace(testType))
+            {
+                if (!CatalogTaxonomySeeder.NormalizeTestType(t.TestType).Equals(CatalogTaxonomySeeder.NormalizeTestType(testType), StringComparison.OrdinalIgnoreCase))
+                    return false;
+            }
             var hay = $"{t.CategoryName} {t.SubCategoryName} {t.TaxonomyPath} {t.ExamCategory} {t.ClassGrade} {t.Subject} {t.Title}".ToLowerInvariant();
             if (!string.IsNullOrWhiteSpace(category))
             {
@@ -1502,6 +1511,10 @@ public class StudentController : ControllerBase
         var sIds = tests.Select(t => t.Id).ToList();
         var folders = sIds.Count > 0 ? await _db.TestSeriesFolders.AsNoTracking().Where(f => sIds.Contains(f.TestSeriesId)).OrderBy(f => f.SortOrder).ToListAsync() : new List<TestSeriesFolder>();
         var children = sIds.Count > 0 ? await _db.WeeklyMockTests.AsNoTracking().Where(c => c.IsActive && c.TestSeriesId != null && sIds.Contains(c.TestSeriesId.Value)).ToListAsync() : new List<WeeklyMockTest>();
+        var allQTestIds = sIds.Concat(children.Select(c => c.Id)).ToList();
+        var qCounts = allQTestIds.Count > 0
+            ? await _db.TestQuestions.AsNoTracking().Where(q2 => allQTestIds.Contains(q2.TestId)).GroupBy(q2 => q2.TestId).Select(g => new { id = g.Key, cnt = g.Count() }).ToDictionaryAsync(x => x.id, x => x.cnt)
+            : new Dictionary<ulong, int>();
         var users = await _db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.FullName, u.ProfilePhotoUrl });
 
         var result = tests.Select(t => new
@@ -1514,7 +1527,7 @@ public class StudentController : ControllerBase
             t.CategoryName,
             t.SubCategoryName,
             t.TaxonomyPath,
-            testType = string.IsNullOrWhiteSpace(t.TestType) ? "FULL_LENGTH_MOCK" : t.TestType,
+            testType = CatalogTaxonomySeeder.NormalizeTestType(t.TestType),
             t.DurationMinutes,
             t.TotalMarks,
             t.ValidityDays,
@@ -1529,7 +1542,7 @@ public class StudentController : ControllerBase
             t.TeacherId,
             teacherName = t.TeacherId.HasValue && users.TryGetValue(t.TeacherId.Value, out var u1) ? u1.FullName : "TutorSetu Official",
             teacherPhotoUrl = t.TeacherId.HasValue && users.TryGetValue(t.TeacherId.Value, out var u2) ? u2.ProfilePhotoUrl : null,
-            questionCount = _db.TestQuestions.Count(q2 => q2.TestId == t.Id),
+            questionCount = qCounts.GetValueOrDefault(t.Id, 0),
             folderCount = folders.Count(f => f.TestSeriesId == t.Id),
             testCount = children.Count(c => c.TestSeriesId == t.Id),
             folders = folders.Where(f => f.TestSeriesId == t.Id).Select(f => new
@@ -1548,13 +1561,13 @@ public class StudentController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
-                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
+                    testType = CatalogTaxonomySeeder.NormalizeTestType(c.TestType),
                     c.IsFree,
                     c.IsFreePreview,
-                    questionCount = _db.TestQuestions.Count(q2 => q2.TestId == c.Id)
-                })
-            })
-        });
+                    questionCount = qCounts.GetValueOrDefault(c.Id, 0)
+                }).ToList()
+            }).ToList()
+        }).ToList();
         return Ok(result);
     }
 
@@ -1602,7 +1615,7 @@ public class StudentController : ControllerBase
                 series.CategoryName,
                 series.SubCategoryName,
                 series.TaxonomyPath,
-                testType = string.IsNullOrWhiteSpace(series.TestType) ? "FULL_LENGTH_MOCK" : series.TestType,
+                testType = CatalogTaxonomySeeder.NormalizeTestType(series.TestType),
                 series.DurationMinutes,
                 series.TotalMarks,
                 series.ValidityDays,
@@ -1636,7 +1649,7 @@ public class StudentController : ControllerBase
                     c.TotalMarks,
                     c.ThumbnailUrl,
                     c.TestPdfUrl,
-                    testType = string.IsNullOrWhiteSpace(c.TestType) ? "FULL_LENGTH_MOCK" : c.TestType,
+                    testType = CatalogTaxonomySeeder.NormalizeTestType(c.TestType),
                     c.IsFree,
                     c.IsFreePreview,
                     c.Price,
